@@ -1,0 +1,211 @@
+name: metroisjustabus-prod
+
+# Ambiente de produção na VM metro-prod (issue #36). Ver README.md.
+#
+# - As imagens dos serviços vêm sempre do GHCR, pela etiqueta do SHA do commit; nunca são
+#   construídas na VM (não há secções build).
+# - Só o nginx expõe portas para fora. Tudo o resto fica na rede interna "metro-interna".
+# - O .env desta pasta é escrito pelo arrancar.sh a partir dos segredos PROD_* do repositório.
+#   Nunca se edita à mão (ver .env.example para os nomes).
+# - Todos os contentores têm restart: unless-stopped: voltam sozinhos depois de um reboot.
+
+x-servico-python: &servico-python
+  restart: unless-stopped
+  networks: [metro-interna]
+  healthcheck:
+    # A imagem python:3.13-slim não tem curl
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 10s
+
+x-postgres: &postgres
+  image: postgres:16.16
+  restart: unless-stopped
+  networks: [metro-interna]
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+
+services:
+  nginx:
+    # Única porta exposta (issue #36). Sem depends_on (RNF-01): o nginx arranca mesmo com
+    # serviços em baixo e resolve os nomes em execução (ver nginx/destinos.conf); um serviço
+    # em baixo só dá 502 nas suas rotas.
+    image: nginxinc/nginx-unprivileged:1.30.6-alpine
+    ports:
+      - "80:8080"
+      # HTTPS: descomentar quando houver IP público e certificado (ver README.md, "Ativar o HTTPS")
+      # - "443:8443"
+    volumes:
+      # Pastas inteiras (não ficheiros soltos): uma edição do destinos.conf é vista pelo
+      # contentor e aplicada com "nginx -s reload" (blue-green da semana 3)
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx:/etc/nginx/metro:ro
+      # HTTPS: certificado na VM, fora do repositório (ver README.md)
+      # - ./certs:/etc/nginx/certs:ro
+    restart: unless-stopped
+    networks: [metro-interna]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  core:
+    <<: *servico-python
+    image: ${CORE_IMAGE:?falta CORE_IMAGE no .env}
+    environment:
+      DATABASE_URL: postgresql://${CORE_DB_USER:?}:${CORE_DB_PASSWORD:?}@core-db:5432/${CORE_DB_NAME:?}
+    depends_on:
+      core-db:
+        condition: service_healthy
+
+  bilhetes:
+    <<: *servico-python
+    image: ${BILHETES_IMAGE:?falta BILHETES_IMAGE no .env}
+    environment:
+      DATABASE_URL: postgresql://${BILHETES_DB_USER:?}:${BILHETES_DB_PASSWORD:?}@bilhetes-db:5432/${BILHETES_DB_NAME:?}
+    depends_on:
+      bilhetes-db:
+        condition: service_healthy
+
+  notificacoes:
+    <<: *servico-python
+    image: ${NOTIFICACOES_IMAGE:?falta NOTIFICACOES_IMAGE no .env}
+    environment:
+      DATABASE_URL: postgresql://${NOTIFICACOES_DB_USER:?}:${NOTIFICACOES_DB_PASSWORD:?}@notificacoes-db:5432/${NOTIFICACOES_DB_NAME:?}
+    depends_on:
+      notificacoes-db:
+        condition: service_healthy
+
+  web:
+    # nginx a servir a Web App (sem base de dados: só chama as APIs dos serviços)
+    image: ${WEB_IMAGE:?falta WEB_IMAGE no .env}
+    restart: unless-stopped
+    networks: [metro-interna]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  core-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ${CORE_DB_USER:?}
+      POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:?}
+      POSTGRES_DB: ${CORE_DB_NAME:?}
+    volumes:
+      - core-db-dados:/var/lib/postgresql/data
+      # Copiado de deploy/dev/init-db pelo arrancar.sh (uma só fonte do esquema).
+      # O Postgres só corre estes scripts quando o volume está vazio.
+      - ./init-db:/docker-entrypoint-initdb.d:ro
+
+  bilhetes-db:
+    # Base de dados só do Bilhetes: nenhum outro serviço a lê
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ${BILHETES_DB_USER:?}
+      POSTGRES_PASSWORD: ${BILHETES_DB_PASSWORD:?}
+      POSTGRES_DB: ${BILHETES_DB_NAME:?}
+    volumes:
+      - bilhetes-db-dados:/var/lib/postgresql/data
+      - ./init-db-bilhetes:/docker-entrypoint-initdb.d:ro
+
+  notificacoes-db:
+    # Base de dados só das Notificações: nenhum outro serviço a lê
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ${NOTIFICACOES_DB_USER:?}
+      POSTGRES_PASSWORD: ${NOTIFICACOES_DB_PASSWORD:?}
+      POSTGRES_DB: ${NOTIFICACOES_DB_NAME:?}
+    volumes:
+      - notificacoes-db-dados:/var/lib/postgresql/data
+      - ./init-db-notificacoes:/docker-entrypoint-initdb.d:ro
+
+  keycloak-db:
+    # Base de dados só do Keycloak. Em produção o Keycloak não usa o H2 (dev-file) de dev:
+    # assim o administrador e as contas dos passageiros sobrevivem à recriação do contentor.
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ${KEYCLOAK_DB_USER:?}
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      POSTGRES_DB: ${KEYCLOAK_DB_NAME:?}
+    volumes:
+      - keycloak-db-dados:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:4.1.8-management
+    # Nome de anfitrião fixo: o RabbitMQ guarda os dados por nome do nó (rabbit@<hostname>).
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?}
+    volumes:
+      - rabbitmq-dados:/var/lib/rabbitmq
+    restart: unless-stopped
+    networks: [metro-interna]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.7
+    # Modo de produção. O --import-realm só importa quando o realm não existe na base
+    # (keycloak-db tem volume): alterações ao JSON aplicam-se como diz o README.md.
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/${KEYCLOAK_DB_NAME:?}
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:?}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      # Atrás do nginx: HTTP só na rede interna (o TLS termina no nginx), caminho /auth e
+      # cabeçalhos X-Forwarded-* do nginx
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_PROXY_HEADERS: xforwarded
+      # URL público por onde os browsers chegam ao Keycloak (http://10.17.0.186/auth por agora)
+      KC_HOSTNAME: ${URL_PUBLICO:?}/auth
+      KC_HEALTH_ENABLED: "true"
+      # Administrador criado só no primeiro arranque (base vazia)
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+    volumes:
+      # Realm gerado pelo arrancar.sh a partir de deploy/dev/keycloak (redirect URIs de produção)
+      - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [metro-interna]
+    healthcheck:
+      # Porta de gestão (9000), só interna. A imagem não tem curl: pedido HTTP pelo bash.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /auth/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+networks:
+  metro-interna:
+
+volumes:
+  core-db-dados:
+  bilhetes-db-dados:
+  notificacoes-db-dados:
+  keycloak-db-dados:
+  rabbitmq-dados:
