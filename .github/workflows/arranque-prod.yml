@@ -1,0 +1,100 @@
+name: Arranque da produção
+
+# Arranca (ou volta a arrancar) o ambiente de produção completo na VM metro-prod, com as
+# imagens do GHCR pelos SHAs indicados (issue #36). Só corre à mão: nunca em push.
+# Não é a promoção de serviços (issue #37): não faz smoke test por serviço nem rollback.
+on:
+  workflow_dispatch:
+    inputs:
+      sha_core:
+        description: "SHA da imagem do Core (40 caracteres)"
+        type: string
+        required: true
+      sha_bilhetes:
+        description: "SHA da imagem do Bilhetes (40 caracteres)"
+        type: string
+        required: true
+      sha_notificacoes:
+        description: "SHA da imagem das Notificações (40 caracteres)"
+        type: string
+        required: true
+      sha_web:
+        description: "SHA da imagem da Web App (40 caracteres)"
+        type: string
+        required: true
+      url_publico:
+        description: "URL público, sem barra final"
+        type: string
+        default: http://10.17.0.186
+
+permissions:
+  contents: read
+  packages: read
+
+# Nunca dois arranques da produção ao mesmo tempo
+concurrency:
+  group: producao
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  autorizar:
+    name: Confirmar quem lançou o workflow
+    # Sem segredos e fora da VM de produção
+    runs-on: ubuntu-latest
+    steps:
+      - name: Só os membros do grupo podem arrancar a produção
+        env:
+          # Quem lançou esta execução (também num re-run, ao contrário de github.actor)
+          ATOR: ${{ github.triggering_actor }}
+        run: |
+          case "$ATOR" in
+            Fandango29 | bernardoesperanca | tomascn24-hue)
+              echo "Autorizado: $ATOR"
+              ;;
+            *)
+              echo "::error::A conta '$ATOR' não pode arrancar a produção (só os membros do grupo)."
+              exit 1
+              ;;
+          esac
+
+  arranque:
+    name: Arranque na metro-prod
+    needs: autorizar
+    runs-on: [self-hosted, prod]
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      - name: Login no GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Os segredos só existem no ambiente deste passo; o arrancar.sh escreve-os no .env da
+      # VM com permissões 600. Os inputs também vão pelo ambiente (nunca colados no script).
+      - name: Arranque (./deploy/prod/arrancar.sh)
+        env:
+          PROD_CORE_DB_PASSWORD: ${{ secrets.PROD_CORE_DB_PASSWORD }}
+          PROD_BILHETES_DB_PASSWORD: ${{ secrets.PROD_BILHETES_DB_PASSWORD }}
+          PROD_NOTIFICACOES_DB_PASSWORD: ${{ secrets.PROD_NOTIFICACOES_DB_PASSWORD }}
+          PROD_KEYCLOAK_DB_PASSWORD: ${{ secrets.PROD_KEYCLOAK_DB_PASSWORD }}
+          PROD_RABBITMQ_PASSWORD: ${{ secrets.PROD_RABBITMQ_PASSWORD }}
+          PROD_KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.PROD_KEYCLOAK_ADMIN_PASSWORD }}
+          SHA_CORE: ${{ inputs.sha_core }}
+          SHA_BILHETES: ${{ inputs.sha_bilhetes }}
+          SHA_NOTIFICACOES: ${{ inputs.sha_notificacoes }}
+          SHA_WEB: ${{ inputs.sha_web }}
+          URL_PUBLICO: ${{ inputs.url_publico }}
+        run: >-
+          ./deploy/prod/arrancar.sh
+          --core "$SHA_CORE"
+          --bilhetes "$SHA_BILHETES"
+          --notificacoes "$SHA_NOTIFICACOES"
+          --web "$SHA_WEB"
+          --url-publico "$URL_PUBLICO"
