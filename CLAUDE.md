@@ -30,6 +30,14 @@ Regras da arquitetura:
 - Os serviços validam o token JWT emitido pelo Keycloak nos endpoints protegidos.
 - Todos os serviços expõem `GET /health` (RNF-12) e `GET /version` com o SHA do commit (RNF-17).
 
+## Produção (`deploy/prod/`, VM `metro-prod`, 10.17.0.186)
+
+- Runner `[self-hosted, prod]`. Imagens do GHCR pela etiqueta do SHA, nunca construídas na VM.
+- O nginx é a única porta exposta (80; 443 preparado em `nginx/conf.d/https.conf.desativado`, ainda desligado). Rotas: `/` Web App, `/api/core/`, `/api/bilhetes/`, `/api/notificacoes/` (prefixo tirado) e `/auth/` Keycloak.
+- Os destinos dos serviços estão só em `nginx/destinos.conf` (blue-green). Os upstreams usam `resolve` (RNF-01): o nginx não depende de nenhum serviço, e um serviço em baixo só dá erro nas suas rotas.
+- Keycloak em `start` com base própria (`keycloak-db`). O realm vem de `deploy/dev/keycloak/` (o `arrancar.sh` troca os URLs do cliente `web`) e só é importado no primeiro arranque. Nunca usar `partialImport` com `OVERWRITE`: tira os papéis aos utilizadores (ver o README).
+- Segredos: segredos do repositório `PROD_*`, escritos pelo `arrancar.sh` em `~/metroisjustabus-prod/.env` (600) na VM. O arranque é feito pelo workflow `arranque-prod.yml` (só `workflow_dispatch`, só os três membros do grupo). A promoção por serviço é a issue #37.
+
 ## Stack
 
 - Python 3.13, FastAPI, pytest, ruff, psycopg 3, PostgreSQL 16.
