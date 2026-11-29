@@ -38,3 +38,15 @@ def listar_paragens(linha_id: str):
     if paragens is None:
         raise HTTPException(status_code=404, detail="Linha não encontrada")
     return paragens
+
+
+@app.get("/paragens/{paragem_id}")
+def consultar_paragem(paragem_id: str):
+    """RF-03: devolve uma paragem e as linhas ativas que a servem, ordenadas pelo ID.
+
+    Consulta pública, sem conta (A-22); as linhas inativas não aparecem (A-15).
+    """
+    paragem = repositorio.obter_paragem(paragem_id)
+    if paragem is None:
+        raise HTTPException(status_code=404, detail="Paragem não encontrada")
+    return paragem

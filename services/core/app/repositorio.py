@@ -44,3 +44,42 @@ def obter_paragens(linha_id: str):
             """,
             (linha_id,),
         ).fetchall()
+
+
+def obter_paragem(paragem_id: str):
+    """Devolve a paragem e as linhas ativas que a servem (A-15), ou None se não existir."""
+    url = _url_base_dados()
+    if not url:
+        paragem = next((p for p in dados.PARAGENS if p["id"] == paragem_id), None)
+        if paragem is None:
+            return None
+        linhas = sorted(
+            (
+                {"id": linha["id"], "nome": linha["nome"]}
+                for linha in dados.LINHAS
+                if linha["ativa"]
+                and any(
+                    p["id"] == paragem_id for p in dados.PARAGENS_POR_LINHA.get(linha["id"], [])
+                )
+            ),
+            key=lambda linha: linha["id"],
+        )
+        return {"id": paragem["id"], "nome": paragem["nome"], "linhas": linhas}
+    with psycopg.connect(url, row_factory=dict_row) as ligacao:
+        paragem = ligacao.execute(
+            "SELECT id, nome FROM paragens WHERE id = %s", (paragem_id,)
+        ).fetchone()
+        if paragem is None:
+            return None
+        # DISTINCT: uma linha pode passar mais de uma vez pela mesma paragem
+        linhas = ligacao.execute(
+            """
+            SELECT DISTINCT l.id, l.nome
+            FROM linha_paragens lp
+            JOIN linhas l ON l.id = lp.linha_id
+            WHERE lp.paragem_id = %s AND l.ativa
+            ORDER BY l.id
+            """,
+            (paragem_id,),
+        ).fetchall()
+        return {"id": paragem["id"], "nome": paragem["nome"], "linhas": linhas}
