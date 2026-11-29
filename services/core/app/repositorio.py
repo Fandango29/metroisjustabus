@@ -96,6 +96,25 @@ def _tipo_dia_da_semana(data: date) -> str:
     return "domingo_feriado"
 
 
+def _tipo_dia_memoria(data: date) -> str:
+    """ID do tipo de dia da data: o do calendário de exceções ou o do dia da semana (A-07)."""
+    return dados.CALENDARIO_EXCECOES.get(data, _tipo_dia_da_semana(data))
+
+
+def _tipo_dia_bd(ligacao, data: date):
+    """Tipo de dia (id e nome) da data, lido da base de dados com a mesma regra (A-07)."""
+    return ligacao.execute(
+        """
+        SELECT id, nome
+        FROM tipos_dia
+        WHERE id = COALESCE(
+            (SELECT tipo_dia_id FROM calendario_excecoes WHERE data = %s), %s
+        )
+        """,
+        (data, _tipo_dia_da_semana(data)),
+    ).fetchone()
+
+
 def _hora(minutos: int) -> str:
     """Minutos desde o início do dia de serviço em HH:MM; depois da meia-noite dá 24:30 (A-17)."""
     return f"{minutos // 60:02d}:{minutos % 60:02d}"
@@ -111,13 +130,12 @@ def obter_horario(linha_id: str, data: date):
     As viagens vêm pela hora de partida e as passagens pela ordem da linha. Devolve None se a
     linha não existir ou estiver inativa (A-15).
     """
-    tipo_semana = _tipo_dia_da_semana(data)
     url = _url_base_dados()
     if not url:
         linha = next((li for li in dados.LINHAS if li["id"] == linha_id), None)
         if linha is None or not linha["ativa"]:
             return None
-        tipo_id = dados.CALENDARIO_EXCECOES.get(data, tipo_semana)
+        tipo_id = _tipo_dia_memoria(data)
         tipo_dia = next(t for t in dados.TIPOS_DIA if t["id"] == tipo_id)
         nomes = {p["id"]: p["nome"] for p in dados.PARAGENS}
         viagens = sorted(
@@ -150,16 +168,7 @@ def obter_horario(linha_id: str, data: date):
         linha = ligacao.execute("SELECT ativa FROM linhas WHERE id = %s", (linha_id,)).fetchone()
         if linha is None or not linha["ativa"]:
             return None
-        tipo_dia = ligacao.execute(
-            """
-            SELECT id, nome
-            FROM tipos_dia
-            WHERE id = COALESCE(
-                (SELECT tipo_dia_id FROM calendario_excecoes WHERE data = %s), %s
-            )
-            """,
-            (data, tipo_semana),
-        ).fetchone()
+        tipo_dia = _tipo_dia_bd(ligacao, data)
         linhas = ligacao.execute(
             """
             SELECT v.id, v.partida_min, vh.minutos, p.id AS paragem_id, p.nome
