@@ -1,13 +1,23 @@
 """Dados de exemplo da rede, usados quando não há base de dados configurada (testes e pipeline).
 
-São os mesmos dados de deploy/dev/init-db/01-rede.sql e 02-horarios-perturbacoes.sql.
+São os mesmos dados de deploy/dev/init-db/01-rede.sql, 02-horarios-perturbacoes.sql
+e 03-linhas-ativas.sql.
 """
 
 from datetime import UTC, date, datetime
 
+# As linhas nunca se apagam: desativam-se (A-15)
 LINHAS = [
-    {"id": "L1", "nome": "Estação Central - Hospital"},
-    {"id": "L2", "nome": "Universidade - Praia"},
+    {"id": "L1", "nome": "Estação Central - Hospital", "ativa": True},
+    {"id": "L2", "nome": "Universidade - Praia", "ativa": True},
+]
+
+PARAGENS = [
+    {"id": "P01", "nome": "Estação Central"},
+    {"id": "P02", "nome": "Praça da República"},
+    {"id": "P03", "nome": "Hospital"},
+    {"id": "P04", "nome": "Universidade"},
+    {"id": "P05", "nome": "Praia"},
 ]
 
 PARAGENS_POR_LINHA = {

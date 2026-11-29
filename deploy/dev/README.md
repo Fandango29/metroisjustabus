@@ -28,6 +28,16 @@ O `deploy.ps1` (Windows) não garante o RabbitMQ nem escreve as suas variáveis.
 
 As passwords só podem ter letras e números, porque vão dentro de URLs (`DATABASE_URL`, `RABBITMQ_URL`). Se um segredo faltar ou for inválido, o erro diz o nome do segredo, nunca o valor.
 
+## Alterações ao esquema do Core numa base existente
+
+O Postgres só corre os scripts de `init-db/` ao criar o volume. Num volume que já existe, como o da metro-dev, um script novo aplica-se à mão. Usa-se o psql de dentro do contentor e o script entra pelo stdin. O utilizador e a base vêm das variáveis do próprio contentor: não é preciso password nem abrir o `.env`. Na pasta `deploy/dev`:
+
+```bash
+docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db/03-linhas-ativas.sql
+```
+
+O `03-linhas-ativas.sql` (#9, A-15) acrescenta a coluna `ativa` às linhas e é idempotente. Sem ele, `GET /paragens/{id}` (RF-03) dá 500. Aplica-se antes do deploy do Core que traz a RF-03.
+
 ## RabbitMQ
 
 - Imagem `rabbitmq:4.1.8-management`, a mesma da produção.

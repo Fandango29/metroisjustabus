@@ -178,6 +178,21 @@ jq -s 'map(select(.resultado == "sucesso")) | group_by(.servico) | map(last | {s
 
 O `docker compose ps` é a fonte certa: mostra o que está a correr, incluindo o que veio do último arranque. O histórico só tem as promoções. Corre-se o arranque com os SHAs que o `docker compose ps` mostra, mudando apenas o que se quer mesmo mudar.
 
+## Alterações ao esquema numa base existente
+
+O Postgres só corre os scripts de `init-db/` ao criar o volume, e a promoção não copia configuração. Um script novo do esquema aplica-se à mão, **antes** de promover o serviço que precisa dele. O comando usa o psql de dentro do contentor (no `core-db`, `POSTGRES_USER` e `POSTGRES_DB` são o `CORE_DB_USER` e o `CORE_DB_NAME`): não pede password nem obriga a abrir o `.env`. Numa shell da VM:
+
+```bash
+cd ~/metroisjustabus-prod
+docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db/03-linhas-ativas.sql
+```
+
+O ficheiro só chega a `~/metroisjustabus-prod/init-db/` num arranque. Antes disso, usa-se a cópia do repositório (`deploy/dev/init-db/03-linhas-ativas.sql`, por exemplo do checkout do runner).
+
+| Script | Issue | Sem ele |
+| --- | --- | --- |
+| `03-linhas-ativas.sql` | #9 (RF-03, A-15) | `GET /api/core/paragens/{id}` dá 500 |
+
 ## Se a VM reiniciar
 
 Não é preciso fazer nada: todos os contentores têm `restart: unless-stopped` e voltam com o Docker. Os dados estão nos volumes `metroisjustabus-prod_*-dados`.

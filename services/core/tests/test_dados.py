@@ -13,6 +13,19 @@ def _ativas():
     return [p for p in dados.PERTURBACOES if p["inicio"] <= agora and p["encerrada_em"] is None]
 
 
+def test_a15_linhas_de_exemplo_estao_ativas():
+    assert dados.LINHAS
+    assert all(linha["ativa"] is True for linha in dados.LINHAS)
+
+
+def test_rf03_paragens_das_linhas_existem_em_paragens():
+    paragens = {p["id"]: p["nome"] for p in dados.PARAGENS}
+    assert len(paragens) == len(dados.PARAGENS)
+    for paragens_da_linha in dados.PARAGENS_POR_LINHA.values():
+        for p in paragens_da_linha:
+            assert paragens.get(p["id"]) == p["nome"]
+
+
 def test_a17_horas_das_viagens_seguem_a_ordem_da_linha_e_crescem():
     for viagem in dados.VIAGENS:
         paragens = dados.PARAGENS_POR_LINHA[viagem["linha_id"]]
