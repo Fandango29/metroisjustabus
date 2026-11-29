@@ -19,7 +19,8 @@ def _url_base_dados():
 def obter_linhas():
     url = _url_base_dados()
     if not url:
-        return dados.LINHAS
+        # Só id e nome, como no SELECT abaixo
+        return [{"id": linha["id"], "nome": linha["nome"]} for linha in dados.LINHAS]
     with psycopg.connect(url, row_factory=dict_row) as ligacao:
         return ligacao.execute("SELECT id, nome FROM linhas ORDER BY id").fetchall()
 

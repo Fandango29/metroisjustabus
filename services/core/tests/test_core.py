@@ -32,6 +32,11 @@ def test_rf01_lista_linhas():
     assert all("id" in linha and "nome" in linha for linha in linhas)
 
 
+def test_rf01_lista_linhas_so_com_id_e_nome():
+    linhas = cliente.get("/linhas").json()
+    assert all(set(linha) == {"id", "nome"} for linha in linhas)
+
+
 def test_rf02_lista_paragens_de_uma_linha():
     resposta = cliente.get("/linhas/L1/paragens")
     assert resposta.status_code == 200
