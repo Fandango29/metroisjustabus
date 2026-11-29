@@ -25,6 +25,7 @@ Regras da arquitetura:
 - Cada serviço tem a sua própria base de dados PostgreSQL. Nenhum serviço lê a base de dados de outro.
 - REST quando quem chama precisa da resposta; eventos (RabbitMQ) nos restantes casos.
 - Eventos: `PerturbaçãoAlterada`, `HorárioAlterado`, `ViagemCancelada` (Core); `BilheteEmitido`, `BilheteValidado` (Bilhetes).
+- Todos os eventos seguem a convenção em `docs/convencao-eventos.md` (exchange, routing keys, envelope, correlation_id, idempotência e versões).
 - Publicação de eventos pelo padrão outbox; entrega pelo menos uma vez; consumidores idempotentes.
 - Pedidos de compra com chave de idempotência (RF-23).
 - Os serviços validam o token JWT emitido pelo Keycloak nos endpoints protegidos.
