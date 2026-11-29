@@ -1,0 +1,35 @@
+name: Autorizar a produção
+
+# Verificação partilhada pelos workflows que mexem na produção (arranque-prod.yml e
+# promover-prod.yml). A aprovação manual é o próprio acto de lançar o workflow: só os três
+# membros do grupo o podem fazer; com outra conta, o job falha antes de qualquer outro.
+#
+# Sem concurrency: quem chama já está no grupo "producao", e repeti-lo aqui bloqueava-o.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  autorizar:
+    name: Confirmar quem lançou o workflow
+    # Sem segredos e fora da VM de produção
+    runs-on: ubuntu-latest
+    steps:
+      - name: Só os membros do grupo podem mexer na produção
+        shell: bash
+        env:
+          # Quem lançou esta execução (também num re-run, ao contrário de github.actor).
+          # Num workflow chamado, o contexto github é o de quem chama.
+          ATOR: ${{ github.triggering_actor }}
+        run: |
+          case "$ATOR" in
+            Fandango29 | bernardoesperanca | tomascn24-hue)
+              echo "Autorizado: $ATOR"
+              ;;
+            *)
+              echo "::error::A conta '$ATOR' não pode mexer na produção (só os membros do grupo)."
+              exit 1
+              ;;
+          esac
