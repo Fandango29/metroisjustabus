@@ -213,6 +213,8 @@ docker compose logs --no-log-prefix nginx core bilhetes notificacoes | grep '"<c
 
 O nginx escreve uma só linha por pedido, com `metodo`, `caminho` (sem query string), `estado`, `duracao_ms` e `destino` (IP do contentor, ou o nome do upstream quando não havia destino). Não regista cabeçalhos nem corpos (RNF-10, RNF-11). O `access_log` está dentro de cada `server` e não no `http`: no `http` somava-se ao `access_log ... main` do `nginx.conf` da imagem, e cada pedido saía duas vezes, uma delas com a query string.
 
+**Exceção conhecida à RNF-12: o log de erros do nginx.** Quando um pedido falha no nginx (por exemplo, `no live upstreams` com um serviço em baixo), o nginx escreve uma linha no stderr com o pedido completo, incluindo a query string: `request: "GET /api/core/linhas?… HTTP/1.1", upstream: "http://core/linhas?…"`. O formato do `error_log` não é configurável, e o nível não se baixa porque estas linhas são precisamente as que servem para o diagnóstico. Por isso, as APIs nunca põem dados sensíveis na query string (tokens, passwords, emails, dados pessoais). Esses dados vão no corpo ou nos cabeçalhos, que o nginx não regista.
+
 Uma alteração à configuração do nginx chega à produção correndo de novo o arranque, com os SHAs que estão em produção. O arranque copia os ficheiros e faz `nginx -s reload`.
 
 RabbitMQ: a interface de gestão não está exposta. Usar `docker compose exec rabbitmq rabbitmqctl list_queues` (ou `list_users`, `status`).

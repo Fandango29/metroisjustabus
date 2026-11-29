@@ -94,6 +94,8 @@ mensagem = {"correlation_id": obter_correlation_id(), ...}           # evento no
 
 Nunca registar dados pessoais nem segredos (RNF-10, RNF-11): tokens, passwords, emails, cabeçalhos (`Authorization` incluído), corpos de pedidos ou respostas, query strings. O caminho na linha de acesso vai sem query string, e o `httpx` está em WARNING porque em INFO regista o URL completo.
 
+As APIs nunca põem dados sensíveis na query string (tokens, passwords, emails, dados pessoais): vão no corpo ou nos cabeçalhos. O log de erros do nginx de produção é a exceção conhecida ao "sem query string" da RNF-12: em erros como `no live upstreams`, regista o pedido completo no stderr. O formato do `error_log` não se muda e o nível não se baixa (ver `deploy/prod/README.md`, "Logs e diagnóstico").
+
 O `app/observabilidade.py` é uma cópia idêntica nos três serviços (o build de cada serviço só vê a sua pasta). Quem o alterar altera as três cópias, e os testes `tests/test_observabilidade.py`, iguais salvo `SERVICO`. Confirmar com `sha256sum services/*/app/observabilidade.py`.
 
 ## Convenções
