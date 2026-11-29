@@ -1,0 +1,74 @@
+# Ambiente de desenvolvimento (`deploy/dev`)
+
+O `docker-compose.yml` desta pasta serve para duas coisas:
+
+- **No portátil:** `docker compose up -d --build` com um `.env` copiado do `.env.example`.
+- **Na metro-dev** (`10.17.0.206`, só pela VPN): a pipeline (`.github/workflows/servico.yml`, job "Deploy em desenvolvimento") corre o `deploy.sh` no checkout do runner `[self-hosted, dev]`.
+
+O IP da metro-dev já mudou uma vez (era `10.17.0.189`) e pode voltar a mudar até o DEI o fixar.
+
+## O que o `deploy.sh` faz
+
+1. Guarda a imagem que está a correr, para o rollback.
+2. Escreve o `.env` a partir dos segredos da pipeline, com `chmod 600`. O `.env` nunca vem do repositório e nunca se edita à mão na VM: o `actions/checkout` apaga-o em cada execução e o `deploy.sh` volta a escrevê-lo.
+3. **Garante o RabbitMQ** (issue #43): `docker compose up -d --no-build --wait rabbitmq`. Se o contentor já está a correr com a mesma configuração, o compose não o recria. Depois confirma, pela API de gestão (`/api/whoami`), que o utilizador `metro` entra com o segredo. Se alguma destas verificações falhar, o script sai antes de tocar no serviço.
+4. Descarrega a imagem do serviço do GHCR e recria só esse contentor (RNF-15).
+5. Smoke test (`/health` e `/version` com o SHA). Se falhar, rollback para a imagem anterior.
+
+O `deploy.ps1` (Windows) não garante o RabbitMQ nem escreve as suas variáveis. Na metro-dev usa-se sempre o `deploy.sh`.
+
+## Segredos do repositório usados pelo deploy
+
+| Segredo | Para quê | Obrigatório |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD` | Base de dados do Core (`core-db`) | Sempre |
+| `BILHETES_DB_PASSWORD` | Base de dados do Bilhetes | No deploy do Bilhetes |
+| `NOTIFICACOES_DB_PASSWORD` | Base de dados das Notificações | No deploy das Notificações |
+| `RABBITMQ_PASSWORD` | RabbitMQ, utilizador fixo `metro` | Sempre (o broker é partilhado) |
+
+As passwords só podem ter letras e números, porque vão dentro de URLs (`DATABASE_URL`, `RABBITMQ_URL`). Se um segredo faltar ou for inválido, o erro diz o nome do segredo, nunca o valor.
+
+## RabbitMQ
+
+- Imagem `rabbitmq:4.1.8-management`, a mesma da produção.
+- **Portas:**
+  - `15672` (interface de gestão) está publicada: `http://10.17.0.206:15672`, utilizador `metro`.
+  - `5672` (AMQP) está publicada só em `127.0.0.1`. Os serviços chegam ao broker pela rede do compose (`rabbitmq:5672`) e ninguém precisa de AMQP do portátil para a metro-dev. No portátil, o loopback deixa correr um serviço fora do Docker contra o broker local.
+- **`RABBITMQ_URL`:** o compose monta-o no Core, no Bilhetes e nas Notificações a partir de `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` (`amqp://metro:<password>@rabbitmq:5672/`, vhost `/`). Os serviços ainda não o usam: fica pronto para o outbox da RF-13 (#16) e para as Notificações. Quando o usarem, nunca o escrevem nos logs, porque tem a password (RNF-11).
+- O exchange, as filas e as dead-letter queues seguem a [convenção de eventos](../../docs/convencao-eventos.md) e são declarados pelos serviços (a declaração é idempotente), não pelo deploy.
+
+### Volume criado com outra password
+
+O RabbitMQ só usa `RABBITMQ_DEFAULT_PASS` quando o volume está vazio. Se o volume já existia com outra password (ou se o segredo mudou), o `deploy.sh` falha com "O RabbitMQ não aceita o utilizador metro…". Há duas saídas, ambas numa shell da metro-dev, na pasta `deploy/dev` do checkout do runner:
+
+**a) Trocar a password do utilizador `metro`** (os dados do broker ficam), com o mesmo valor que está no segredo `RABBITMQ_PASSWORD`:
+
+```bash
+read -rsp "Password do RabbitMQ (a do segredo): " P; echo
+printf '%s\n' "$P" | docker compose exec -T rabbitmq sh -c 'read -r P; rabbitmqctl change_password metro "$P"'
+unset P
+```
+
+A password não fica no histórico nem nos logs. O `rabbitmqctl` só a aceita como argumento, por isso aparece por instantes nos argumentos do processo, dentro da VM.
+
+**b) Apagar só o volume do RabbitMQ** (perdem-se as filas e as mensagens do dev). No próximo deploy, o broker volta a ser criado com o segredo:
+
+```bash
+docker compose stop rabbitmq
+docker compose rm -f rabbitmq
+docker volume rm metroisjustabus-dev_rabbitmq-dados
+```
+
+**Nunca usar `docker compose down -v`: apagaria também as bases de dados do dev (`core-db`, `bilhetes-db`, `notificacoes-db`).**
+
+### Verificar
+
+```bash
+docker compose ps rabbitmq                         # healthy
+docker compose exec rabbitmq rabbitmqctl list_users
+docker compose exec core printenv RABBITMQ_URL | sed 's/:[^:@]*@/:***@/'
+```
+
+## Keycloak
+
+O deploy não arranca o Keycloak. Arranca-se à mão, como explica o [README do Keycloak](keycloak/README.md).
