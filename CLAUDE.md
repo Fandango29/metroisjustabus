@@ -36,7 +36,10 @@ Regras da arquitetura:
 - O nginx é a única porta exposta (80; 443 preparado em `nginx/conf.d/https.conf.desativado`, ainda desligado). Rotas: `/` Web App, `/api/core/`, `/api/bilhetes/`, `/api/notificacoes/` (prefixo tirado) e `/auth/` Keycloak.
 - Os destinos dos serviços estão só em `nginx/destinos.conf` (blue-green). Os upstreams usam `resolve` (RNF-01): o nginx não depende de nenhum serviço, e um serviço em baixo só dá erro nas suas rotas.
 - Keycloak em `start` com base própria (`keycloak-db`). O realm vem de `deploy/dev/keycloak/` (o `arrancar.sh` troca os URLs do cliente `web`) e só é importado no primeiro arranque. Nunca usar `partialImport` com `OVERWRITE`: tira os papéis aos utilizadores (ver o README).
-- Segredos: segredos do repositório `PROD_*`, escritos pelo `arrancar.sh` em `~/metroisjustabus-prod/.env` (600) na VM. O arranque é feito pelo workflow `arranque-prod.yml` (só `workflow_dispatch`, só os três membros do grupo). A promoção por serviço é a issue #37.
+- Segredos: segredos do repositório `PROD_*`, escritos pelo `arrancar.sh` em `~/metroisjustabus-prod/.env` (600) na VM. O arranque é feito pelo workflow `arranque-prod.yml` (só `workflow_dispatch`, só os três membros do grupo). Com SHAs antigos desfaz promoções: correr sempre com os SHAs em produção (`docker compose ps` na pasta fixa).
+- Promoção de um serviço: `promover-prod.yml` (só `workflow_dispatch`: `servico`, `sha`, `simular_falha`). Confirma, fora da VM, que o SHA tem um run com sucesso de `ci-cd-<serviço>.yml` na `main`, e depois corre o `deploy/prod/promover.sh`. O script troca só a linha `<SERVIÇO>_IMAGE` do `.env` (de forma atómica, `600`, sem a mostrar), recria só esse contentor (`--no-deps`), faz o smoke test pelo nginx (`http://localhost`) e, se falhar, o rollback. Cada promoção fica numa linha de `~/metroisjustabus-prod/historico-promocoes.jsonl` e no resumo do job (métricas DORA). A promoção não copia configuração: isso é só no arranque.
+- A verificação de quem lança está só em `autorizar-prod.yml` (workflow reutilizável, usado pelos dois). Os dois workflows usam o grupo de concurrency `producao`.
+- No nginx de produção, o `access_log` vai dentro de cada `server` (no `http` somava-se ao da imagem e duplicava as linhas).
 
 ## Stack
 
