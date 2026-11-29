@@ -5,6 +5,7 @@ Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 """
 
 import os
+from datetime import date
 
 import psycopg
 from psycopg.rows import dict_row
@@ -83,3 +84,103 @@ def obter_paragem(paragem_id: str):
             (paragem_id,),
         ).fetchall()
         return {"id": paragem["id"], "nome": paragem["nome"], "linhas": linhas}
+
+
+def _tipo_dia_da_semana(data: date) -> str:
+    """Tipo de dia pelo dia da semana, sem contar com o calendário de exceções (A-07)."""
+    dia = data.weekday()  # 0 = segunda-feira
+    if dia < 5:
+        return "util"
+    if dia == 5:
+        return "sabado"
+    return "domingo_feriado"
+
+
+def _hora(minutos: int) -> str:
+    """Minutos desde o início do dia de serviço em HH:MM; depois da meia-noite dá 24:30 (A-17)."""
+    return f"{minutos // 60:02d}:{minutos % 60:02d}"
+
+
+def _viagem_publica(viagem_id, partida_min, passagens):
+    return {"id": viagem_id, "partida": _hora(partida_min), "passagens": passagens}
+
+
+def obter_horario(linha_id: str, data: date):
+    """Devolve o tipo de dia aplicado e as viagens ativas da linha nessa data de serviço.
+
+    As viagens vêm pela hora de partida e as passagens pela ordem da linha. Devolve None se a
+    linha não existir ou estiver inativa (A-15).
+    """
+    tipo_semana = _tipo_dia_da_semana(data)
+    url = _url_base_dados()
+    if not url:
+        linha = next((li for li in dados.LINHAS if li["id"] == linha_id), None)
+        if linha is None or not linha["ativa"]:
+            return None
+        tipo_id = dados.CALENDARIO_EXCECOES.get(data, tipo_semana)
+        tipo_dia = next(t for t in dados.TIPOS_DIA if t["id"] == tipo_id)
+        nomes = {p["id"]: p["nome"] for p in dados.PARAGENS}
+        viagens = sorted(
+            (
+                v
+                for v in dados.VIAGENS
+                if v["linha_id"] == linha_id and v["tipo_dia_id"] == tipo_id and v["ativa"]
+            ),
+            key=lambda v: (v["partida_min"], v["id"]),
+        )
+        return {
+            "tipo_dia": {"id": tipo_dia["id"], "nome": tipo_dia["nome"]},
+            "viagens": [
+                _viagem_publica(
+                    v["id"],
+                    v["partida_min"],
+                    [
+                        {
+                            "paragem_id": h["paragem_id"],
+                            "nome": nomes[h["paragem_id"]],
+                            "hora_prevista": _hora(h["minutos"]),
+                        }
+                        for h in sorted(v["horas"], key=lambda h: h["ordem"])
+                    ],
+                )
+                for v in viagens
+            ],
+        }
+    with psycopg.connect(url, row_factory=dict_row) as ligacao:
+        linha = ligacao.execute("SELECT ativa FROM linhas WHERE id = %s", (linha_id,)).fetchone()
+        if linha is None or not linha["ativa"]:
+            return None
+        tipo_dia = ligacao.execute(
+            """
+            SELECT id, nome
+            FROM tipos_dia
+            WHERE id = COALESCE(
+                (SELECT tipo_dia_id FROM calendario_excecoes WHERE data = %s), %s
+            )
+            """,
+            (data, tipo_semana),
+        ).fetchone()
+        linhas = ligacao.execute(
+            """
+            SELECT v.id, v.partida_min, vh.minutos, p.id AS paragem_id, p.nome
+            FROM viagens v
+            JOIN viagem_horas vh ON vh.viagem_id = v.id
+            JOIN linha_paragens lp ON lp.linha_id = vh.linha_id AND lp.ordem = vh.ordem
+            JOIN paragens p ON p.id = lp.paragem_id
+            WHERE v.linha_id = %s AND v.tipo_dia_id = %s AND v.ativa
+            ORDER BY v.partida_min, v.id, vh.ordem
+            """,
+            (linha_id, tipo_dia["id"]),
+        ).fetchall()
+    viagens = []
+    for registo in linhas:
+        if not viagens or viagens[-1]["id"] != registo["id"]:
+            viagens.append(_viagem_publica(registo["id"], registo["partida_min"], []))
+        viagens[-1]["passagens"].append(
+            {
+                "paragem_id": registo["paragem_id"],
+                "nome": registo["nome"],
+                "hora_prevista": _hora(registo["minutos"]),
+            }
+        )
+    return {"tipo_dia": tipo_dia, "viagens": viagens}
