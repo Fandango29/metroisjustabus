@@ -131,6 +131,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           BILHETES_DB_PASSWORD: ${{ secrets.BILHETES_DB_PASSWORD }}
           NOTIFICACOES_DB_PASSWORD: ${{ secrets.NOTIFICACOES_DB_PASSWORD }}
+          RABBITMQ_PASSWORD: ${{ secrets.RABBITMQ_PASSWORD }}
         run: >-
           ./deploy/dev/deploy.sh
           --servico ${{ inputs.servico }}
