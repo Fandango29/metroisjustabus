@@ -36,12 +36,15 @@ Em todos os pedidos, o nginx passa `X-Forwarded-For`, `-Proto`, `-Host` e `-Port
 | `docker-compose.yml` | Os 11 contentores, a rede interna e os volumes |
 | `.env.example` | Nomes das variáveis, com valores de exemplo. O `.env` real é escrito pelo `arrancar.sh` |
 | `arrancar.sh` | Arranque do ambiente completo: valida, copia a configuração, escreve o `.env`, faz `pull` e `up` e verifica tudo pelo nginx |
+| `promover.sh` | Promoção de um só serviço: troca a sua linha `<SERVIÇO>_IMAGE` no `.env`, recria só esse contentor, faz o smoke test pelo nginx e o rollback, e regista o resultado em `historico-promocoes.jsonl` |
 | `nginx/destinos.conf` | Destinos dos serviços (upstreams). O único ficheiro a mudar no blue-green |
 | `nginx/rotas.conf` | As rotas, partilhadas pelo HTTP e pelo HTTPS |
 | `nginx/proxy-comum.conf` | Cabeçalhos passados aos serviços |
 | `nginx/conf.d/metro.conf` | Servidor HTTP, ID de correlação e logs em JSON |
 | `nginx/conf.d/https.conf.desativado` | Servidor HTTPS, pronto mas não carregado |
 | `../../.github/workflows/arranque-prod.yml` | Workflow que corre o `arrancar.sh` na metro-prod com os segredos `PROD_*` |
+| `../../.github/workflows/promover-prod.yml` | Workflow que confirma o SHA e corre o `promover.sh` na metro-prod (sem segredos `PROD_*`) |
+| `../../.github/workflows/autorizar-prod.yml` | Verificação de quem lança, partilhada pelos dois workflows (só os três membros do grupo) |
 
 O esquema das bases vem de `deploy/dev/init-db*/` e o realm de `deploy/dev/keycloak/`: há uma só fonte de cada. O `arrancar.sh` copia-os. No realm, troca os redirect URIs e as origens do cliente `web` pelo URL público.
 
@@ -82,7 +85,7 @@ Ninguém escreve passwords à mão: são geradas e enviadas diretamente para o G
 
 3. **Merge na `main`.** O GitHub só mostra um `workflow_dispatch` depois de o ficheiro do workflow estar no ramo por omissão.
 
-4. **Escolher os SHAs**: o último run com sucesso de cada pipeline na `main`. São diferentes por serviço, porque cada pipeline só corre quando o seu serviço muda:
+4. **Escolher os SHAs**, só no primeiro arranque: o último run com sucesso de cada pipeline na `main`. São diferentes por serviço, porque cada pipeline só corre quando o seu serviço muda. Num arranque seguinte, usar os SHAs que estão em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)):
 
    ```bash
    for w in core bilhetes notificacoes web; do
@@ -105,7 +108,75 @@ Ninguém escreve passwords à mão: são geradas e enviadas diretamente para o G
 
 6. **Testar** de uma máquina na rede do DEI: `http://10.17.0.186/`, `http://10.17.0.186/api/core/linhas` e `http://10.17.0.186/auth/realms/metroisjustabus/account`.
 
-O mesmo workflow serve para voltar a arrancar o ambiente, ou para o arrancar com outros SHAs. Só recria os contentores que mudaram. A promoção de um serviço de cada vez, com smoke test e rollback, é a issue #37.
+O mesmo workflow serve para voltar a arrancar o ambiente, por exemplo para aplicar uma alteração à configuração (nginx, compose, realm). Só recria os contentores que mudaram. Para pôr uma versão nova de um serviço, usa-se a [promoção](#promover-um-serviço), que tem smoke test e rollback.
+
+> **Atenção: o arranque com SHAs antigos desfaz as promoções, sem aviso.** O arranque escreve as quatro linhas `*_IMAGE` do `.env` com os SHAs que recebe. Se receber o SHA de um serviço anterior ao que foi promovido, volta a pôr essa versão. Antes de correr o arranque, ver [que SHAs estão em produção](#que-shas-estão-em-produção) e usar esses.
+
+## Promover um serviço
+
+O workflow "Promover para produção" (`promover-prod.yml`) leva **um** serviço para uma versão nova. Usa a mesma imagem que passou na pipeline e no deploy em dev, pela etiqueta do SHA, e nunca a constrói na VM. É a entrega contínua com aprovação manual (RNF-16, RNF-17): a aprovação é o próprio acto de correr o workflow, que só os três membros do grupo podem lançar e que fica registado no GitHub e no resumo do job.
+
+```bash
+# SHA do último run com sucesso da pipeline do serviço na main
+gh run list --workflow ci-cd-core.yml --branch main --status success -L 1 --json headSha -q '.[0].headSha'
+
+gh workflow run promover-prod.yml -f servico=core -f sha=<sha>
+gh run watch
+```
+
+O que acontece, por esta ordem:
+
+1. **Quem lançou** (`autorizar-prod.yml`, a mesma verificação do arranque). Com outra conta, o workflow falha logo.
+2. **O SHA passou na pipeline** (job em `ubuntu-latest`, fora da VM). O SHA tem de ter um run com sucesso de `ci-cd-<serviço>.yml` na `main`, o que inclui os testes, a imagem e o deploy em dev com smoke test. Se não tiver, o workflow falha e a produção não é tocada.
+3. **Na metro-prod, antes de mexer em nada**, o `promover.sh` confirma que a imagem existe no GHCR, lê a versão atual (a linha `<SERVIÇO>_IMAGE`) e descarrega a imagem nova. Se algo falhar aqui, a produção não muda.
+4. **Só o serviço escolhido muda.** O script troca só a linha `<SERVIÇO>_IMAGE` do `.env`, de forma atómica: escreve uma cópia com permissões `600` ao lado e troca-a com `mv`. Nunca mostra o ficheiro. Depois recria só esse contentor (`up --no-deps`), à espera do healthcheck. As bases, os outros serviços, o nginx e a configuração não mudam. A promoção não copia o `docker-compose.yml` nem o `nginx/`: isso é só no arranque.
+5. **Smoke test pelo nginx**, em `http://localhost` dentro da VM:
+   - core, bilhetes e notificações: `/api/<serviço>/health` (`status: ok`) e `/api/<serviço>/version` (serviço e SHA novo);
+   - web: `/version` (serviço e SHA novo) e `/`. Pelo nginx, o `/health` é o do próprio nginx; o da Web App é o healthcheck do contentor, que o passo 4 já espera.
+6. **Rollback automático** se o passo 4 ou o 5 falhar. O script repõe a linha anterior, recria o contentor e repete o smoke test com o SHA anterior. O workflow falha sempre, com `::error::`, e o resultado fica `rollback` (a versão anterior ficou saudável) ou `rollback_falhou` (ver `docker compose logs <serviço>`).
+
+Para demonstrar o rollback, corre-se com `-f simular_falha=true`: o smoke test da versão nova pede um caminho de health que não existe, como no deploy de dev.
+
+Promover o SHA que já está em produção não recria o contentor: só repete o smoke test.
+
+### Histórico das promoções (métricas DORA)
+
+Cada promoção que chega ao passo 4 acrescenta uma linha JSON a `~/metroisjustabus-prod/historico-promocoes.jsonl`. A mesma linha vai, numa tabela, para o resumo do job:
+
+```json
+{"data":"2026-11-29T11:04:51Z","quem":"Fandango29","servico":"core","sha_anterior":"7464c97…","sha_novo":"213bc02…","resultado":"sucesso","duracao_s":15}
+```
+
+- `data` é o início da promoção, em UTC, e `duracao_s` é a duração total.
+- `resultado` é `sucesso`, `rollback`, `rollback_falhou` ou `erro`. O `erro` aparece quando o script é interrompido a meio, por exemplo com o job cancelado; nesse caso confirma-se a linha `<SERVIÇO>_IMAGE` e o contentor. Um `SIGKILL` não pode ser apanhado e não deixa linha.
+- As falhas dos passos 1 a 3 não são promoções e não entram no histórico. Ficam só no resumo do job.
+
+Para o relatório, na VM:
+
+```bash
+cd ~/metroisjustabus-prod
+# Frequência de deploy: promoções com sucesso por dia
+jq -s 'map(select(.resultado == "sucesso")) | group_by(.data[0:10]) | map({dia: .[0].data[0:10], promocoes: length})' historico-promocoes.jsonl
+# Taxa de falha das alterações
+jq -s '{total: length, falhadas: (map(select(.resultado != "sucesso")) | length)}' historico-promocoes.jsonl
+# Tempo de recuperação: duração das promoções que acabaram em rollback
+jq -c 'select(.resultado == "rollback") | {data, servico, duracao_s}' historico-promocoes.jsonl
+```
+
+O lead time de uma alteração é a diferença entre a `data` da promoção e a data do commit, que se obtém no repositório com `git show -s --format=%cI <sha_novo>`.
+
+### Que SHAs estão em produção
+
+Antes de correr o arranque, para não desfazer promoções:
+
+```bash
+cd ~/metroisjustabus-prod
+docker compose ps --format "{{.Service}} {{.Image}}"     # o que está a correr agora
+# Última promoção com sucesso de cada serviço
+jq -s 'map(select(.resultado == "sucesso")) | group_by(.servico) | map(last | {servico, sha: .sha_novo})' historico-promocoes.jsonl
+```
+
+O `docker compose ps` é a fonte certa: mostra o que está a correr, incluindo o que veio do último arranque. O histórico só tem as promoções. Corre-se o arranque com os SHAs que o `docker compose ps` mostra, mudando apenas o que se quer mesmo mudar.
 
 ## Se a VM reiniciar
 
@@ -120,7 +191,7 @@ curl -s http://localhost/health          # nginx
 curl -s http://localhost/api/core/health
 ```
 
-Se algum serviço não voltar, ver os logs (`docker compose logs --tail 100 <serviço>`) e correr de novo o workflow com os mesmos SHAs. Nunca usar `docker compose down -v`: apaga os volumes, e com eles as bases de dados e as contas dos passageiros.
+Se algum serviço não voltar, ver os logs (`docker compose logs --tail 100 <serviço>`) e correr de novo o arranque com os SHAs que estão em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)). Nunca usar `docker compose down -v`: apaga os volumes, e com eles as bases de dados e as contas dos passageiros.
 
 ## Um serviço em baixo (RNF-01)
 
@@ -140,7 +211,11 @@ cd ~/metroisjustabus-prod
 docker compose logs --no-log-prefix nginx core bilhetes notificacoes | grep '"<correlation_id>"'
 ```
 
-O nginx regista `metodo`, `caminho` (sem query string), `estado`, `duracao_ms` e `destino` (IP do contentor, ou o nome do upstream quando não havia destino). Não regista cabeçalhos nem corpos (RNF-10, RNF-11).
+O nginx escreve uma só linha por pedido, com `metodo`, `caminho` (sem query string), `estado`, `duracao_ms` e `destino` (IP do contentor, ou o nome do upstream quando não havia destino). Não regista cabeçalhos nem corpos (RNF-10, RNF-11). O `access_log` está dentro de cada `server` e não no `http`: no `http` somava-se ao `access_log ... main` do `nginx.conf` da imagem, e cada pedido saía duas vezes, uma delas com a query string.
+
+**Exceção conhecida à RNF-12: o log de erros do nginx.** Quando um pedido falha no nginx (por exemplo, `no live upstreams` com um serviço em baixo), o nginx escreve uma linha no stderr com o pedido completo, incluindo a query string: `request: "GET /api/core/linhas?… HTTP/1.1", upstream: "http://core/linhas?…"`. O formato do `error_log` não é configurável, e o nível não se baixa porque estas linhas são precisamente as que servem para o diagnóstico. Por isso, as APIs nunca põem dados sensíveis na query string (tokens, passwords, emails, dados pessoais). Esses dados vão no corpo ou nos cabeçalhos, que o nginx não regista.
+
+Uma alteração à configuração do nginx chega à produção correndo de novo o arranque, com os SHAs que estão em produção. O arranque copia os ficheiros e faz `nginx -s reload`.
 
 RabbitMQ: a interface de gestão não está exposta. Usar `docker compose exec rabbitmq rabbitmqctl list_queues` (ou `list_users`, `status`).
 
@@ -207,6 +282,8 @@ docker compose exec nginx nginx -t && docker compose exec nginx nginx -s reload
 
 As pastas `nginx/` estão montadas inteiras, por isso o nginx vê o ficheiro editado sem ser recriado. O `arrancar.sh` faz este reload no fim de cada execução.
 
+Por agora, a promoção (`promover.sh`) recria o contentor com o mesmo nome, por isso o serviço fica uns segundos em baixo. No blue-green muda só o passo que recria o contentor: a versão nova arranca ao lado, o smoke test é feito a ela, e a troca e o rollback passam a ser editar o `destinos.conf` e fazer reload. A validação do SHA, o histórico e o workflow ficam iguais.
+
 ## Passwords: o que acontece quando mudam
 
 - O Postgres só usa `POSTGRES_PASSWORD` quando cria o volume. O Keycloak só cria o `admin` quando a base está vazia. Mudar um destes segredos no GitHub depois do primeiro arranque **não** muda a password na base. O workflow seguinte escreve o valor novo no `.env` e o serviço deixa de conseguir entrar.
@@ -215,7 +292,7 @@ As pastas `nginx/` estão montadas inteiras, por isso o nginx vê o ficheiro edi
 
 ## Riscos aceites
 
-- **Segredos `PROD_*` acessíveis a qualquer workflow de qualquer ramo.** No plano Free não há environments em repositórios privados, por isso os segredos de produção são segredos do repositório. Um workflow de qualquer ramo, incluindo um ramo novo com um workflow novo, pode lê-los e enviá-los para fora. A verificação de quem lança protege apenas o `arranque-prod.yml`, não os outros workflows. Mitigações:
+- **Segredos `PROD_*` acessíveis a qualquer workflow de qualquer ramo.** No plano Free não há environments em repositórios privados, por isso os segredos de produção são segredos do repositório. Um workflow de qualquer ramo, incluindo um ramo novo com um workflow novo, pode lê-los e enviá-los para fora. A verificação de quem lança (`autorizar-prod.yml`) protege apenas o `arranque-prod.yml` e o `promover-prod.yml`, não os outros workflows. Mitigações:
   - só os três membros do grupo têm acesso de escrita ao repositório;
   - os PRs que mexem em `.github/workflows/` são revistos por outro membro antes do merge;
   - os valores são aleatórios, só servem para esta VM, e as bases e o RabbitMQ não estão expostos fora da rede interna.

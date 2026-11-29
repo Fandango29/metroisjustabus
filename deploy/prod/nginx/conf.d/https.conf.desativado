@@ -9,6 +9,9 @@ server {
     listen 8443 ssl default_server;
     server_name metroisjustabus.dei.uc.pt;
 
+    # Só a linha JSON, como no servidor HTTP (ver o comentário em metro.conf)
+    access_log /dev/stdout metro_json;
+
     ssl_certificate     /etc/nginx/certs/fullchain.pem;
     ssl_certificate_key /etc/nginx/certs/privkey.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;

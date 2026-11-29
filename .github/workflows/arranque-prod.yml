@@ -2,7 +2,8 @@ name: Arranque da produção
 
 # Arranca (ou volta a arrancar) o ambiente de produção completo na VM metro-prod, com as
 # imagens do GHCR pelos SHAs indicados (issue #36). Só corre à mão: nunca em push.
-# Não é a promoção de serviços (issue #37): não faz smoke test por serviço nem rollback.
+# Não é a promoção de serviços (promover-prod.yml, issue #37): não faz rollback.
+# Atenção: com SHAs antigos, desfaz as promoções feitas depois (ver deploy/prod/README.md).
 on:
   workflow_dispatch:
     inputs:
@@ -41,25 +42,9 @@ defaults:
     shell: bash
 
 jobs:
+  # Só os três membros do grupo (verificação partilhada com o promover-prod.yml)
   autorizar:
-    name: Confirmar quem lançou o workflow
-    # Sem segredos e fora da VM de produção
-    runs-on: ubuntu-latest
-    steps:
-      - name: Só os membros do grupo podem arrancar a produção
-        env:
-          # Quem lançou esta execução (também num re-run, ao contrário de github.actor)
-          ATOR: ${{ github.triggering_actor }}
-        run: |
-          case "$ATOR" in
-            Fandango29 | bernardoesperanca | tomascn24-hue)
-              echo "Autorizado: $ATOR"
-              ;;
-            *)
-              echo "::error::A conta '$ATOR' não pode arrancar a produção (só os membros do grupo)."
-              exit 1
-              ;;
-          esac
+    uses: ./.github/workflows/autorizar-prod.yml
 
   arranque:
     name: Arranque na metro-prod

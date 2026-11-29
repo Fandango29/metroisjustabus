@@ -36,7 +36,10 @@ Regras da arquitetura:
 - O nginx é a única porta exposta (80; 443 preparado em `nginx/conf.d/https.conf.desativado`, ainda desligado). Rotas: `/` Web App, `/api/core/`, `/api/bilhetes/`, `/api/notificacoes/` (prefixo tirado) e `/auth/` Keycloak.
 - Os destinos dos serviços estão só em `nginx/destinos.conf` (blue-green). Os upstreams usam `resolve` (RNF-01): o nginx não depende de nenhum serviço, e um serviço em baixo só dá erro nas suas rotas.
 - Keycloak em `start` com base própria (`keycloak-db`). O realm vem de `deploy/dev/keycloak/` (o `arrancar.sh` troca os URLs do cliente `web`) e só é importado no primeiro arranque. Nunca usar `partialImport` com `OVERWRITE`: tira os papéis aos utilizadores (ver o README).
-- Segredos: segredos do repositório `PROD_*`, escritos pelo `arrancar.sh` em `~/metroisjustabus-prod/.env` (600) na VM. O arranque é feito pelo workflow `arranque-prod.yml` (só `workflow_dispatch`, só os três membros do grupo). A promoção por serviço é a issue #37.
+- Segredos: segredos do repositório `PROD_*`, escritos pelo `arrancar.sh` em `~/metroisjustabus-prod/.env` (600) na VM. O arranque é feito pelo workflow `arranque-prod.yml` (só `workflow_dispatch`, só os três membros do grupo). Com SHAs antigos desfaz promoções: correr sempre com os SHAs em produção (`docker compose ps` na pasta fixa).
+- Promoção de um serviço: `promover-prod.yml` (só `workflow_dispatch`: `servico`, `sha`, `simular_falha`). Confirma, fora da VM, que o SHA tem um run com sucesso de `ci-cd-<serviço>.yml` na `main`, e depois corre o `deploy/prod/promover.sh`. O script troca só a linha `<SERVIÇO>_IMAGE` do `.env` (de forma atómica, `600`, sem a mostrar), recria só esse contentor (`--no-deps`), faz o smoke test pelo nginx (`http://localhost`) e, se falhar, o rollback. Cada promoção fica numa linha de `~/metroisjustabus-prod/historico-promocoes.jsonl` e no resumo do job (métricas DORA). A promoção não copia configuração: isso é só no arranque.
+- A verificação de quem lança está só em `autorizar-prod.yml` (workflow reutilizável, usado pelos dois). Os dois workflows usam o grupo de concurrency `producao`.
+- No nginx de produção, o `access_log` vai dentro de cada `server` (no `http` somava-se ao da imagem e duplicava as linhas).
 
 ## Stack
 
@@ -90,6 +93,8 @@ mensagem = {"correlation_id": obter_correlation_id(), ...}           # evento no
 ```
 
 Nunca registar dados pessoais nem segredos (RNF-10, RNF-11): tokens, passwords, emails, cabeçalhos (`Authorization` incluído), corpos de pedidos ou respostas, query strings. O caminho na linha de acesso vai sem query string, e o `httpx` está em WARNING porque em INFO regista o URL completo.
+
+As APIs nunca põem dados sensíveis na query string (tokens, passwords, emails, dados pessoais): vão no corpo ou nos cabeçalhos. O log de erros do nginx de produção é a exceção conhecida ao "sem query string" da RNF-12: em erros como `no live upstreams`, regista o pedido completo no stderr. O formato do `error_log` não se muda e o nível não se baixa (ver `deploy/prod/README.md`, "Logs e diagnóstico").
 
 O `app/observabilidade.py` é uma cópia idêntica nos três serviços (o build de cada serviço só vê a sua pasta). Quem o alterar altera as três cópias, e os testes `tests/test_observabilidade.py`, iguais salvo `SERVICO`. Confirmar com `sha256sum services/*/app/observabilidade.py`.
 
