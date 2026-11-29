@@ -1,7 +1,12 @@
+import logging
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
 import psycopg
+import pytest
 from fastapi.testclient import TestClient
 
-from app import dados, repositorio
+from app import dados, main, repositorio
 from app.main import app
 
 cliente = TestClient(app)
@@ -107,3 +112,181 @@ def test_rf03_erro_interno_nao_expoe_detalhes(monkeypatch):
     assert resposta.status_code == 500
     assert resposta.json() == {"detail": "Erro interno"}
     assert "SELECT" not in resposta.text and "paragens" not in resposta.text
+
+
+# RF-04: datas dos dados de exemplo
+QUARTA = "2026-12-02"
+SEXTA = "2026-12-04"
+SABADO = "2026-12-05"
+DOMINGO = "2026-12-06"
+# Feriados no calendário de exceções, ambos numa terça-feira
+FERIADO_8_DEZ = "2026-12-08"  # Imaculada Conceição
+FERIADO_1_DEZ = "2026-12-01"  # Restauração da Independência
+
+UTIL = {"id": "util", "nome": "Dia útil"}
+SAB = {"id": "sabado", "nome": "Sábado"}
+DOM = {"id": "domingo_feriado", "nome": "Domingo ou feriado"}
+
+
+def _horario(linha_id="L1", data=QUARTA):
+    resposta = cliente.get(f"/linhas/{linha_id}/horario", params={"data": data})
+    assert resposta.status_code == 200
+    return resposta.json()
+
+
+def _ids(horario):
+    return [viagem["id"] for viagem in horario["viagens"]]
+
+
+def test_rf04_dia_util_devolve_viagens_ordenadas_com_passagens():
+    horario = _horario("L1", QUARTA)
+    assert horario["linha_id"] == "L1"
+    assert horario["data"] == QUARTA
+    assert horario["tipo_dia"] == UTIL
+    assert _ids(horario) == ["L1-U-0700", "L1-U-1230", "L1-U-2430"]
+    assert horario["viagens"][0] == {
+        "id": "L1-U-0700",
+        "partida": "07:00",
+        "passagens": [
+            {"paragem_id": "P01", "nome": "Estação Central", "hora_prevista": "07:00"},
+            {"paragem_id": "P02", "nome": "Praça da República", "hora_prevista": "07:10"},
+            {"paragem_id": "P03", "nome": "Hospital", "hora_prevista": "07:25"},
+        ],
+    }
+
+
+def test_rf04_passagens_pela_ordem_da_linha():
+    horario = _horario("L2", QUARTA)
+    for viagem in horario["viagens"]:
+        assert [p["paragem_id"] for p in viagem["passagens"]] == ["P04", "P02", "P05"]
+        assert viagem["partida"] == viagem["passagens"][0]["hora_prevista"]
+
+
+def test_rf04_viagens_ordenadas_pela_partida_e_nao_pela_ordem_dos_dados(monkeypatch):
+    monkeypatch.setattr(dados, "VIAGENS", list(reversed(dados.VIAGENS)))
+    assert _ids(_horario("L2", QUARTA)) == ["L2-U-0730", "L2-U-1300", "L2-U-1830"]
+
+
+def test_rf04_sabado_usa_horario_de_sabado():
+    horario = _horario("L1", SABADO)
+    assert horario["tipo_dia"] == SAB
+    assert _ids(horario) == ["L1-S-0900", "L1-S-1800"]
+
+
+def test_rf04_domingo_usa_horario_de_domingo_feriado():
+    horario = _horario("L2", DOMINGO)
+    assert horario["tipo_dia"] == DOM
+    assert _ids(horario) == ["L2-D-1100"]
+
+
+@pytest.mark.parametrize("feriado", [FERIADO_8_DEZ, FERIADO_1_DEZ])
+def test_rf04_feriado_no_calendario_usa_horario_de_domingo(feriado):
+    assert date.fromisoformat(feriado).weekday() < 5  # seria dia útil pelo dia da semana
+    horario = _horario("L1", feriado)
+    assert horario["tipo_dia"] == DOM
+    assert _ids(horario) == ["L1-D-1000"]
+
+
+def test_rf04_viagem_depois_da_meia_noite_aparece_no_dia_anterior_com_24_30():
+    viagem = _horario("L1", SEXTA)["viagens"][-1]
+    assert viagem["id"] == "L1-U-2430"
+    assert viagem["partida"] == "24:30"
+    assert [p["hora_prevista"] for p in viagem["passagens"]] == ["24:30", "24:40", "24:55"]
+    # No sábado (o dia civil em que circula) não aparece: pertence ao dia de serviço de sexta
+    assert "L1-U-2430" not in _ids(_horario("L1", SABADO))
+
+
+def test_rf04_data_sem_viagens_devolve_lista_vazia(monkeypatch):
+    sem_domingo = [v for v in dados.VIAGENS if v["tipo_dia_id"] != "domingo_feriado"]
+    monkeypatch.setattr(dados, "VIAGENS", sem_domingo)
+    horario = _horario("L1", DOMINGO)
+    assert horario["tipo_dia"] == DOM
+    assert horario["viagens"] == []
+
+
+def test_rf04_so_aparecem_viagens_ativas(monkeypatch):
+    viagens = [{**v, "ativa": v["id"] != "L1-U-1230"} for v in dados.VIAGENS]
+    monkeypatch.setattr(dados, "VIAGENS", viagens)
+    assert _ids(_horario("L1", QUARTA)) == ["L1-U-0700", "L1-U-2430"]
+
+
+def test_rf04_sem_data_usa_hoje_em_lisboa(monkeypatch):
+    monkeypatch.setattr(main, "_hoje", lambda: date(2026, 12, 5))
+    resposta = cliente.get("/linhas/L1/horario")
+    assert resposta.status_code == 200
+    assert resposta.json()["data"] == SABADO
+    assert resposta.json()["tipo_dia"] == SAB
+
+
+def test_rf04_hoje_e_a_data_no_fuso_de_lisboa():
+    antes = datetime.now(ZoneInfo("Europe/Lisbon")).date()
+    hoje = main._hoje()
+    depois = datetime.now(ZoneInfo("Europe/Lisbon")).date()
+    assert hoje in (antes, depois)
+    assert main.FUSO.key == "Europe/Lisbon"
+
+
+@pytest.mark.parametrize(
+    "data", ["2026-13-01", "2026-02-30", "01-12-2026", "20261201", "2026-12-1", "", "abc"]
+)
+def test_rf04_data_invalida_devolve_422_em_portugues(data):
+    resposta = cliente.get("/linhas/L1/horario", params={"data": data})
+    assert resposta.status_code == 422
+    assert resposta.headers["content-type"] == "application/json"
+    assert resposta.json() == {"detail": "Data inválida: usar o formato AAAA-MM-DD"}
+    if data:
+        assert data not in resposta.text
+
+
+def test_rf04_linha_inexistente_devolve_404():
+    resposta = cliente.get("/linhas/NAO-EXISTE/horario", params={"data": QUARTA})
+    assert resposta.status_code == 404
+    assert resposta.json() == {"detail": "Linha não encontrada"}
+
+
+def test_rf04_linha_inativa_devolve_404(monkeypatch):
+    monkeypatch.setattr(dados, "LINHAS", [{**L1, "ativa": True}, {**L2, "ativa": False}])
+    resposta = cliente.get("/linhas/L2/horario", params={"data": QUARTA})
+    assert resposta.status_code == 404
+    assert resposta.json() == {"detail": "Linha não encontrada"}
+    assert _horario("L1", QUARTA)["viagens"]
+
+
+def test_rf04_erro_interno_nao_expoe_detalhes(monkeypatch):
+    def falhar(_linha_id, _data):
+        raise psycopg.OperationalError('relation "viagens" does not exist: SELECT v.id')
+
+    monkeypatch.setattr(repositorio, "obter_horario", falhar)
+    resposta = cliente.get("/linhas/L1/horario", params={"data": QUARTA})
+    assert resposta.status_code == 500
+    assert resposta.json() == {"detail": "Erro interno"}
+    assert "SELECT" not in resposta.text and "viagens" not in resposta.text
+
+
+def test_rf04_regista_log_da_consulta(caplog):
+    with caplog.at_level(logging.INFO, logger="app.main"):
+        _horario("L1", FERIADO_8_DEZ)
+    registos = [r for r in caplog.records if r.getMessage() == "horário consultado"]
+    assert len(registos) == 1
+    assert registos[0].dados == {
+        "linha_id": "L1",
+        "data": FERIADO_8_DEZ,
+        "tipo_dia": "domingo_feriado",
+        "viagens": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    ("dia", "tipo"),
+    [
+        (date(2026, 11, 30), "util"),  # segunda
+        (date(2026, 12, 1), "util"),  # terça (o calendário de exceções não conta aqui)
+        (date(2026, 12, 2), "util"),
+        (date(2026, 12, 3), "util"),
+        (date(2026, 12, 4), "util"),  # sexta
+        (date(2026, 12, 5), "sabado"),
+        (date(2026, 12, 6), "domingo_feriado"),
+    ],
+)
+def test_rf04_tipo_de_dia_pelo_dia_da_semana(dia, tipo):
+    assert repositorio._tipo_dia_da_semana(dia) == tipo
