@@ -24,6 +24,7 @@ Projeto da unidade curricular **Engenharia de Software Automatizada** (2026/2027
 │   ├── ci-cd-core.yml                 pipeline do Core
 │   └── ci-cd-bilhetes.yml             pipeline do Bilhetes
 ├── deploy/dev/
+│   ├── README.md                      ambiente de dev e deploy na metro-dev (segredos, RabbitMQ, portas)
 │   ├── docker-compose.yml             ambiente de desenvolvimento: Core, Bilhetes e PostgreSQL
 │   ├── deploy.ps1                     deploy de um serviço, com smoke test e rollback
 │   ├── init-db/01-rede.sql            estrutura e dados iniciais da base de dados do Core

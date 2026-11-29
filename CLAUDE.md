@@ -18,7 +18,7 @@ MetroIsJustABus: sistema distribuído para uma rede urbana de autocarros (consul
 | Notificações | `services/notificacoes/` | 8002 | Subscrições, preferências, envio de notificações |
 | Web App | `services/web/` | 8003 (nginx no contentor; 5173 com `npm run dev`) | React (SPA). Sem lógica de negócio: só chama as APIs |
 | Identidade | Keycloak | 8080 | Contas, login, papéis `passageiro`, `staff` e `administrador`. Realm em `deploy/dev/keycloak/` |
-| Broker | RabbitMQ | 5672 / 15672 | Eventos entre serviços |
+| Broker | RabbitMQ | 5672 (só `127.0.0.1` no dev) / 15672 | Eventos entre serviços |
 
 Regras da arquitetura:
 
@@ -50,7 +50,8 @@ Regras da arquitetura:
 - GitHub Actions com runners self-hosted; imagens no GHCR (`ghcr.io/fandango29/metroisjustabus-<serviço>`).
 - Web App: imagem final com nginx (`/health` e `/version` servidos pelo nginx); a pipeline usa os inputs `comando_lint` e `comando_testes` do `servico.yml` (`npm run lint`, `npm run test:cobertura`); os serviços Python usam os valores por omissão (`ruff check .`, `pytest -v --cov=app --cov-report=term-missing --cov-fail-under=70`).
 - Cobertura de testes (RNF-18): mínimo de 70% por serviço, medido pelo pytest-cov (pasta `app/`) e pelo Vitest (`@vitest/coverage-v8`, todo o `src/`, limites em `vite.config.js`). A pipeline falha abaixo do limite e põe a percentagem no resumo do job. Abaixo do limite acrescentam-se testes; não se baixa o limite nem se excluem ficheiros.
-- A pipeline (`servico.yml`) corre na VM Linux `metro-dev` (runner `[self-hosted, dev]`, `shell: bash`); o deploy de dev usa `deploy/dev/deploy.sh`. O `deploy/dev/deploy.ps1` mantém-se para uso em Windows.
+- A pipeline (`servico.yml`) corre na VM Linux `metro-dev` (runner `[self-hosted, dev]`, `shell: bash`); o deploy de dev usa `deploy/dev/deploy.sh`. O `deploy/dev/deploy.ps1` mantém-se para uso em Windows (não garante o RabbitMQ).
+- Antes de cada serviço, o `deploy.sh` garante o RabbitMQ (`up -d --no-build --wait rabbitmq`, sem o recriar se a configuração não mudou) e confirma que o utilizador `metro` entra com o segredo `RABBITMQ_PASSWORD` (obrigatório em todos os deploys, só letras e números). O compose de dev monta o `RABBITMQ_URL` (`amqp://metro:…@rabbitmq:5672/`) no Core, no Bilhetes e nas Notificações; o código ainda não o usa e nunca o escreve nos logs. Ver `deploy/dev/README.md`.
 
 ## Comandos
 

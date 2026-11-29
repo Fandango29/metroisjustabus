@@ -13,6 +13,9 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@core-db:5432/${POSTGRES_DB}
+      # Ainda não usado pelo código: fica pronto para o outbox da RF-13 (#16).
+      # Sem depends_on do rabbitmq: um broker em baixo não impede o serviço de arrancar.
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-}:${RABBITMQ_DEFAULT_PASS:-}@rabbitmq:5672/
     depends_on:
       core-db:
         condition: service_healthy
@@ -29,6 +32,8 @@ services:
       - "8001:8000"
     environment:
       DATABASE_URL: postgresql://${BILHETES_DB_USER:-}:${BILHETES_DB_PASSWORD:-}@bilhetes-db:5432/${BILHETES_DB_NAME:-}
+      # Ainda não usado pelo código: fica pronto para os eventos BilheteEmitido e BilheteValidado.
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-}:${RABBITMQ_DEFAULT_PASS:-}@rabbitmq:5672/
     depends_on:
       bilhetes-db:
         condition: service_healthy
@@ -46,6 +51,8 @@ services:
     environment:
       # Ainda não usado pelo código: fica pronto para as subscrições (onda 2).
       DATABASE_URL: postgresql://${NOTIFICACOES_DB_USER:-}:${NOTIFICACOES_DB_PASSWORD:-}@notificacoes-db:5432/${NOTIFICACOES_DB_NAME:-}
+      # Ainda não usado pelo código: fica pronto para consumir os eventos do Core e do Bilhetes.
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-}:${RABBITMQ_DEFAULT_PASS:-}@rabbitmq:5672/
     depends_on:
       notificacoes-db:
         condition: service_healthy
@@ -123,12 +130,16 @@ services:
     # Sem isto, ao recriar o contentor, os dados do volume deixavam de ser usados.
     hostname: rabbitmq
     environment:
-      # Valor vazio por omissão: o deploy.sh (e o deploy.ps1) só escrevem POSTGRES_* no .env
-      # e o compose não pode falhar quando estas variáveis faltam.
+      # Na metro-dev, o deploy.sh escreve estas variáveis no .env a partir do segredo
+      # RABBITMQ_PASSWORD (utilizador metro). Só são aplicadas com o volume vazio.
+      # Valor vazio por omissão: o deploy.ps1 não as escreve e o compose não pode falhar.
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-}
     ports:
-      - "5672:5672"
+      # AMQP só no loopback: os serviços usam a rede do compose (rabbitmq:5672). Serve para
+      # correr um serviço fora do Docker no portátil, sem abrir a porta à VPN na metro-dev.
+      - "127.0.0.1:5672:5672"
+      # Interface de gestão (na metro-dev, só acessível pela VPN)
       - "15672:15672"
     volumes:
       - rabbitmq-dados:/var/lib/rabbitmq
