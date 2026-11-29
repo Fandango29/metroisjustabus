@@ -1,0 +1,99 @@
+name: Promover para produção
+
+# Leva para a metro-prod um serviço que já passou na sua pipeline (testes, imagem e deploy em
+# dev), com a mesma imagem do GHCR, pela etiqueta do SHA (issue #37, RNF-16, RNF-17).
+# Só corre à mão: a aprovação manual é o próprio acto de lançar este workflow, feito por um
+# dos três membros do grupo e registado no GitHub e no resumo do job.
+on:
+  workflow_dispatch:
+    inputs:
+      servico:
+        description: "Serviço a promover"
+        type: choice
+        options: [core, bilhetes, notificacoes, web]
+        required: true
+      sha:
+        description: "SHA do commit a promover (40 caracteres), com a pipeline do serviço verde na main"
+        type: string
+        required: true
+      simular_falha:
+        description: "Simular falha do smoke test (para demonstrar o rollback)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+  # Para consultar os runs da pipeline do serviço
+  actions: read
+
+# O mesmo grupo do arranque-prod.yml: nunca dois deploys em produção ao mesmo tempo
+concurrency:
+  group: producao
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Só os três membros do grupo (verificação partilhada com o arranque-prod.yml)
+  autorizar:
+    uses: ./.github/workflows/autorizar-prod.yml
+
+  verificar:
+    name: Confirmar que o SHA passou na pipeline
+    needs: autorizar
+    # Fora da VM de produção: se falhar, a produção não é tocada
+    runs-on: ubuntu-latest
+    steps:
+      - name: SHA válido e com run de sucesso de ci-cd-${{ inputs.servico }}.yml na main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVICO: ${{ inputs.servico }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::SHA inválido: '$SHA' (40 caracteres hexadecimais, em minúsculas)."
+            exit 1
+          fi
+          # Um run com sucesso na main inclui o deploy em dev com smoke test; um run com a
+          # falha simulada termina em falha e não conta
+          execucoes=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/ci-cd-${SERVICO}.yml/runs?branch=main&head_sha=${SHA}&status=success" \
+            --jq '.total_count')
+          if [[ "$execucoes" -lt 1 ]]; then
+            echo "::error::O SHA ${SHA} não tem nenhum run com sucesso de ci-cd-${SERVICO}.yml na main."
+            exit 1
+          fi
+          echo "OK: ${SHA} passou na pipeline ci-cd-${SERVICO}.yml na main (${execucoes} run(s) com sucesso)"
+
+  promover:
+    name: Promover ${{ inputs.servico }} na metro-prod
+    needs: verificar
+    runs-on: [self-hosted, prod]
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      - name: Login no GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Sem segredos PROD_*: só muda a linha da imagem no .env que o arranque escreveu.
+      # Os inputs vão pelo ambiente (nunca colados no script).
+      - name: Promoção, smoke test e rollback (./deploy/prod/promover.sh)
+        env:
+          SERVICO: ${{ inputs.servico }}
+          SHA: ${{ inputs.sha }}
+          ATOR: ${{ github.triggering_actor }}
+          SIMULAR_FALHA: ${{ inputs.simular_falha }}
+        run: |
+          opcoes=(--servico "$SERVICO" --sha "$SHA" --quem "$ATOR")
+          if [[ "$SIMULAR_FALHA" == true ]]; then
+            opcoes+=(--simular-falha)
+          fi
+          ./deploy/prod/promover.sh "${opcoes[@]}"
