@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -290,3 +290,206 @@ def test_rf04_regista_log_da_consulta(caplog):
 )
 def test_rf04_tipo_de_dia_pelo_dia_da_semana(dia, tipo):
     assert repositorio._tipo_dia_da_semana(dia) == tipo
+
+
+# RF-05: P02 é servida pela L1 (+10 min desde a partida) e pela L2 (+12 min)
+def _proximas(paragem_id="P02", **params):
+    resposta = cliente.get(f"/paragens/{paragem_id}/proximas-passagens", params=params)
+    assert resposta.status_code == 200
+    return resposta.json()
+
+
+def _resumo(passagens):
+    return [(p["viagem_id"], p["hora_prevista"]) for p in passagens]
+
+
+def test_rf05_proximas_passagens_de_todas_as_linhas_ordenadas_pela_hora():
+    passagens = _proximas(a_partir_de=f"{QUARTA}T07:00")
+    assert _resumo(passagens) == [
+        ("L1-U-0700", "2026-12-02T07:10:00+00:00"),
+        ("L2-U-0730", "2026-12-02T07:42:00+00:00"),
+        ("L1-U-1230", "2026-12-02T12:40:00+00:00"),
+        ("L2-U-1300", "2026-12-02T13:12:00+00:00"),
+        ("L2-U-1830", "2026-12-02T18:42:00+00:00"),
+    ]
+    assert passagens[0] == {
+        "viagem_id": "L1-U-0700",
+        "linha_id": "L1",
+        "hora_prevista": "2026-12-02T07:10:00+00:00",
+        "estado": "prevista",
+    }
+    assert {p["linha_id"] for p in passagens} == {"L1", "L2"}
+
+
+def test_rf05_ordem_pela_hora_e_nao_pela_ordem_dos_dados(monkeypatch):
+    esperado = _resumo(_proximas(a_partir_de=f"{QUARTA}T07:00", limite="20"))
+    monkeypatch.setattr(dados, "VIAGENS", list(reversed(dados.VIAGENS)))
+    passagens = _proximas(a_partir_de=f"{QUARTA}T07:00", limite="20")
+    assert _resumo(passagens) == esperado
+    horas = [p["hora_prevista"] for p in passagens]
+    assert horas == sorted(horas)
+
+
+def test_rf05_passagem_a_hora_exata_conta_e_as_anteriores_nao():
+    assert _resumo(_proximas(a_partir_de=f"{QUARTA}T07:10", limite="1")) == [
+        ("L1-U-0700", "2026-12-02T07:10:00+00:00")
+    ]
+    assert _proximas(a_partir_de=f"{QUARTA}T07:11", limite="1")[0]["viagem_id"] == "L2-U-0730"
+
+
+def test_rf05_limite_por_omissao_e_5():
+    assert len(_proximas(a_partir_de=f"{QUARTA}T00:00")) == 5
+
+
+def test_rf05_limite_corta_a_lista():
+    assert _resumo(_proximas(a_partir_de=f"{QUARTA}T07:00", limite="2")) == [
+        ("L1-U-0700", "2026-12-02T07:10:00+00:00"),
+        ("L2-U-0730", "2026-12-02T07:42:00+00:00"),
+    ]
+
+
+def test_rf05_limite_maximo_20_devolve_todas_as_que_houver():
+    # Num dia útil a P02 tem 6 passagens (3 da L1 e 3 da L2)
+    assert len(_proximas(a_partir_de=f"{QUARTA}T00:00", limite="20")) == 6
+
+
+def test_rf05_depois_da_meia_noite_aparece_a_viagem_das_24_40_do_dia_anterior():
+    passagens = _proximas(a_partir_de=f"{SABADO}T00:10")
+    assert passagens[0] == {
+        "viagem_id": "L1-U-2430",
+        "linha_id": "L1",
+        "hora_prevista": "2026-12-05T00:40:00+00:00",
+        "estado": "prevista",
+    }
+    # Seguem-se as de sábado
+    assert [p["viagem_id"] for p in passagens[1:]] == [
+        "L1-S-0900",
+        "L2-S-0930",
+        "L2-S-1730",
+        "L1-S-1800",
+    ]
+
+
+def test_rf05_viagem_do_dia_anterior_ja_passada_nao_aparece():
+    passagens = _proximas(a_partir_de=f"{SABADO}T01:00")
+    assert "L1-U-2430" not in [p["viagem_id"] for p in passagens]
+    assert passagens[0]["viagem_id"] == "L1-S-0900"
+
+
+def test_rf05_dia_anterior_usa_o_seu_tipo_de_dia():
+    # A terça 1/12 é feriado: não houve a viagem das 24:30 dos dias úteis
+    passagens = _proximas(a_partir_de=f"{QUARTA}T00:10")
+    assert "L1-U-2430" not in [p["viagem_id"] for p in passagens]
+    assert passagens[0]["viagem_id"] == "L1-U-0700"
+
+
+def test_rf05_antes_da_meia_noite_inclui_a_viagem_das_24_40_do_proprio_dia():
+    assert _resumo(_proximas(a_partir_de=f"{SEXTA}T23:00")) == [
+        ("L1-U-2430", "2026-12-05T00:40:00+00:00")
+    ]
+
+
+def test_rf05_paragem_sem_mais_passagens_no_dia_devolve_lista_vazia():
+    # P04 só é servida pela L2, que num dia útil sai da Universidade pela última vez às 18:30
+    assert _proximas("P04", a_partir_de=f"{QUARTA}T19:00") == []
+
+
+def test_rf05_linha_e_viagem_inativas_nao_aparecem(monkeypatch):
+    monkeypatch.setattr(dados, "LINHAS", [{**L1, "ativa": True}, {**L2, "ativa": False}])
+    viagens = [{**v, "ativa": v["id"] != "L1-U-1230"} for v in dados.VIAGENS]
+    monkeypatch.setattr(dados, "VIAGENS", viagens)
+    passagens = _proximas(a_partir_de=f"{QUARTA}T00:00")
+    assert [p["viagem_id"] for p in passagens] == ["L1-U-0700", "L1-U-2430"]
+
+
+def test_rf05_paragem_inexistente_devolve_404():
+    resposta = cliente.get(
+        "/paragens/NAO-EXISTE/proximas-passagens", params={"a_partir_de": f"{QUARTA}T07:00"}
+    )
+    assert resposta.status_code == 404
+    assert resposta.headers["content-type"] == "application/json"
+    assert resposta.json() == {"detail": "Paragem não encontrada"}
+
+
+@pytest.mark.parametrize("limite", ["0", "21", "-1", "abc", "2.5", "", "100", "٥"])
+def test_rf05_limite_invalido_devolve_422_em_portugues(limite):
+    resposta = cliente.get(
+        "/paragens/P02/proximas-passagens",
+        params={"limite": limite, "a_partir_de": f"{QUARTA}T07:00"},
+    )
+    assert resposta.status_code == 422
+    assert resposta.headers["content-type"] == "application/json"
+    assert resposta.json() == {"detail": "Limite inválido: usar um número inteiro de 1 a 20"}
+    if limite:
+        assert f'"{limite}"' not in resposta.text
+
+
+@pytest.mark.parametrize(
+    "a_partir_de",
+    ["2026-12-02", "2026-13-01T07:00", "2026-12-02T25:00", "07:00", "2026-12-02 07:00", "", "abc"],
+)
+def test_rf05_a_partir_de_invalido_devolve_422_em_portugues(a_partir_de):
+    resposta = cliente.get("/paragens/P02/proximas-passagens", params={"a_partir_de": a_partir_de})
+    assert resposta.status_code == 422
+    assert resposta.headers["content-type"] == "application/json"
+    assert resposta.json() == {"detail": "Data e hora inválidas: usar o formato AAAA-MM-DDTHH:MM"}
+    if a_partir_de:
+        assert a_partir_de not in resposta.text
+
+
+def test_rf05_a_partir_de_com_fuso_e_convertido_para_lisboa():
+    # 1 de julho: Lisboa está em UTC+1, por isso 06:00Z são 07:00 em Lisboa
+    passagens = _proximas(a_partir_de="2027-07-01T06:00:00Z", limite="1")
+    assert _resumo(passagens) == [("L1-U-0700", "2027-07-01T07:10:00+01:00")]
+
+
+def test_rf05_sem_a_partir_de_usa_agora_em_lisboa(monkeypatch):
+    agora = datetime(2026, 12, 5, 0, 10, tzinfo=ZoneInfo("Europe/Lisbon"))
+    monkeypatch.setattr(main, "_agora", lambda: agora)
+    passagens = _proximas()
+    assert passagens[0]["viagem_id"] == "L1-U-2430"
+
+
+def test_rf05_agora_e_a_hora_no_fuso_de_lisboa():
+    antes = datetime.now(UTC)
+    agora = main._agora()
+    depois = datetime.now(UTC)
+    assert agora.tzinfo == ZoneInfo("Europe/Lisbon")
+    assert antes <= agora <= depois
+
+
+def test_rf05_regista_log_da_consulta(caplog):
+    with caplog.at_level(logging.INFO, logger="app.main"):
+        _proximas(a_partir_de=f"{QUARTA}T07:00", limite="3")
+    registos = [r for r in caplog.records if r.getMessage() == "próximas passagens consultadas"]
+    assert len(registos) == 1
+    assert registos[0].dados == {
+        "paragem_id": "P02",
+        "a_partir_de": "2026-12-02T07:00:00+00:00",
+        "limite": 3,
+        "passagens": 3,
+    }
+
+
+def test_rf05_erro_interno_nao_expoe_detalhes(monkeypatch):
+    def falhar(_paragem_id, _instante, _limite):
+        raise psycopg.OperationalError('relation "viagem_horas" does not exist: SELECT v.id')
+
+    monkeypatch.setattr(repositorio, "obter_proximas_passagens", falhar)
+    resposta = cliente.get(
+        "/paragens/P02/proximas-passagens", params={"a_partir_de": f"{QUARTA}T07:00"}
+    )
+    assert resposta.status_code == 500
+    assert resposta.json() == {"detail": "Erro interno"}
+    assert "SELECT" not in resposta.text and "viagem_horas" not in resposta.text
+
+
+def test_rf05_minutos_acima_de_24h_passam_para_o_dia_civil_seguinte():
+    instante = repositorio._instante(date(2026, 12, 4), 1480)
+    assert instante.isoformat() == "2026-12-05T00:40:00+00:00"
+
+
+def test_rf05_instante_usa_o_desvio_da_hora_de_verao():
+    # 29/03/2026: muda para a hora de verão à 01:00; às 10:00 já é +01:00
+    assert repositorio._instante(date(2026, 3, 29), 600).isoformat() == "2026-03-29T10:00:00+01:00"
+    assert repositorio._instante(date(2026, 3, 28), 600).isoformat() == "2026-03-28T10:00:00+00:00"
