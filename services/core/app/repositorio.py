@@ -5,12 +5,16 @@ Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 """
 
 import os
-from datetime import date
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg.rows import dict_row
 
 from app import dados
+
+# Fuso da rede: as horas dos horários são horas de Lisboa (A-17)
+FUSO = ZoneInfo("Europe/Lisbon")
 
 
 def _url_base_dados():
@@ -96,9 +100,39 @@ def _tipo_dia_da_semana(data: date) -> str:
     return "domingo_feriado"
 
 
+def _tipo_dia_memoria(data: date) -> str:
+    """ID do tipo de dia da data: o do calendário de exceções ou o do dia da semana (A-07)."""
+    return dados.CALENDARIO_EXCECOES.get(data, _tipo_dia_da_semana(data))
+
+
+def _tipo_dia_bd(ligacao, data: date):
+    """Tipo de dia (id e nome) da data, lido da base de dados com a mesma regra (A-07)."""
+    return ligacao.execute(
+        """
+        SELECT id, nome
+        FROM tipos_dia
+        WHERE id = COALESCE(
+            (SELECT tipo_dia_id FROM calendario_excecoes WHERE data = %s), %s
+        )
+        """,
+        (data, _tipo_dia_da_semana(data)),
+    ).fetchone()
+
+
 def _hora(minutos: int) -> str:
     """Minutos desde o início do dia de serviço em HH:MM; depois da meia-noite dá 24:30 (A-17)."""
     return f"{minutos // 60:02d}:{minutos % 60:02d}"
+
+
+def _instante(data_servico: date, minutos: int) -> datetime:
+    """Minutos desde o início do dia de serviço como data e hora de Lisboa (A-17).
+
+    A soma é feita na hora do relógio e só depois se põe o fuso, para o desvio (+00:00 ou
+    +01:00) ser o dessa hora: 24:40 de sexta-feira dá sábado às 00:40.
+    """
+    return (datetime.combine(data_servico, time()) + timedelta(minutes=minutos)).replace(
+        tzinfo=FUSO
+    )
 
 
 def _viagem_publica(viagem_id, partida_min, passagens):
@@ -111,13 +145,12 @@ def obter_horario(linha_id: str, data: date):
     As viagens vêm pela hora de partida e as passagens pela ordem da linha. Devolve None se a
     linha não existir ou estiver inativa (A-15).
     """
-    tipo_semana = _tipo_dia_da_semana(data)
     url = _url_base_dados()
     if not url:
         linha = next((li for li in dados.LINHAS if li["id"] == linha_id), None)
         if linha is None or not linha["ativa"]:
             return None
-        tipo_id = dados.CALENDARIO_EXCECOES.get(data, tipo_semana)
+        tipo_id = _tipo_dia_memoria(data)
         tipo_dia = next(t for t in dados.TIPOS_DIA if t["id"] == tipo_id)
         nomes = {p["id"]: p["nome"] for p in dados.PARAGENS}
         viagens = sorted(
@@ -150,16 +183,7 @@ def obter_horario(linha_id: str, data: date):
         linha = ligacao.execute("SELECT ativa FROM linhas WHERE id = %s", (linha_id,)).fetchone()
         if linha is None or not linha["ativa"]:
             return None
-        tipo_dia = ligacao.execute(
-            """
-            SELECT id, nome
-            FROM tipos_dia
-            WHERE id = COALESCE(
-                (SELECT tipo_dia_id FROM calendario_excecoes WHERE data = %s), %s
-            )
-            """,
-            (data, tipo_semana),
-        ).fetchone()
+        tipo_dia = _tipo_dia_bd(ligacao, data)
         linhas = ligacao.execute(
             """
             SELECT v.id, v.partida_min, vh.minutos, p.id AS paragem_id, p.nome
@@ -184,3 +208,87 @@ def obter_horario(linha_id: str, data: date):
             }
         )
     return {"tipo_dia": tipo_dia, "viagens": viagens}
+
+
+def _aplicar_perturbacoes(passagens):
+    """Estado de cada passagem; por agora todas estão como planeadas ("prevista").
+
+    É o único sítio onde o RF-08 (#13) vai aplicar as perturbações: mudar a hora das
+    passagens atrasadas, marcar ou tirar as suprimidas. Corre antes do filtro pela hora, para
+    uma viagem atrasada ainda aparecer depois da hora planeada.
+    """
+    return [{**p, "estado": "prevista"} for p in passagens]
+
+
+def _proximas(candidatas, instante: datetime, limite: int):
+    """Passagens a partir do instante, ordenadas pela hora e cortadas no limite.
+
+    Cada candidata é (data de serviço, viagem_id, linha_id, minutos), venha da memória ou
+    da base de dados.
+    """
+    passagens = _aplicar_perturbacoes(
+        {
+            "viagem_id": viagem_id,
+            "linha_id": linha_id,
+            "hora": _instante(dia_servico, minutos),
+        }
+        for dia_servico, viagem_id, linha_id, minutos in candidatas
+    )
+    seguintes = sorted(
+        (p for p in passagens if p["hora"] >= instante),
+        key=lambda p: (p["hora"], p["linha_id"], p["viagem_id"]),
+    )
+    return [
+        {
+            "viagem_id": p["viagem_id"],
+            "linha_id": p["linha_id"],
+            "hora_prevista": p["hora"].isoformat(),
+            "estado": p["estado"],
+        }
+        for p in seguintes[:limite]
+    ]
+
+
+def obter_proximas_passagens(paragem_id: str, instante: datetime, limite: int):
+    """Próximas passagens na paragem a partir do instante (hora de Lisboa), de todas as linhas.
+
+    Junta o dia de serviço anterior (viagens com horas acima de 24:00) com o do próprio dia
+    (A-17); cada dia usa o seu tipo de dia (A-07). Só contam viagens ativas de linhas ativas
+    (A-15). Devolve None se a paragem não existir.
+    """
+    dias = (instante.date() - timedelta(days=1), instante.date())
+    url = _url_base_dados()
+    if not url:
+        if not any(p["id"] == paragem_id for p in dados.PARAGENS):
+            return None
+        ativas = {linha["id"] for linha in dados.LINHAS if linha["ativa"]}
+        tipos = {dia: _tipo_dia_memoria(dia) for dia in dias}
+        candidatas = [
+            (dia, v["id"], v["linha_id"], h["minutos"])
+            for dia in dias
+            for v in dados.VIAGENS
+            if v["ativa"] and v["linha_id"] in ativas and v["tipo_dia_id"] == tipos[dia]
+            for h in v["horas"]
+            if h["paragem_id"] == paragem_id
+        ]
+        return _proximas(candidatas, instante, limite)
+    with psycopg.connect(url, row_factory=dict_row) as ligacao:
+        paragem = ligacao.execute("SELECT 1 FROM paragens WHERE id = %s", (paragem_id,)).fetchone()
+        if paragem is None:
+            return None
+        candidatas = []
+        for dia in dias:
+            tipo_dia = _tipo_dia_bd(ligacao, dia)
+            registos = ligacao.execute(
+                """
+                SELECT v.id, v.linha_id, vh.minutos
+                FROM viagens v
+                JOIN linhas l ON l.id = v.linha_id
+                JOIN viagem_horas vh ON vh.viagem_id = v.id
+                JOIN linha_paragens lp ON lp.linha_id = vh.linha_id AND lp.ordem = vh.ordem
+                WHERE lp.paragem_id = %s AND v.tipo_dia_id = %s AND v.ativa AND l.ativa
+                """,
+                (paragem_id, tipo_dia["id"]),
+            ).fetchall()
+            candidatas.extend((dia, r["id"], r["linha_id"], r["minutos"]) for r in registos)
+    return _proximas(candidatas, instante, limite)

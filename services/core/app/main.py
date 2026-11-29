@@ -4,18 +4,23 @@ import logging
 import os
 import re
 from datetime import date, datetime
-from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException
 
 from app import repositorio
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
+from app.repositorio import FUSO
 
 configurar_logs("core")
 logger = logging.getLogger(__name__)
 
-FUSO = ZoneInfo("Europe/Lisbon")
 _FORMATO_DATA = re.compile(r"\d{4}-\d{2}-\d{2}")
+_FORMATO_INSTANTE = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})?", re.ASCII
+)
+_FORMATO_LIMITE = re.compile(r"\d{1,2}", re.ASCII)
+LIMITE_POR_OMISSAO = 5
+LIMITE_MAXIMO = 20
 
 app = FastAPI(title="MetroIsJustABus - Core", version="0.1.1")
 app.add_middleware(MiddlewareCorrelacao)
@@ -102,3 +107,64 @@ def consultar_paragem(paragem_id: str):
     if paragem is None:
         raise HTTPException(status_code=404, detail="Paragem não encontrada")
     return paragem
+
+
+def _agora() -> datetime:
+    """Data e hora atuais no fuso da rede (A-17)."""
+    return datetime.now(FUSO)
+
+
+def _ler_instante(texto: str) -> datetime:
+    """Lê AAAA-MM-DDTHH:MM[:SS], com fuso opcional; sem fuso é hora de Lisboa.
+
+    Qualquer outra forma dá 422 sem repetir o valor recebido.
+    """
+    try:
+        if not _FORMATO_INSTANTE.fullmatch(texto):
+            raise ValueError
+        instante = datetime.fromisoformat(texto)
+    except ValueError:
+        raise HTTPException(
+            status_code=422, detail="Data e hora inválidas: usar o formato AAAA-MM-DDTHH:MM"
+        ) from None
+    if instante.tzinfo is None:
+        return instante.replace(tzinfo=FUSO)
+    return instante.astimezone(FUSO)
+
+
+def _ler_limite(texto: str) -> int:
+    """Lê um inteiro de 1 a LIMITE_MAXIMO; qualquer outro valor dá 422 sem o repetir."""
+    if _FORMATO_LIMITE.fullmatch(texto) and 1 <= int(texto) <= LIMITE_MAXIMO:
+        return int(texto)
+    raise HTTPException(
+        status_code=422,
+        detail=f"Limite inválido: usar um número inteiro de 1 a {LIMITE_MAXIMO}",
+    )
+
+
+@app.get("/paragens/{paragem_id}/proximas-passagens")
+def proximas_passagens(paragem_id: str, limite: str | None = None, a_partir_de: str | None = None):
+    """RF-05: próximas passagens numa paragem, de todas as linhas que a servem.
+
+    Consulta pública, sem conta (A-22). Devolve até `limite` passagens (5 por omissão, 20 no
+    máximo) a partir de agora em Europe/Lisbon, ou de `a_partir_de`, ordenadas pela hora.
+    Junta o fim do dia de serviço anterior (horas acima de 24:00) com o dia atual (A-17).
+    Sem mais passagens nesse dia devolve uma lista vazia; paragem inexistente dá 404.
+    """
+    instante = _agora() if a_partir_de is None else _ler_instante(a_partir_de)
+    maximo = LIMITE_POR_OMISSAO if limite is None else _ler_limite(limite)
+    passagens = repositorio.obter_proximas_passagens(paragem_id, instante, maximo)
+    if passagens is None:
+        raise HTTPException(status_code=404, detail="Paragem não encontrada")
+    logger.info(
+        "próximas passagens consultadas",
+        extra={
+            "dados": {
+                "paragem_id": paragem_id,
+                "a_partir_de": instante.isoformat(),
+                "limite": maximo,
+                "passagens": len(passagens),
+            }
+        },
+    )
+    return passagens
