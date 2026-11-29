@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Deploy de um serviço no ambiente de desenvolvimento, com smoke test e rollback automático.
 # Usado pela pipeline (job "Deploy em desenvolvimento") no runner Linux da VM metro-dev.
-# Cada serviço é implantado sozinho, sem mexer nos outros (RNF-15).
-# Mesmo comportamento do deploy.ps1 (versão para Windows).
+# Cada serviço é implantado sozinho, sem mexer nos outros (RNF-15). Antes do serviço,
+# garante que o RabbitMQ partilhado está a correr e saudável (issue #43).
+# Mesmo comportamento do deploy.ps1 (versão para Windows), exceto o RabbitMQ, que só este
+# script garante (ver README.md).
 #
 # Uso:
 #   ./deploy.sh --servico core|bilhetes|notificacoes|web --porta <n> --imagem <imagem> --sha <sha>
@@ -122,37 +124,84 @@ fi
 if [[ "$SERVICO" == notificacoes && -z "${NOTIFICACOES_DB_PASSWORD:-}" ]]; then
     erro "O segredo NOTIFICACOES_DB_PASSWORD não está definido."
 fi
-printf '%s\n' \
-    "POSTGRES_USER=core" \
-    "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" \
-    "POSTGRES_DB=core" >.env
-# A password da base do Bilhetes é escrita sempre que o segredo existe, para que o
-# deploy de outro serviço não a apague do .env
-if [[ -n "${BILHETES_DB_PASSWORD:-}" ]]; then
-    printf '%s\n' \
-        "BILHETES_DB_USER=bilhetes" \
-        "BILHETES_DB_PASSWORD=${BILHETES_DB_PASSWORD}" \
-        "BILHETES_DB_NAME=bilhetes" >>.env
+# O RabbitMQ é partilhado por todos os serviços: o segredo é obrigatório em todos os deploys.
+# Só se mostra o nome do segredo, nunca o valor.
+if [[ -z "${RABBITMQ_PASSWORD:-}" ]]; then
+    erro "O segredo RABBITMQ_PASSWORD não está definido."
 fi
-# A password da base das Notificações é escrita sempre que o segredo existe, para que o
-# deploy de outro serviço não a apague do .env
-if [[ -n "${NOTIFICACOES_DB_PASSWORD:-}" ]]; then
-    printf '%s\n' \
-        "NOTIFICACOES_DB_USER=notificacoes" \
-        "NOTIFICACOES_DB_PASSWORD=${NOTIFICACOES_DB_PASSWORD}" \
-        "NOTIFICACOES_DB_NAME=notificacoes" >>.env
+# Símbolos como @, / ou : quebram o RABBITMQ_URL (a mesma regra do deploy/prod/arrancar.sh)
+if [[ ! "$RABBITMQ_PASSWORD" =~ ^[A-Za-z0-9]+$ ]]; then
+    erro "O segredo RABBITMQ_PASSWORD só pode ter letras e números."
 fi
-# Só o utilizador do runner pode ler o .env, porque contém a password
+RABBITMQ_UTILIZADOR="metro"
+
+# O .env nasce com permissões 600 (umask) e só substitui o anterior quando está completo
+(
+    umask 077
+    printf '%s\n' \
+        "POSTGRES_USER=core" \
+        "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" \
+        "POSTGRES_DB=core" \
+        "RABBITMQ_DEFAULT_USER=${RABBITMQ_UTILIZADOR}" \
+        "RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD}" >.env.novo
+    # A password da base do Bilhetes é escrita sempre que o segredo existe, para que o
+    # deploy de outro serviço não a apague do .env
+    if [[ -n "${BILHETES_DB_PASSWORD:-}" ]]; then
+        printf '%s\n' \
+            "BILHETES_DB_USER=bilhetes" \
+            "BILHETES_DB_PASSWORD=${BILHETES_DB_PASSWORD}" \
+            "BILHETES_DB_NAME=bilhetes" >>.env.novo
+    fi
+    # A password da base das Notificações é escrita sempre que o segredo existe, para que o
+    # deploy de outro serviço não a apague do .env
+    if [[ -n "${NOTIFICACOES_DB_PASSWORD:-}" ]]; then
+        printf '%s\n' \
+            "NOTIFICACOES_DB_USER=notificacoes" \
+            "NOTIFICACOES_DB_PASSWORD=${NOTIFICACOES_DB_PASSWORD}" \
+            "NOTIFICACOES_DB_NAME=notificacoes" >>.env.novo
+    fi
+    mv -f .env.novo .env
+)
+# Só o utilizador do runner pode ler o .env, porque contém as passwords
 chmod 600 .env
 
-# 3. Implantar só este serviço, com a imagem publicada no GHCR (sem a reconstruir)
+# 3. Garantir que o RabbitMQ está a correr e saudável, antes de mexer no serviço.
+# Se o contentor já existe com a mesma configuração, o compose não o recria: só o arranca
+# se estiver parado e espera pelo healthcheck.
+echo "A garantir o RabbitMQ (à espera do healthcheck)"
+if ! docker compose up -d --no-build --wait --wait-timeout 180 rabbitmq; then
+    docker compose ps -a rabbitmq || true
+    erro "O RabbitMQ não ficou saudável. Ver: docker compose logs rabbitmq (em deploy/dev)."
+fi
+
+# O healthcheck não testa as credenciais, e o RABBITMQ_DEFAULT_PASS só é aplicado com o
+# volume vazio. A password vai para o curl pelo stdin (printf é builtin): não aparece na
+# lista de processos nem no log.
+rabbitmq_aceita_credenciais() {
+    printf 'user = "%s:%s"\n' "$RABBITMQ_UTILIZADOR" "$RABBITMQ_PASSWORD" |
+        curl -fsS --max-time 5 -o /dev/null -K - "http://localhost:15672/api/whoami" 2>/dev/null
+}
+CREDENCIAIS_OK=false
+for ((i = 1; i <= TENTATIVAS; i++)); do
+    if rabbitmq_aceita_credenciais; then
+        CREDENCIAIS_OK=true
+        break
+    fi
+    sleep "$INTERVALO_SEGUNDOS"
+done
+if [[ "$CREDENCIAIS_OK" != true ]]; then
+    erro "O RabbitMQ não aceita o utilizador ${RABBITMQ_UTILIZADOR} com o segredo RABBITMQ_PASSWORD. O volume foi provavelmente criado com outra password (ver deploy/dev/README.md)."
+fi
+echo "RabbitMQ saudável e com as credenciais do segredo RABBITMQ_PASSWORD"
+
+# 4. Implantar só este serviço, com a imagem publicada no GHCR (sem a reconstruir)
 IMAGEM_NOVA="${IMAGEM}:${SHA}"
 export "${VARIAVEL_IMAGEM}=${IMAGEM_NOVA}"
 echo "A implantar ${IMAGEM_NOVA}"
 executar_docker compose pull "$SERVICO"
 executar_docker compose up -d --no-build "$SERVICO"
 
-# 4. Smoke test
+# 5. Smoke test
 CAMINHO_HEALTH="/health"
 if [[ "$SIMULAR_FALHA" == true ]]; then
     echo "ATENÇÃO: falha do smoke test simulada (demonstração do rollback)"
@@ -164,7 +213,7 @@ if testar_servico "$SHA" "$CAMINHO_HEALTH"; then
     exit 0
 fi
 
-# 5. Rollback para a versão anterior deste serviço
+# 6. Rollback para a versão anterior deste serviço
 echo "::error::O smoke test falhou para ${IMAGEM_NOVA}"
 if [[ -z "$IMAGEM_ANTERIOR" ]]; then
     echo "::error::Não há versão anterior de ${SERVICO} para repor."
