@@ -1,7 +1,9 @@
 """RNF-09: validação do token do Keycloak e do papel, numa app de teste com uma rota protegida.
 
-As rotas reais do staff (RF-10, RF-11) também são testadas com 401 e 403 em
-test_rf10_rf11_perturbacoes.py.
+Cópia idêntica nos três serviços, como o app/autenticacao.py que testa (ver
+scripts/verificar-copias.sh). Os papéis de cada serviço testam-se nos testes do próprio
+serviço: no Core, nas rotas do staff (test_rf10_rf11_perturbacoes.py); no Bilhetes e nas
+Notificações, em test_rf51_papeis.py.
 """
 
 import base64

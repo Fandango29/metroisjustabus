@@ -1,9 +1,12 @@
 """RNF-09: autenticação pelo token JWT do Keycloak e autorização por papel do realm.
 
+Cópia idêntica no Core, no Bilhetes e nas Notificações (o build de cada serviço só vê a sua
+pasta): quem a alterar altera as três; o scripts/verificar-copias.sh falha se divergirem.
+
 Uso num endpoint protegido:
 
-    @app.post("/perturbacoes")
-    def registar(utilizador: Annotated[Utilizador, Depends(exigir_papel("staff"))]): ...
+    @app.post("/recurso")
+    def criar(utilizador: Annotated[Utilizador, Depends(exigir_papel("staff"))]): ...
 
 O token vem no cabeçalho `Authorization: Bearer <token>`. Só se aceita RS256, com a chave do
 JWKS do realm escolhida pelo `kid` do cabeçalho. As chaves ficam em cache e são renovadas
@@ -14,7 +17,7 @@ tem mapper de audiência (ver deploy/dev/keycloak/README.md).
 
 Configuração (variáveis de ambiente, lidas em cada pedido):
 - KEYCLOAK_ISSUER: o issuer tal como vem nos tokens, isto é, o URL público do realm;
-- KEYCLOAK_JWKS_URL: de onde o Core lê as chaves (o URL interno, na rede do Docker);
+- KEYCLOAK_JWKS_URL: de onde o serviço lê as chaves (o URL interno, na rede do Docker);
 - KEYCLOAK_CLIENTE: o cliente aceite no `azp` (por omissão `web`).
 Sem KEYCLOAK_ISSUER ou KEYCLOAK_JWKS_URL, as rotas protegidas respondem 503 (falha fechada).
 
@@ -114,7 +117,7 @@ class ChavesJWKS:
 
     Renova quando a cache tem mais de VALIDADE_JWKS_S ou quando o `kid` não está lá, mas
     nunca mais do que uma tentativa a cada INTERVALO_RENOVACAO_S: um `kid` inventado não põe
-    o Core a fazer pedidos ao Keycloak. Sem chaves válidas (nunca obtidas, ou expiradas e o
+    o serviço a fazer pedidos ao Keycloak. Sem chaves válidas (nunca obtidas, ou expiradas e o
     Keycloak não responde), lança AutenticacaoIndisponivel.
     """
 
