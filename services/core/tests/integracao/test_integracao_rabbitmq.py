@@ -23,7 +23,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from app import eventos, repositorio
+from app import envelope, repositorio
 from app.relay import OutboxPostgres, PublicadorRabbit, Relay
 
 VARIAVEL_MQ = "TESTES_RABBITMQ_URL"
@@ -45,9 +45,9 @@ class FilaDeTeste:
     def __init__(self, url):
         self.ligacao = pika.BlockingConnection(pika.URLParameters(url))
         self.canal = self.ligacao.channel()
-        self.canal.exchange_declare(eventos.EXCHANGE, "topic", durable=True)
+        self.canal.exchange_declare(envelope.EXCHANGE, "topic", durable=True)
         self.nome = self.canal.queue_declare("", exclusive=True).method.queue
-        self.canal.queue_bind(self.nome, eventos.EXCHANGE, "core.perturbacao.*")
+        self.canal.queue_bind(self.nome, envelope.EXCHANGE, "core.perturbacao.*")
 
     def receber(self, quantas):
         mensagens = []
@@ -218,7 +218,7 @@ def test_rf13_exchange_declarada_e_duravel(base, url_broker):
     try:
         canal = ligacao.channel()
         # Declarar outra vez com os mesmos argumentos é aceite; com outros, o broker recusaria
-        canal.exchange_declare(eventos.EXCHANGE, "topic", durable=True)
+        canal.exchange_declare(envelope.EXCHANGE, "topic", durable=True)
     finally:
         ligacao.close()
 

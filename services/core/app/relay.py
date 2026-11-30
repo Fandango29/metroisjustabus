@@ -1,9 +1,13 @@
-"""Relay do outbox: publica no RabbitMQ os eventos escritos no outbox (RF-13, RNF-04, RNF-01).
+"""Relay do outbox: publica no RabbitMQ os eventos escritos no outbox (RNF-04, RNF-01).
 
-Corre numa thread de fundo do próprio Core (arranca no lifespan do main.py). Em cada passo:
+Cópia igual no Core (RF-13) e no Bilhetes (RF-22), verificada pelo scripts/verificar-copias.sh:
+quem a alterar altera as duas. O que é de cada serviço vem de app/eventos.py (ROUTING_KEYS) e
+de app/dados.py (OUTBOX, sem base de dados); o envelope e a exchange, de app/envelope.py.
+
+Corre numa thread de fundo do próprio serviço (arranca no lifespan do main.py). Em cada passo:
 
 1. abre uma transação e reserva até LIMITE_LOTE linhas por publicar, por ordem, com
-   FOR UPDATE SKIP LOCKED: duas instâncias do Core (blue-green) nunca pegam na mesma linha;
+   FOR UPDATE SKIP LOCKED: duas instâncias do serviço (blue-green) nunca pegam na mesma linha;
 2. publica cada uma na exchange metro.eventos com publisher confirms: o basic_publish só
    volta depois do ack do broker (e lança NackError se o broker recusar);
 3. marca como publicadas só as confirmadas e faz commit.
@@ -29,7 +33,7 @@ import pika
 import psycopg
 from psycopg.rows import dict_row
 
-from app import dados, eventos
+from app import dados, envelope, eventos
 
 logger = logging.getLogger(__name__)
 # O pika regista os parâmetros e os erros de ligação: fica calado (os avisos são os do relay)
@@ -57,7 +61,7 @@ class Lote:
 
 
 class OutboxPostgres:
-    """O outbox na base do Core."""
+    """O outbox na base do serviço."""
 
     def __init__(self, url: str):
         self._url = url
@@ -110,7 +114,7 @@ class PublicadorRabbit:
         canal = self._ligacao.channel()
         canal.confirm_delivery()
         # Idempotente: com os mesmos argumentos, declarar uma exchange que já existe não muda nada
-        canal.exchange_declare(eventos.EXCHANGE, "topic", durable=True)
+        canal.exchange_declare(envelope.EXCHANGE, "topic", durable=True)
         self._canal = canal
 
     def publicar(self, linha) -> None:
@@ -126,7 +130,7 @@ class PublicadorRabbit:
         corpo = json.dumps(conteudo, ensure_ascii=False).encode("utf-8")
         # Sem mandatory: sem fila ligada, o broker confirma e descarta (a fila é do consumidor)
         self._canal.basic_publish(
-            eventos.EXCHANGE, eventos.ROUTING_KEYS[linha["tipo"]], corpo, propriedades
+            envelope.EXCHANGE, eventos.ROUTING_KEYS[linha["tipo"]], corpo, propriedades
         )
 
     def esperar(self, segundos: float) -> None:
@@ -242,8 +246,8 @@ class Relay:
 def arrancar() -> Relay | None:
     """Arranca o relay se houver base e broker configurados (chamado no lifespan).
 
-    Sem DATABASE_URL (memória) não há outbox para publicar. Sem RABBITMQ_URL o Core funciona
-    na mesma (RNF-01): os eventos ficam no outbox até um Core com o broker os publicar.
+    Sem DATABASE_URL (memória) não há outbox para publicar. Sem RABBITMQ_URL o serviço funciona
+    na mesma (RNF-01): os eventos ficam no outbox até uma instância com o broker os publicar.
     """
     url_base = os.getenv("DATABASE_URL")
     if not url_base:

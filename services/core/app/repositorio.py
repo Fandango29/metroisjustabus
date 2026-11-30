@@ -11,9 +11,8 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
 
-from app import dados, eventos
+from app import dados, envelope, eventos
 
 logger = logging.getLogger(__name__)
 
@@ -897,9 +896,6 @@ def _validar_referencias(perturbacao, ligacao=None) -> None:
         raise DadosInvalidos(_MENSAGEM_PARAGENS[ambito])
 
 
-_SQL_OUTBOX = "INSERT INTO outbox (evento_id, tipo, conteudo) VALUES (%s, %s, %s)"
-
-
 def _depois_de_escrever(ligacao, acao: str, perturbacao) -> None:
     """RF-13: ponto único onde se escreve o evento PerturbacaoAlterada no outbox.
 
@@ -909,18 +905,7 @@ def _depois_de_escrever(ligacao, acao: str, perturbacao) -> None:
     evento. O evento segue docs/convencao-eventos.md, com o correlation_id do pedido. A
     publicação no RabbitMQ é do relay (app/relay.py).
     """
-    evento = eventos.perturbacao_alterada(acao, perturbacao)
-    if ligacao is None:
-        dados.OUTBOX.append(
-            {
-                "evento_id": evento["id_evento"],
-                "tipo": evento["tipo"],
-                "conteudo": evento,
-                "publicado_em": None,
-            }
-        )
-        return
-    ligacao.execute(_SQL_OUTBOX, (evento["id_evento"], evento["tipo"], Jsonb(evento)))
+    envelope.escrever_no_outbox(ligacao, eventos.perturbacao_alterada(acao, perturbacao))
 
 
 def _agora_utc() -> datetime:
