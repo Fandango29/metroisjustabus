@@ -8,8 +8,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import autenticacao
+from app import autenticacao, dados
 from tests.tokens import EMISSOR, URL_JWKS, Emissor, jwk_publico, nova_chave
+
+
+@pytest.fixture(autouse=True)
+def tipos_isolados(monkeypatch):
+    """RF-21: cada teste escreve os tipos numa lista própria (as escritas não passam para os
+    outros testes); os dicionários de exemplo nunca são alterados pelo repositório."""
+    monkeypatch.setattr(dados, "TIPOS_BILHETE", list(dados.TIPOS_BILHETE))
 
 
 @pytest.fixture(scope="session")

@@ -1,6 +1,9 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "integracao: testes contra um PostgreSQL real (saltados sem TESTES_DATABASE_URL)",
+]
 
 [tool.ruff]
 line-length = 100

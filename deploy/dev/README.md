@@ -38,6 +38,16 @@ docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 
 O `03-linhas-ativas.sql` (#9, A-15) acrescenta a coluna `ativa` às linhas e é idempotente. Sem ele, `GET /paragens/{id}` (RF-03) dá 500. Aplica-se antes do deploy do Core que traz a RF-03.
 
+## Alterações ao esquema do Bilhetes numa base existente
+
+É igual ao Core, mas no contentor `bilhetes-db` e com os scripts de `init-db-bilhetes/`. Na pasta `deploy/dev`:
+
+```bash
+docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/02-tipos-ilimitados-so-passes.sql
+```
+
+O `02-tipos-ilimitados-so-passes.sql` (#25, RF-21) acrescenta à tabela `tipos_bilhete` a regra "viagens ilimitadas só nos passes" (mês civil ou pelo menos 1440 minutos) e é idempotente. A API do Bilhetes já aplica a regra; sem o script, só falta a defesa na base, e nada dá erro. Aplica-se antes ou depois do deploy do Bilhetes que traz a RF-21.
+
 ## RabbitMQ
 
 - Imagem `rabbitmq:4.1.8-management`, a mesma da produção.
