@@ -7,6 +7,7 @@ fecha-se sempre num finally.
 """
 
 import threading
+from datetime import timedelta
 
 import psycopg
 import pytest
@@ -58,7 +59,7 @@ def _contar(base):
 # Pela API
 
 
-def test_rf22_compra_pela_api_escreve_o_bilhete(base, passageiro, emissoes):
+def test_rf22_compra_pela_api_escreve_o_bilhete(base, passageiro, emissoes, relogio):
     resposta = _pedido(passageiro, {"tipo_id": "DEZ_VIAGENS"})
     assert resposta.status_code == 201, resposta.text
     bilhete = resposta.json()
@@ -66,9 +67,12 @@ def test_rf22_compra_pela_api_escreve_o_bilhete(base, passageiro, emissoes):
     assert linha == [
         (bilhete["codigo"], "DEZ_VIAGENS", SUB_PASSAGEIRO, "emitido", 10, 1200, CHAVE)
     ]
+    # RF-25, A-01: nos bilhetes com viagens, a validade (30 dias) começa na compra (#27)
     assert base.sql(
-        "SELECT inicio_validade, fim_validade FROM bilhetes WHERE id = %s", (bilhete["id"],)
-    ) == [(None, None)]
+        "SELECT comprado_em, inicio_validade, fim_validade, primeira_validacao_em"
+        " FROM bilhetes WHERE id = %s",
+        (bilhete["id"],),
+    ) == [(relogio.agora, relogio.agora, relogio.agora + timedelta(days=30), None)]
     assert [e["id"] for e in emissoes] == [bilhete["id"]]
 
 
@@ -302,7 +306,8 @@ def _sem_id_nem_codigo(resultado):
     return resultado
 
 
-def test_rf23_mesmo_resultado_em_memoria_e_na_base(dois_modos):
+def test_rf23_mesmo_resultado_em_memoria_e_na_base(dois_modos, relogio):
+    # relogio: o mesmo comprado_em e a mesma validade nos dois modos (RF-25)
     dois_modos(repositorio.desativar_tipo_bilhete, "DIARIO")
     casos = [
         ("SIMPLES", CHAVE, SUB_PASSAGEIRO, False),  # nova

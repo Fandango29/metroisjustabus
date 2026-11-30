@@ -5,6 +5,7 @@ Sem base de dados nem rotas: app/compra.py, app/bilhetes.py e app/pagamento.py.
 
 import ast
 import inspect
+from datetime import datetime
 
 import pytest
 
@@ -162,8 +163,14 @@ def test_rf22_representacao_tem_so_os_campos_da_resposta():
         "viagens_restantes": 1,
         "preco_pago_centimos": 150,
         "chave_idempotencia": "chave-1",
+        # RF-25 (#27): a validade e a primeira validação não vão na resposta da compra
+        "comprado_em": datetime(2026, 12, 1, 9, 0, tzinfo=bilhetes.FUSO),
+        "inicio_validade": datetime(2026, 12, 1, 9, 0, tzinfo=bilhetes.FUSO),
+        "fim_validade": datetime(2026, 12, 1, 10, 0, tzinfo=bilhetes.FUSO),
+        "primeira_validacao_em": None,
     }
-    assert bilhetes.representacao(bilhete) == {
+    instante = datetime(2026, 12, 1, 9, 30, tzinfo=bilhetes.FUSO)
+    assert bilhetes.representacao(bilhete, instante) == {
         "id": 7,
         "codigo": "abc",
         "tipo_id": "SIMPLES",

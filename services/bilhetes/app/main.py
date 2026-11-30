@@ -182,8 +182,9 @@ async def comprar_bilhete(pedido: Request, utilizador: Passageiro):
     sub do token, nunca com um valor do pedido (RNF-11). Corpo {"tipo_id": "..."} e cabeçalho
     Idempotency-Key (1 a 100 letras, algarismos, - ou _), sem ele ou inválido 400. Devolve 201
     com o bilhete (id, código, tipo, estado emitido, viagens restantes e preço pago, que é o
-    preço do tipo nesta compra). A mesma chave do mesmo passageiro com o mesmo tipo devolve 200
-    com o mesmo bilhete, sem criar outro, também com pedidos ao mesmo tempo (RNF-03); com outro
+    preço do tipo nesta compra). O estado é sempre calculado no momento da resposta (RF-25). A
+    mesma chave do mesmo passageiro com o mesmo tipo devolve 200 com o mesmo bilhete, sem criar
+    outro, também com pedidos ao mesmo tempo (RNF-03), já com o estado desse momento; com outro
     tipo 409. Tipo inexistente 404, desativado 409, corpo inválido 422. Nos ambientes de teste,
     "simular_falha_pagamento": true força a falha do pagamento: 402 e nenhum bilhete.
     """
@@ -193,5 +194,5 @@ async def comprar_bilhete(pedido: Request, utilizador: Passageiro):
         repositorio.comprar_bilhete, utilizador.sub, chave, lido["tipo_id"], lido["simular_falha"]
     )
     _auditoria_compra(utilizador, "emitido" if criado else "compra_repetida", bilhete)
-    corpo = bilhetes.representacao(bilhete)
+    corpo = bilhetes.representacao(bilhete, bilhetes.agora())
     return corpo if criado else JSONResponse(status_code=200, content=corpo)
