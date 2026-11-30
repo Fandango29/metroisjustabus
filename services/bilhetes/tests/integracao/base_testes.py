@@ -6,6 +6,7 @@ de apagar seja o que for.
 """
 
 import os
+import time
 from pathlib import Path
 
 import psycopg
@@ -14,6 +15,8 @@ import pytest
 VARIAVEL_URL = "TESTES_DATABASE_URL"
 VARIAVEL_INIT_DB = "TESTES_INIT_DB"
 BASE_TESTES = "metro_testes"
+# Tempo máximo de qualquer espera nos testes de concorrência: falham, nunca ficam pendurados
+LIMITE_S = 15
 
 PASTA = Path(__file__).resolve().parent
 
@@ -78,3 +81,18 @@ class Base:
     def valor(self, texto: str, parametros=()):
         """O primeiro valor da primeira linha."""
         return self.sql(texto, parametros)[0][0]
+
+    def esperar_que_fique_bloqueada(self, pid_que_bloqueia: int) -> None:
+        """Espera, no máximo LIMITE_S, que uma ligação fique à espera de um bloqueio do pid
+        dado (pg_stat_activity, como no Core, #52); senão o teste falha."""
+        limite = time.monotonic() + LIMITE_S
+        while time.monotonic() < limite:
+            bloqueadas = self.valor(
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE wait_event_type = 'Lock' AND %s = ANY(pg_blocking_pids(pid))",
+                (pid_que_bloqueia,),
+            )
+            if bloqueadas:
+                return
+            time.sleep(0.05)
+        pytest.fail(f"Nenhuma ligação ficou à espera do bloqueio em {LIMITE_S} s", pytrace=False)
