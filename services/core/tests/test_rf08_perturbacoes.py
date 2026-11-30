@@ -399,9 +399,178 @@ def test_rf08_rf06_le_as_perturbacoes_uma_vez(perturbacoes, leituras):
     assert len(leituras) == 1
 
 
-def test_rf08_rf06_regista_o_estado_no_log(perturbacoes, caplog):
+def test_rf08_rf06_regista_o_estado_no_log_sem_dados_da_perturbacao(perturbacoes, caplog):
     perturbacoes(_perturbacao("cancelamento"))
-    with caplog.at_level(logging.INFO, logger="app.main"):
+    with caplog.at_level(logging.INFO, logger="app"):
         _viagem()
     [registo] = [r for r in caplog.records if r.getMessage() == "viagem consultada"]
     assert registo.dados["estado"] == "cancelada"
+    # Só IDs e estados: a descrição (texto livre do staff) não vai para os logs
+    assert caplog.records
+    assert all("Perturbação de teste" not in str(vars(r)) for r in caplog.records)
+
+
+# RF-05: próximas passagens (P02: L1 passa 10 min depois da partida, L2 12 min)
+
+
+def _proximas(paragem_id="P02", **params):
+    resposta = cliente.get(f"/paragens/{paragem_id}/proximas-passagens", params=params)
+    assert resposta.status_code == 200
+    return resposta.json()
+
+
+def _resumo(passagens):
+    return [(p["viagem_id"], p["hora_prevista"][11:16], p["estado"]) for p in passagens]
+
+
+def test_rf08_rf05_atraso_muda_a_hora_e_o_estado(perturbacoes):
+    perturbacoes(_perturbacao("atraso", elemento_id="L1-U-0700", atraso_min=10))
+    passagens = _proximas(a_partir_de=f"{QUARTA}T07:00", limite="2")
+    assert passagens[0] == {
+        "viagem_id": "L1-U-0700",
+        "linha_id": "L1",
+        "hora_prevista": "2026-12-02T07:20:00+00:00",
+        "estado": "atrasada",
+        "atraso_minutos": 10,
+    }
+    assert passagens[1] == {
+        "viagem_id": "L2-U-0730",
+        "linha_id": "L2",
+        "hora_prevista": "2026-12-02T07:42:00+00:00",
+        "estado": "prevista",
+    }
+
+
+def test_rf08_rf05_passagem_atrasada_volta_a_entrar_nas_proximas(perturbacoes):
+    # Planeada às 07:10: a partir das 07:15 já não apareceria
+    assert _proximas(a_partir_de=f"{QUARTA}T07:15")[0]["viagem_id"] == "L2-U-0730"
+    perturbacoes(_perturbacao("atraso", elemento_id="L1-U-0700", atraso_min=10))
+    assert _resumo(_proximas(a_partir_de=f"{QUARTA}T07:15", limite="2")) == [
+        ("L1-U-0700", "07:20", "atrasada"),
+        ("L2-U-0730", "07:42", "prevista"),
+    ]
+
+
+def test_rf08_rf05_atraso_reordena_pela_hora_ajustada(perturbacoes):
+    perturbacoes(_perturbacao("atraso", elemento_id="L1-U-0700", atraso_min=40))
+    assert _resumo(_proximas(a_partir_de=f"{QUARTA}T07:00", limite="2")) == [
+        ("L2-U-0730", "07:42", "prevista"),
+        ("L1-U-0700", "07:50", "atrasada"),
+    ]
+
+
+def test_rf08_rf05_cancelada_continua_a_aparecer(perturbacoes):
+    perturbacoes(_perturbacao("cancelamento", elemento_id="L1-U-0700"))
+    assert _resumo(_proximas(a_partir_de=f"{QUARTA}T07:00", limite="2")) == [
+        ("L1-U-0700", "07:10", "cancelada"),
+        ("L2-U-0730", "07:42", "prevista"),
+    ]
+
+
+def test_rf08_rf05_desvio_marca_a_paragem_nao_servida(perturbacoes):
+    perturbacoes(_perturbacao("desvio", elemento_id="L2-U-0730", paragens_nao_servidas=["P02"]))
+    na_p02 = _proximas(a_partir_de=f"{QUARTA}T07:30", limite="1")[0]
+    assert na_p02 == {
+        "viagem_id": "L2-U-0730",
+        "linha_id": "L2",
+        "hora_prevista": "2026-12-02T07:42:00+00:00",
+        "estado": "desviada",
+        "servida": False,
+    }
+    # Na P04 a mesma viagem está desviada, mas passa
+    na_p04 = _proximas("P04", a_partir_de=f"{QUARTA}T07:00", limite="1")[0]
+    assert na_p04["estado"] == "desviada"
+    assert "servida" not in na_p04
+
+
+def test_rf08_rf05_outro_fica_prevista(perturbacoes):
+    perturbacoes(_perturbacao("outro", "paragem", "P02"))
+    passagens = _proximas(a_partir_de=f"{QUARTA}T00:00", limite="20")
+    assert {p["estado"] for p in passagens} == {"prevista"}
+
+
+def test_rf08_rf05_ambito_linha_so_afeta_essa_linha(perturbacoes):
+    perturbacoes(_perturbacao("atraso", "linha", "L2", atraso_min=5))
+    passagens = _proximas(a_partir_de=f"{QUARTA}T00:00", limite="20")
+    assert {(p["linha_id"], p["estado"]) for p in passagens} == {
+        ("L1", "prevista"),
+        ("L2", "atrasada"),
+    }
+
+
+def test_rf08_rf05_ambito_periodo_afeta_toda_a_rede_so_no_periodo(perturbacoes):
+    # Das 12:00 às 14:00 de quarta: L1-U-1230 e L2-U-1300 partem nesse período
+    perturbacoes(
+        _perturbacao(
+            "cancelamento",
+            "periodo",
+            inicio=_utc(2026, 12, 2, 12),
+            fim_previsto=_utc(2026, 12, 2, 14),
+        )
+    )
+    assert _resumo(_proximas(a_partir_de=f"{QUARTA}T00:00", limite="20")) == [
+        ("L1-U-0700", "07:10", "prevista"),
+        ("L2-U-0730", "07:42", "prevista"),
+        ("L1-U-1230", "12:40", "cancelada"),
+        ("L2-U-1300", "13:12", "cancelada"),
+        ("L2-U-1830", "18:42", "prevista"),
+        ("L1-U-2430", "00:40", "prevista"),
+    ]
+
+
+def test_rf08_rf05_vigencia_conta_na_partida_e_nao_na_hora_da_paragem(perturbacoes):
+    # A L1-U-0700 parte às 07:00 e passa na P02 às 07:10
+    partida = datetime(2026, 12, 2, 7, 0, tzinfo=LISBOA)
+    perturbacoes(_perturbacao("cancelamento", elemento_id="L1-U-0700", inicio=partida))
+    assert _proximas(a_partir_de=f"{QUARTA}T07:00")[0]["estado"] == "cancelada"
+    perturbacoes(_perturbacao("cancelamento", elemento_id="L1-U-0700", inicio=partida + UM_MINUTO))
+    assert _proximas(a_partir_de=f"{QUARTA}T07:00")[0]["estado"] == "prevista"
+    perturbacoes(_perturbacao("cancelamento", elemento_id="L1-U-0700", fim_previsto=partida))
+    assert _proximas(a_partir_de=f"{QUARTA}T07:00")[0]["estado"] == "prevista"
+
+
+def test_rf08_rf05_planeada_e_encerrada_nao_contam(perturbacoes):
+    partida = datetime(2026, 12, 2, 7, 0, tzinfo=LISBOA)
+    perturbacoes(
+        _perturbacao("cancelamento", elemento_id="L1-U-0700", inicio=partida + timedelta(days=1)),
+        _perturbacao("atraso", elemento_id="L1-U-0700", encerrada_em=partida - UM_MINUTO),
+    )
+    assert _resumo(_proximas(a_partir_de=f"{QUARTA}T07:00", limite="1")) == [
+        ("L1-U-0700", "07:10", "prevista")
+    ]
+
+
+def test_rf08_rf05_varias_perturbacoes_na_mesma_viagem(perturbacoes):
+    perturbacoes(
+        _perturbacao("atraso", elemento_id="L2-U-0730", atraso_min=3),
+        _perturbacao("desvio", "linha", "L2", paragens_nao_servidas=["P02"]),
+    )
+    passagem = _proximas(a_partir_de=f"{QUARTA}T07:30", limite="1")[0]
+    assert passagem["estado"] == "desviada"
+    assert passagem["atraso_minutos"] == 3
+    assert passagem["hora_prevista"] == "2026-12-02T07:45:00+00:00"
+    assert passagem["servida"] is False
+
+
+def test_rf08_rf05_depois_da_meia_noite_com_atraso(perturbacoes):
+    # L1-U-2430 de sexta: parte sábado 00:30 e passa na P02 às 00:40
+    sabado_0030 = datetime(2026, 12, 5, 0, 30, tzinfo=LISBOA)
+    perturbacoes(_perturbacao("atraso", elemento_id="L1-U-2430", inicio=sabado_0030, atraso_min=10))
+    assert _proximas(a_partir_de=f"{SABADO}T00:10")[0] == {
+        "viagem_id": "L1-U-2430",
+        "linha_id": "L1",
+        "hora_prevista": "2026-12-05T00:50:00+00:00",
+        "estado": "atrasada",
+        "atraso_minutos": 10,
+    }
+    # Às 00:45 a passagem planeada (00:40) já tinha passado; atrasada ainda aparece
+    assert _proximas(a_partir_de=f"{SABADO}T00:45")[0]["viagem_id"] == "L1-U-2430"
+
+
+def test_rf08_rf05_le_as_perturbacoes_uma_vez(perturbacoes, leituras):
+    _proximas(a_partir_de=f"{QUARTA}T00:00", limite="20")
+    assert len(leituras) == 1
+    # Janela: do início do dia de serviço anterior ao fim do próprio dia (horas até 48:00)
+    [(desde, ate)] = leituras
+    assert desde == datetime(2026, 12, 1, 0, 0, tzinfo=LISBOA)
+    assert ate == datetime(2026, 12, 4, 0, 0, tzinfo=LISBOA)

@@ -330,14 +330,34 @@ def _aplicar_efeito(passagens, atraso: int, nao_servidas):
     ]
 
 
-def _aplicar_perturbacoes(passagens):
-    """Estado de cada passagem; por agora todas estão como planeadas ("prevista").
+def _aplicar_perturbacoes(candidatas, perturbacoes, paragem_id: str):
+    """RF-08: passagens do RF-05 na paragem, com a regra única (_efeito) aplicada.
 
-    É o único sítio onde o RF-08 (#13) vai aplicar as perturbações: mudar a hora das
-    passagens atrasadas, marcar ou tirar as suprimidas. Corre antes do filtro pela hora, para
+    Cada candidata é (dia de serviço, viagem_id, linha_id, partida_min, paragens do percurso,
+    minutos na paragem). O estado é o da viagem ("prevista" quando normal); as canceladas
+    continuam a aparecer. A hora já vem com o atraso, e corre antes do filtro pela hora, para
     uma viagem atrasada ainda aparecer depois da hora planeada.
     """
-    return [{**p, "estado": "prevista"} for p in passagens]
+    passagens = []
+    for dia_servico, viagem_id, linha_id, partida_min, paragens, minutos in candidatas:
+        estado, atraso, nao_servidas = _efeito(
+            perturbacoes, viagem_id, linha_id, paragens, _instante(dia_servico, partida_min)
+        )
+        [efetiva] = _aplicar_efeito(
+            [{"paragem_id": paragem_id, "minutos": minutos}], atraso, nao_servidas
+        )
+        passagem = {
+            "viagem_id": viagem_id,
+            "linha_id": linha_id,
+            "hora": _instante(dia_servico, efetiva["minutos"]),
+            "estado": "prevista" if estado == "normal" else estado,
+        }
+        if atraso:
+            passagem["atraso_minutos"] = atraso
+        if "servida" in efetiva:
+            passagem["servida"] = efetiva["servida"]
+        passagens.append(passagem)
+    return passagens
 
 
 def _estado_viagem(viagem_id: str, dia_servico: date, passagens):
@@ -444,20 +464,20 @@ def obter_viagem(viagem_id: str, data: date):
     return _detalhe_viagem(viagem_id, viagem["linha_id"], data, viagem["partida_min"], passagens)
 
 
-def _proximas(candidatas, instante: datetime, limite: int):
-    """Passagens a partir do instante, ordenadas pela hora e cortadas no limite.
+def _janela_proximas(dias):
+    """Partidas possíveis do dia de serviço anterior e do próprio dia (A-17), para a leitura
+    das perturbações: do início do primeiro dia ao fim do segundo (horas até 48:00)."""
+    return _instante(dias[0], 0), _instante(dias[-1], 48 * 60)
 
-    Cada candidata é (data de serviço, viagem_id, linha_id, minutos), venha da memória ou
-    da base de dados.
+
+def _proximas(candidatas, perturbacoes, paragem_id: str, instante: datetime, limite: int):
+    """Passagens a partir do instante, ordenadas pela hora (já com o atraso) e cortadas no
+    limite.
+
+    Cada candidata é (data de serviço, viagem_id, linha_id, partida_min, paragens do percurso,
+    minutos na paragem), venha da memória ou da base de dados.
     """
-    passagens = _aplicar_perturbacoes(
-        {
-            "viagem_id": viagem_id,
-            "linha_id": linha_id,
-            "hora": _instante(dia_servico, minutos),
-        }
-        for dia_servico, viagem_id, linha_id, minutos in candidatas
-    )
+    passagens = _aplicar_perturbacoes(candidatas, perturbacoes, paragem_id)
     seguintes = sorted(
         (p for p in passagens if p["hora"] >= instante),
         key=lambda p: (p["hora"], p["linha_id"], p["viagem_id"]),
@@ -467,7 +487,7 @@ def _proximas(candidatas, instante: datetime, limite: int):
             "viagem_id": p["viagem_id"],
             "linha_id": p["linha_id"],
             "hora_prevista": p["hora"].isoformat(),
-            "estado": p["estado"],
+            **{k: v for k, v in p.items() if k not in ("viagem_id", "linha_id", "hora")},
         }
         for p in seguintes[:limite]
     ]
@@ -478,7 +498,7 @@ def obter_proximas_passagens(paragem_id: str, instante: datetime, limite: int):
 
     Junta o dia de serviço anterior (viagens com horas acima de 24:00) com o do próprio dia
     (A-17); cada dia usa o seu tipo de dia (A-07). Só contam viagens ativas de linhas ativas
-    (A-15). Devolve None se a paragem não existir.
+    (A-15). Devolve None se a paragem não existir. As perturbações (RF-08) são lidas uma vez.
     """
     dias = (instante.date() - timedelta(days=1), instante.date())
     url = _url_base_dados()
@@ -488,14 +508,22 @@ def obter_proximas_passagens(paragem_id: str, instante: datetime, limite: int):
         ativas = {linha["id"] for linha in dados.LINHAS if linha["ativa"]}
         tipos = {dia: _tipo_dia_memoria(dia) for dia in dias}
         candidatas = [
-            (dia, v["id"], v["linha_id"], h["minutos"])
+            (
+                dia,
+                v["id"],
+                v["linha_id"],
+                v["partida_min"],
+                [x["paragem_id"] for x in v["horas"]],
+                h["minutos"],
+            )
             for dia in dias
             for v in dados.VIAGENS
             if v["ativa"] and v["linha_id"] in ativas and v["tipo_dia_id"] == tipos[dia]
             for h in v["horas"]
             if h["paragem_id"] == paragem_id
         ]
-        return _proximas(candidatas, instante, limite)
+        perturbacoes = _ler_perturbacoes(*_janela_proximas(dias))
+        return _proximas(candidatas, perturbacoes, paragem_id, instante, limite)
     with psycopg.connect(url, row_factory=dict_row) as ligacao:
         paragem = ligacao.execute("SELECT 1 FROM paragens WHERE id = %s", (paragem_id,)).fetchone()
         if paragem is None:
@@ -505,7 +533,15 @@ def obter_proximas_passagens(paragem_id: str, instante: datetime, limite: int):
             tipo_dia = _tipo_dia_bd(ligacao, dia)
             registos = ligacao.execute(
                 """
-                SELECT v.id, v.linha_id, vh.minutos
+                SELECT v.id, v.linha_id, v.partida_min, vh.minutos,
+                       ARRAY(
+                           SELECT lp2.paragem_id
+                           FROM viagem_horas vh2
+                           JOIN linha_paragens lp2
+                               ON lp2.linha_id = vh2.linha_id AND lp2.ordem = vh2.ordem
+                           WHERE vh2.viagem_id = v.id
+                           ORDER BY vh2.ordem
+                       ) AS paragens
                 FROM viagens v
                 JOIN linhas l ON l.id = v.linha_id
                 JOIN viagem_horas vh ON vh.viagem_id = v.id
@@ -514,5 +550,9 @@ def obter_proximas_passagens(paragem_id: str, instante: datetime, limite: int):
                 """,
                 (paragem_id, tipo_dia["id"]),
             ).fetchall()
-            candidatas.extend((dia, r["id"], r["linha_id"], r["minutos"]) for r in registos)
-    return _proximas(candidatas, instante, limite)
+            candidatas.extend(
+                (dia, r["id"], r["linha_id"], r["partida_min"], r["paragens"], r["minutos"])
+                for r in registos
+            )
+        perturbacoes = _ler_perturbacoes(*_janela_proximas(dias), ligacao)
+    return _proximas(candidatas, perturbacoes, paragem_id, instante, limite)
