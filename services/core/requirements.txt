@@ -4,3 +4,5 @@ psycopg[binary]>=3.2
 # Validação dos tokens JWT do Keycloak (RNF-09): versões fixas, por ser código de segurança
 PyJWT[crypto]==2.15.1
 cryptography==50.0.2
+# Publicação dos eventos no RabbitMQ (RF-13): versão fixa, como o resto do caminho dos eventos
+pika==1.5.0
