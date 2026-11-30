@@ -222,7 +222,8 @@ def proximas_passagens(paragem_id: str, limite: str | None = None, a_partir_de: 
     Junta o fim do dia de serviço anterior (horas acima de 24:00) com o dia atual (A-17).
     Sem mais passagens nesse dia devolve uma lista vazia; paragem inexistente dá 404.
     O estado é "prevista" ou o da viagem segundo as perturbações (RF-08); a hora já vem com o
-    atraso, e as canceladas e as não servidas (servida: false) continuam na lista.
+    atraso, e as canceladas e as não servidas (servida: false) continuam na lista. Cada
+    passagem traz a data_servico, a data com que se consulta a viagem no RF-06 (A-17).
     """
     instante = _agora() if a_partir_de is None else _ler_instante(a_partir_de)
     maximo = LIMITE_POR_OMISSAO if limite is None else _ler_limite(limite)

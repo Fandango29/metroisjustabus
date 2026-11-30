@@ -327,6 +327,7 @@ def test_rf05_proximas_passagens_de_todas_as_linhas_ordenadas_pela_hora():
         "viagem_id": "L1-U-0700",
         "linha_id": "L1",
         "hora_prevista": "2026-12-02T07:10:00+00:00",
+        "data_servico": "2026-12-02",
         "estado": "prevista",
     }
     assert {p["linha_id"] for p in passagens} == {"L1", "L2"}
@@ -370,6 +371,7 @@ def test_rf05_depois_da_meia_noite_aparece_a_viagem_das_24_40_do_dia_anterior():
         "viagem_id": "L1-U-2430",
         "linha_id": "L1",
         "hora_prevista": "2026-12-05T00:40:00+00:00",
+        "data_servico": "2026-12-04",
         "estado": "prevista",
     }
     # Seguem-se as de sábado
@@ -379,6 +381,30 @@ def test_rf05_depois_da_meia_noite_aparece_a_viagem_das_24_40_do_dia_anterior():
         "L2-S-1730",
         "L1-S-1800",
     ]
+
+
+def test_rf05_data_servico_e_a_do_dia_de_cada_viagem():
+    # Às 00:10 de sábado: a das 24:40 é de sexta, as seguintes já são de sábado (A-17)
+    passagens = _proximas(a_partir_de=f"{SABADO}T00:10", limite="3")
+    assert [(p["viagem_id"], p["data_servico"]) for p in passagens] == [
+        ("L1-U-2430", SEXTA),
+        ("L1-S-0900", SABADO),
+        ("L2-S-0930", SABADO),
+    ]
+
+
+def test_rf05_data_servico_consulta_a_viagem_no_rf06():
+    # Com a data_servico, o detalhe da viagem existe; com a data da hora_prevista, não
+    [passagem] = _proximas(a_partir_de=f"{SABADO}T00:10", limite="1")
+    resposta = cliente.get(
+        f"/viagens/{passagem['viagem_id']}", params={"data": passagem["data_servico"]}
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["data"] == SEXTA
+    resposta = cliente.get(
+        f"/viagens/{passagem['viagem_id']}", params={"data": passagem["hora_prevista"][:10]}
+    )
+    assert resposta.status_code == 404
 
 
 def test_rf05_viagem_do_dia_anterior_ja_passada_nao_aparece():

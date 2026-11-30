@@ -564,6 +564,9 @@ def _aplicar_perturbacoes(candidatas, perturbacoes, paragem_id: str):
             "viagem_id": viagem_id,
             "linha_id": linha_id,
             "hora": _instante(dia_servico, efetiva["minutos"]),
+            # Dia de serviço da viagem, para consultar o RF-06: a passagem das 00:40 de sábado
+            # pertence à viagem das 24:40 de sexta (A-17)
+            "data_servico": dia_servico.isoformat(),
             "estado": "prevista" if estado == "normal" else estado,
         }
         if atraso:

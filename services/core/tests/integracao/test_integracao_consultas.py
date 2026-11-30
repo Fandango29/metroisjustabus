@@ -179,6 +179,7 @@ def test_a17_proximas_passagens_trazem_a_viagem_do_dia_de_servico_anterior(base)
             "viagem_id": "L1-U-2430",
             "linha_id": "L1",
             "hora_prevista": "2026-12-03T00:55:00+00:00",
+            "data_servico": "2026-12-02",
             "estado": "prevista",
         }
     ]
