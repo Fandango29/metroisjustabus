@@ -13,7 +13,7 @@ import psycopg
 from psycopg import errors
 from psycopg.rows import dict_row
 
-from app import bilhetes, dados, pagamento
+from app import bilhetes, dados, envelope, eventos, pagamento
 
 logger = logging.getLogger(__name__)
 
@@ -259,14 +259,15 @@ _TRINCO_MEMORIA = threading.Lock()
 
 
 def _depois_de_emitir(ligacao, bilhete) -> None:
-    """RF-22: ponto único onde a #59 vai escrever o evento BilheteEmitido no outbox.
+    """RF-22: ponto único onde se escreve o evento BilheteEmitido no outbox (#59).
 
     É chamado uma vez por bilhete novo, dentro da transação da compra e antes do commit, com o
     bilhete já escrito. `ligacao` é a ligação dessa transação (None em memória): se a transação
     falhar, não fica nem o bilhete nem o evento. Nunca é chamado numa compra repetida (RF-23)
-    nem quando o pagamento falha. Ainda não faz nada: o evento, o envelope
-    (docs/convencao-eventos.md) e o relay são da #59, como o _depois_de_escrever do Core.
+    nem quando o pagamento falha. O evento segue docs/convencao-eventos.md, com o
+    correlation_id do pedido; a publicação no RabbitMQ é do relay (app/relay.py).
     """
+    envelope.escrever_no_outbox(ligacao, eventos.bilhete_emitido(bilhete))
 
 
 def _repeticao(existente, tipo_id: str):

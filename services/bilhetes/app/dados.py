@@ -54,3 +54,7 @@ TIPOS_BILHETE = [
 # Bilhetes comprados sem base de dados (RF-22): começa vazio, como a tabela bilhetes.
 # Cada compra põe aqui uma lista nova (os testes isolam-na com uma fixture autouse).
 BILHETES = []
+
+# Outbox sem base de dados (RF-22, RNF-04): os eventos escritos por app/envelope.py, com os
+# campos da tabela outbox. Os testes isolam-no com uma fixture autouse.
+OUTBOX = []

@@ -26,6 +26,12 @@ def bilhetes_isolados(monkeypatch):
     monkeypatch.setattr(dados, "BILHETES", [])
 
 
+@pytest.fixture(autouse=True)
+def outbox_isolado(monkeypatch):
+    """RF-22: cada teste começa com o outbox em memória vazio e numa lista própria."""
+    monkeypatch.setattr(dados, "OUTBOX", [])
+
+
 @pytest.fixture
 def relogio(monkeypatch):
     """RF-25, A-17: agora fixo em hora de Lisboa; o teste muda-o com relogio.agora = ...
