@@ -78,6 +78,9 @@ def consultar_horario(linha_id: str, data: str | None = None):
     O tipo de dia vem do calendário de exceções ou, se a data não estiver lá, do dia da
     semana (A-07). As viagens depois da meia-noite pertencem ao dia de serviço anterior e
     aparecem como 24:30 (A-17). Só aparecem viagens ativas; linha inativa dá 404 (A-15).
+    Cada viagem traz o estado segundo as perturbações em vigor na partida (RF-08): as
+    canceladas continuam no horário, as atrasadas trazem atraso_minutos e as horas ajustadas,
+    e as paragens não servidas de um desvio vêm com servida: false.
     """
     dia = _hoje() if data is None else _ler_data(data)
     horario = repositorio.obter_horario(linha_id, dia)
@@ -105,7 +108,8 @@ def consultar_viagem(viagem_id: str, data: str | None = None):
     A data é a do dia de serviço: a viagem das 24:30 consulta-se com a data do dia anterior
     (A-17). Viagem inexistente, inativa ou de linha inativa dá 404 (A-15); data cujo tipo de
     dia não é o da viagem também dá 404, com o tipo de dia em que ela circula (A-07). O estado
-    é "normal" sem perturbações; os restantes estados chegam com o RF-08.
+    é "normal" sem perturbações, ou atrasada, cancelada ou desviada segundo as perturbações em
+    vigor na partida (RF-08), com atraso_minutos e servida: false como no horário.
     """
     dia = _hoje() if data is None else _ler_data(data)
     try:
@@ -185,6 +189,8 @@ def proximas_passagens(paragem_id: str, limite: str | None = None, a_partir_de: 
     máximo) a partir de agora em Europe/Lisbon, ou de `a_partir_de`, ordenadas pela hora.
     Junta o fim do dia de serviço anterior (horas acima de 24:00) com o dia atual (A-17).
     Sem mais passagens nesse dia devolve uma lista vazia; paragem inexistente dá 404.
+    O estado é "prevista" ou o da viagem segundo as perturbações (RF-08); a hora já vem com o
+    atraso, e as canceladas e as não servidas (servida: false) continuam na lista.
     """
     instante = _agora() if a_partir_de is None else _ler_instante(a_partir_de)
     maximo = LIMITE_POR_OMISSAO if limite is None else _ler_limite(limite)

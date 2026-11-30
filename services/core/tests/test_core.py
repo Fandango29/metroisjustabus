@@ -12,6 +12,16 @@ from app.main import app
 cliente = TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def sem_perturbacoes(monkeypatch):
+    """Os testes das #9 a #12 veem a rede sem perturbações.
+
+    As perturbações de exemplo estão ativas desde 20/11 sem fim e afetariam as datas usadas
+    aqui. O efeito das perturbações (RF-08) é testado em test_rf08_perturbacoes.py.
+    """
+    monkeypatch.setattr(dados, "PERTURBACOES", [])
+
+
 def test_rnf12_health_responde_ok():
     resposta = cliente.get("/health")
     assert resposta.status_code == 200
@@ -147,6 +157,7 @@ def test_rf04_dia_util_devolve_viagens_ordenadas_com_passagens():
     assert horario["viagens"][0] == {
         "id": "L1-U-0700",
         "partida": "07:00",
+        "estado": "normal",
         "passagens": [
             {"paragem_id": "P01", "nome": "Estação Central", "hora_prevista": "07:00"},
             {"paragem_id": "P02", "nome": "Praça da República", "hora_prevista": "07:10"},
