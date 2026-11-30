@@ -540,6 +540,10 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Limitação.** Se o realm passar a ter outros clientes a pedir tokens para o Core, será preciso acrescentar um mapper de audiência e validar o `aud`.
 
-### 2.6.12 Outras decisões em aberto
+### 2.6.12 O `BilheteEmitido` sem o identificador do passageiro
 
-- **`BilheteEmitido`** (issue #26, "A decidir no grupo"): deixou de estar em aberto. A especificação atribui-o ao Bilhetes ("Publica BilheteEmitido e BilheteValidado"), e a issue #59 publicou-o pelo outbox, com o mesmo envelope e o mesmo relay do Core (2.5.2). Ainda não há consumidor: os eventos de antes de um consumidor declarar a sua fila não lhe chegam (2.6.8).
+**Decisão.** O `BilheteEmitido` (issue #59) leva só `bilhete_id`, `tipo_bilhete_id` e `preco_pago_centimos` (2.5.2), sem o `passageiro_id`. A especificação atribui o evento ao Bilhetes ("Publica BilheteEmitido e BilheteValidado"), e a #59 publicou-o pelo outbox, com o mesmo envelope e o mesmo relay do Core.
+
+**Porquê.** Dados pessoais mínimos (RNF-11, A-19): com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Ainda não há consumidor que precise dele. Se vier a haver, acrescenta-se o campo sem mudar a `versao` (acrescentar campos não muda a versão, 2.5.1 e `docs/convencao-eventos.md`).
+
+**Limitação.** Ainda não há consumidor: os eventos de antes de um consumidor declarar a sua fila não lhe chegam (2.6.8).
