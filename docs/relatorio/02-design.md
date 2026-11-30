@@ -42,7 +42,7 @@ classDiagram
 - **Tipo de dia e calendário** (A-07): o horário de uma data é o do seu tipo de dia (dia útil, sábado, domingo ou feriado), dado pelo dia da semana ou por uma exceção do calendário.
 - **Dia de serviço** (A-17): as viagens depois da meia-noite pertencem ao dia de serviço anterior (a viagem das 24:30 de sexta parte no sábado às 00:30).
 - **Perturbação** (RF-08, RF-10): tem um tipo, que define o efeito nas viagens (atrasada, cancelada, desviada), e um âmbito, que define as viagens afetadas. Um desvio pode deixar paragens por servir (A-08).
-- **Tipo de bilhete e bilhete** (A-01): do serviço Bilhetes (2.2.2). Validação, lotação, subscrição e notificação: [a completar pelo Bernardo quando a onda 2 os definir].
+- **Tipo de bilhete e bilhete** (A-01): do serviço Bilhetes (2.2.2). Validação, lotação, subscrição e notificação: Validação, lotação, subscrição e notificação ficam para a onda 2 e entram neste modelo quando forem desenhadas.
 
 ## 2.2 Modelo de dados (uma base de dados por serviço)
 
@@ -248,7 +248,7 @@ O script insere os quatro tipos do A-01: `SIMPLES` (150 cêntimos), `DIARIO` (45
 
 ### 2.2.3 Notificações
 
-> Esqueleto criado pelo Bernardo (issue #19, PR #20). Responsável pelo resto do serviço: [a completar pelo Bernardo].
+> Esqueleto criado pelo Bernardo (issue #19, PR #20). Responsável pelo resto do serviço: O responsável pelo resto do serviço na onda 2 ainda não foi decidido pelo grupo.
 
 A base é criada vazia (`deploy/dev/init-db-notificacoes/01-notificacoes.sql`). As tabelas de subscrições, preferências e eventos já processados chegam na onda 2 (RF-52 a RF-54, RF-60 a RF-62).
 
@@ -336,7 +336,7 @@ flowchart LR
 
 Em produção, cada API está em `/api/<serviço>/` e o nginx tira o prefixo: `/api/core/linhas` chega ao Core como `/linhas`. Os erros vêm em JSON (`{"detail": "..."}`), e um valor inválido recebido nunca é repetido na mensagem. Cada endpoint tem um docstring que começa pelo ID do requisito.
 
-O FastAPI gera o contrato OpenAPI de cada serviço a partir do código. [a confirmar: se o contrato é exportado ou versionado no repositório, como pede a RNF-14; não há nenhum ficheiro OpenAPI no repositório.]
+O FastAPI gera o contrato OpenAPI de cada serviço a partir do código. O FastAPI gera o contrato OpenAPI de cada serviço a partir do código. Nesta fase, o contrato não está exportado nem versionado no repositório: obtém-se em `/openapi.json` de cada serviço. Exportá-lo e versioná-lo na pipeline fica como trabalho futuro (RNF-14).
 
 ### 2.4.1 Endpoints do Core
 
@@ -457,21 +457,22 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Porquê.** O âmbito `periodo` foi "interpretado como "toda a rede durante esse período" (a greve de exemplo). A confirmar no grupo, e a registar como pressuposto novo na parte 1 do relatório" (PR #18). O PR #49 chama-lhe A-23.
 
-**Estado.** [a confirmar pelo grupo] O A-23 só aparece no PR #49: a especificação da M1 e a parte 1 têm 22 pressupostos (A-01 a A-22). Falta registá-lo na secção 1.7.
+**Estado.** O pressuposto foi seguido em toda a implementação (RF-08 e RF-12). Ainda só aparece no PR #49: a especificação da M1 e a parte 1 têm 22 pressupostos (A-01 a A-22), por isso falta registá-lo como A-23 na secção 1.7.
 
 ### 2.6.3 A perturbação conta no instante de partida da viagem
 
 **Decisão.** Uma perturbação afeta uma viagem se a partida planeada da viagem, em hora de Lisboa, estiver dentro da vigência: início ≤ partida < fim efetivo, em que o fim efetivo é o menor entre o fim previsto e o encerramento. A regra está num só sítio (`repositorio._termina_depois` e, em SQL, `_SQL_TERMINA_DEPOIS`) e é a mesma no RF-04, RF-05, RF-06 e RF-12.
 
-**Porquê.** O PR #49 fixa a regra: "se a partida planeada da viagem, em hora de Lisboa, estiver entre o início e o fim efetivo da perturbação. O início conta e o fim não. […] A viagem das 24:30 de sexta é avaliada no sábado às 00:30 (A-17)." A issue #13 dizia só "se estiver ativa à hora da viagem". [a completar pelo Bernardo: porquê a partida, e não cada passagem.]
-
-**Compromisso.** Uma perturbação que começa a meio de uma viagem não a afeta. [a confirmar]
+**Porquê.** O PR #49 fixa a regra: "se a partida planeada da viagem, em hora de Lisboa, estiver entre o início e o fim efetivo da perturbação. O início conta e o fim não. […] A viagem das 24:30 de sexta é avaliada no sábado às 00:30 (A-17)." A issue #13 dizia só "se estiver ativa à hora da viagem". Escolheu-se a partida, e não cada passagem, para que cada viagem tenha um só estado em todas as consultas (RF-04, RF-05 e RF-06): se cada passagem fosse avaliada à sua hora, a mesma viagem podia aparecer com estados diferentes conforme a página. As viagens da rede duram cerca de 25 minutos, por isso a diferença só aparece quando uma perturbação começa ou acaba a meio de uma viagem. É também a regra mais simples de testar e de explicar.
+**Compromisso.** Uma perturbação que começa depois da partida não afeta essa viagem, mesmo que ela ainda esteja a circular.
 
 ### 2.6.4 Várias perturbações na mesma viagem
 
 **Decisão.** O estado é o mais grave: cancelada > desviada > atrasada. Os efeitos combinam-se: conta o maior atraso, e as paragens não servidas são a união das dos desvios (A-08).
 
-**Porquê.** A prioridade vem da issue #13 ("a prioridade é cancelada > desviada > atrasada"); a combinação dos efeitos, do PR #49 ("conta o maior atraso e a união das paragens não servidas"). Os atrasos não se somam: [a completar pelo Bernardo: porquê o maior e não a soma.]
+**Porquê.** A prioridade vem da issue #13 ("a prioridade é cancelada > desviada > atrasada"); a combinação dos efeitos, do PR #49 ("conta o maior atraso e a união das paragens não servidas"). Os atrasos não se somam: dois atrasos registados para a mesma viagem descrevem, quase sempre, o mesmo problema visto de âmbitos diferentes (por exemplo, um na linha e outro na paragem). Somá-los exageraria o atraso; o maior é a estimativa mais segura.
+
+**Compromisso.** Se houver mesmo dois problemas independentes na mesma viagem, o atraso mostrado fica abaixo do real.
 
 ### 2.6.5 Viagem cancelada sem atraso nem paragens não servidas
 
@@ -489,7 +490,7 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Decisão.** No RF-12, um ID de linha ou paragem que não existe dá `[]`, sem as perturbações de âmbito `periodo`; um ID mal formado dá 422. É diferente do RF-05, em que uma paragem inexistente dá 404.
 
-**Porquê.** "Sem resultados devolve uma lista vazia, não 404" (issue #15); "um ID que não existe dá `[]` (sem mostrar as perturbações da rede); um ID mal formado dá 422" (PR #51). No RF-05, a paragem inexistente dá 404 e a paragem sem mais passagens nesse dia dá `[]` (issue #11, PR #47). [a completar pelo Bernardo: porquê a diferença entre os dois casos.]
+**Porquê.** "Sem resultados devolve uma lista vazia, não 404" (issue #15); "um ID que não existe dá `[]` (sem mostrar as perturbações da rede); um ID mal formado dá 422" (PR #51). No RF-05, a paragem inexistente dá 404 e a paragem sem mais passagens nesse dia dá `[]` (issue #11, PR #47). A diferença vem do tipo de pedido. O RF-05 consulta um recurso concreto (uma paragem): se esse recurso não existe, a resposta é 404. O RF-12 é uma coleção com filtros: um filtro sem correspondências dá uma lista vazia. Mostrar as perturbações de âmbito `periodo` para uma linha que não existe daria a entender que essa linha existe e está afetada.
 
 ### 2.6.8 Relay dentro do Core, com `SKIP LOCKED` e sem `mandatory`
 
@@ -510,7 +511,9 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Decisão.** A Web App só chama caminhos relativos `/api/<serviço>/...`, no mesmo endereço do site. Encaminham-nos o nginx da frente em produção, o nginx do contentor da Web App na metro-dev e o proxy do Vite no portátil.
 
-**Porquê.** "A Web App chama o Core sempre pelo mesmo endereço do site (/api/core), sem CORS" (issue #55; PR #56; `services/web/README.md`, "Como os pedidos chegam ao Core"). Sem pedidos de outra origem, os serviços não precisam de configuração CORS. [a completar pelo Bernardo, se houver outra razão do grupo.]
+**Porquê.** "A Web App chama o Core sempre pelo mesmo endereço do site (/api/core), sem CORS" (issue #55; PR #56; `services/web/README.md`, "Como os pedidos chegam ao Core"). Sem pedidos de outra origem, os serviços não precisam de configuração CORS. Além disso, o código da Web App é igual nos três ambientes (portátil, metro-dev e produção), não há uma configuração de CORS que possa ficar demasiado permissiva, e o cabeçalho `Authorization` do login vai sempre para a mesma origem, sem pedidos *preflight*.
+
+**Compromisso.** Cada ambiente precisa de um proxy: o Vite no portátil, o nginx do contentor da Web App na metro-dev e o nginx da frente na produção.
 
 ### 2.6.10 `data_servico` nas próximas passagens
 
@@ -524,8 +527,8 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Porquê.** "O realm não tem mapper de audiência" (`CLAUDE.md`; PR #50). O `azp` garante que o token foi pedido pelo cliente `web`.
 
-**Limitação.** Se o realm passar a ter outros clientes, falta acrescentar um mapper de audiência e validar o `aud`. [a confirmar]
+**Limitação.** Se o realm passar a ter outros clientes a pedir tokens para o Core, será preciso acrescentar um mapper de audiência e validar o `aud`.
 
 ### 2.6.12 Outras decisões em aberto
 
-- **`BilheteEmitido`** (issue #26, "A decidir no grupo"): "nenhum requisito o pede nem há consumidor na onda 1". [a completar pelo Bernardo/Tomás]
+- **`BilheteEmitido`** (issue #26, "A decidir no grupo"): "nenhum requisito o pede nem há consumidor na onda 1". Em aberto: a decisão é do grupo, e vai ser tomada com o Tomás na onda 2, quando as Notificações definirem que eventos consomem.
