@@ -45,14 +45,16 @@ Regras da arquitetura:
 ## Stack
 
 - Python 3.13, FastAPI, pytest, ruff, psycopg 3, PostgreSQL 16 (`postgres:16.16` em dev, prod e nos testes de integração; etiqueta exata, mudada nos três sítios ao mesmo tempo).
+- RabbitMQ `rabbitmq:4.1.8-management` em dev, prod e nos testes de integração do Core (script local e `ci-cd-core.yml`): etiqueta exata, mudada em todos ao mesmo tempo. Cliente AMQP: `pika==1.5.0` (versão fixa).
 - Web App: React com Vite, ESLint, Playwright.
 - Docker com Dockerfile em três etapas (`base`, `teste`, `final`) e Docker Compose.
 - GitHub Actions com runners self-hosted; imagens no GHCR (`ghcr.io/fandango29/metroisjustabus-<serviço>`).
 - Web App: imagem final com nginx (`/health` e `/version` servidos pelo nginx); a pipeline usa os inputs `comando_lint` e `comando_testes` do `servico.yml` (`npm run lint`, `npm run test:cobertura`); os serviços Python usam os valores por omissão (`ruff check .`, `pytest -v --cov=app --cov-report=term-missing --cov-fail-under=70`).
 - Cobertura de testes (RNF-18): mínimo de 70% por serviço, medido pelo pytest-cov (pasta `app/`) e pelo Vitest (`@vitest/coverage-v8`, todo o `src/`, limites em `vite.config.js`). A pipeline falha abaixo do limite e põe a percentagem no resumo do job. Abaixo do limite acrescentam-se testes; não se baixa o limite nem se excluem ficheiros.
 - Testes de integração do Core (#52): `services/core/tests/integracao/`, marcador `integracao`. Só correm com `TESTES_DATABASE_URL` (base `metro_testes`; a fixture recusa apagar o esquema noutra base) e são saltados sem ela; o `DATABASE_URL` só é definido pela fixture, por isso os unitários continuam em memória. Antes de cada teste, o esquema é recriado com os scripts de `deploy/dev/init-db` por ordem (`TESTES_INIT_DB` aponta para a pasta). A fixture `dois_modos` corre a mesma função em memória e na base, para comparar os resultados. Na pipeline, só o `ci-cd-core.yml` passa os inputs `init_db_testes` e `imagem_postgres_testes` ao `servico.yml`: PostgreSQL descartável numa rede própria (label `metro.testes=core`, sem porta publicada, password gerada no job), sempre removido no fim. A cobertura do Core inclui a integração.
+- Testes do relay com o RabbitMQ real (#16): `tests/integracao/test_integracao_rabbitmq.py`, com `TESTES_RABBITMQ_URL`. São saltados sem `TESTES_DATABASE_URL`, como os outros; com a base mas sem o broker, falham (nunca são saltados). O `ci-cd-core.yml` passa `imagem_rabbitmq_testes` ao `servico.yml`: um RabbitMQ descartável na rede do PostgreSQL de testes, com a mesma label, sem porta publicada e com password gerada e mascarada, sempre removido no fim. O tmpfs é `uid=999` e o diagnóstico corre com `docker exec -u rabbitmq`: como root, cria o cookie do Erlang antes do broker e ele não arranca. Para "parar o broker", o teste liga o relay por um proxy TCP seu e fecha-o; o contentor nunca é tocado (o contentor de testes não tem acesso ao Docker).
 - A pipeline (`servico.yml`) corre na VM Linux `metro-dev` (runner `[self-hosted, dev]`, `shell: bash`); o deploy de dev usa `deploy/dev/deploy.sh`. O `deploy/dev/deploy.ps1` mantém-se para uso em Windows (não garante o RabbitMQ).
-- Antes de cada serviço, o `deploy.sh` garante o RabbitMQ (`up -d --no-build --wait rabbitmq`, sem o recriar se a configuração não mudou) e confirma que o utilizador `metro` entra com o segredo `RABBITMQ_PASSWORD` (obrigatório em todos os deploys, só letras e números). O compose de dev monta o `RABBITMQ_URL` (`amqp://metro:…@rabbitmq:5672/`) no Core, no Bilhetes e nas Notificações; o código ainda não o usa e nunca o escreve nos logs. Ver `deploy/dev/README.md`.
+- Antes de cada serviço, o `deploy.sh` garante o RabbitMQ (`up -d --no-build --wait rabbitmq`, sem o recriar se a configuração não mudou) e confirma que o utilizador `metro` entra com o segredo `RABBITMQ_PASSWORD` (obrigatório em todos os deploys, só letras e números). O compose de dev monta o `RABBITMQ_URL` (`amqp://metro:…@rabbitmq:5672/`) no Core, no Bilhetes e nas Notificações. Só o Core o usa (relay do outbox, #16), e nunca o escreve nos logs. O compose de produção monta-o só no Core. Ver `deploy/dev/README.md`.
 
 ## Comandos
 
@@ -64,7 +66,7 @@ docker run --rm core-testes ruff check .
 docker run --rm core-testes pytest -v --cov=app --cov-report=term-missing --cov-fail-under=70
 ```
 
-Testes do Core com os de integração, contra um PostgreSQL descartável (Linux ou Git Bash). Cria um contentor e uma rede com nome próprio e label `metro.testes=core-local`, gera a password, não publica portas, não lê nenhum `.env` e remove tudo no fim, também quando os testes falham. Os argumentos extra vão para o pytest:
+Testes do Core com os de integração, contra um PostgreSQL e um RabbitMQ descartáveis (Linux ou Git Bash). Cria os contentores e uma rede com nome próprio e label `metro.testes=core-local`, gera as passwords, não publica portas, não lê nenhum `.env` e remove tudo no fim, também quando os testes falham. Os argumentos extra vão para o pytest:
 
 ```bash
 bash services/core/scripts/testes-integracao.sh
@@ -102,9 +104,19 @@ async def registar_perturbacao(pedido: Request, utilizador: Staff): ...
 - Testes sem Keycloak: `tests/conftest.py` (fixtures `jwks`, `emissor`, `staff`) e `tests/tokens.py` (par RSA gerado nos testes, `Emissor.token(**campos)`, `SEM` para tirar um campo). Importar sempre como `tests.tokens`.
 - Para outro serviço Python proteger rotas, copia-se `app/autenticacao.py` (o build só vê a pasta do serviço) e acrescentam-se as mesmas variáveis no compose.
 
-Escrita das perturbações (RF-10, RF-11): cada escrita corre numa transação. `repositorio._depois_de_escrever(ligacao, acao, perturbacao)` é o ponto único, dentro dessa transação, onde a #16 (RF-13) vai escrever o `PerturbacaoAlterada` no outbox. As perturbações nunca se apagam.
+Escrita das perturbações (RF-10, RF-11): cada escrita corre numa transação. `repositorio._depois_de_escrever(ligacao, acao, perturbacao)` é o ponto único, dentro dessa transação, onde se escreve o `PerturbacaoAlterada` no outbox (ver "Eventos e outbox"). As perturbações nunca se apagam.
 
 Vigência das perturbações (RF-08, RF-12): a regra é uma só (início ≤ instante < fim efetivo, e o fim efetivo é o menor entre o fim previsto e o encerramento). Está em `repositorio._termina_depois` e, em SQL, no `_SQL_TERMINA_DEPOIS`. A consulta pública `GET /perturbacoes` (RF-12) usa `repositorio.situacao` (`ativa`/`planeada`, e as encerradas nunca aparecem) e devolve `perturbacoes.representacao_publica`, sem os campos internos. Não se copia a regra noutro sítio.
+
+## Eventos e outbox (RF-13, RNF-04, RNF-01)
+
+- **Escrita:** `_depois_de_escrever` insere uma linha na tabela `outbox` (`evento_id`, `tipo`, `conteudo` JSONB, `criado_em`, `publicado_em`) na mesma transação da perturbação: se a transação falhar, não fica nem a perturbação nem o evento. Uma linha por escrita (`registada`, `alterada`, `encerrada`); o encerrar idempotente não escreve. Em memória, a linha vai para `dados.OUTBOX` (os testes isolam-no com a fixture autouse de `tests/conftest.py`).
+- **Envelope:** `app/eventos.py`, segundo `docs/convencao-eventos.md`. `id_evento` uuid4 (é também o `evento_id` da linha), `ocorrido_em` = `alterada_em` da perturbação, instantes em UTC com `Z`, e `correlation_id` = `obter_correlation_id()` do pedido (fora de um pedido, um uuid4 novo). A routing key sai do `tipo` (`eventos.ROUTING_KEYS`); todas as ações vão em `core.perturbacao.alterada`, e a ação vai em `dados.acao`.
+- **Relay:** `app/relay.py`, numa thread de fundo do próprio Core, que arranca no `lifespan` do `main.py`. Não há processo à parte, por isso a promoção e o rollback do Core levam o relay junto. Em cada passo, reserva até 100 linhas com `FOR UPDATE SKIP LOCKED` (duas instâncias do Core no blue-green nunca pegam na mesma), publica na exchange `metro.eventos` (topic, durável, declarada em cada ligação) com publisher confirms e marca só as confirmadas. As mensagens são persistentes, com `content_type` JSON e `message_id`, `correlation_id` e `type` nas propriedades. A entrega é pelo menos uma vez.
+- **O relay não declara filas** (cada consumidor declara a sua) e publica sem `mandatory`. Sem nenhuma fila ligada, o broker confirma e descarta a mensagem, e a linha fica marcada: os eventos de antes de as Notificações declararem a sua fila não lhes chegam.
+- **RNF-01:** sem `DATABASE_URL` o relay não arranca (memória); sem `RABBITMQ_URL` avisa e não arranca. Com o broker ou a base em baixo, o Core responde e aceita escritas, e os eventos ficam no outbox. O relay tenta de novo com uma espera crescente (1, 2, 4… até 60 s, com até +20% ao acaso) e volta a 1 s depois de um sucesso. O `/health` não depende do broker.
+- **Logs:** só a classe do erro, a tentativa e a espera; nunca o URL nem o texto do erro. O logger `pika` fica em CRITICAL (regista parâmetros de ligação).
+- **pika:** usa-se o `BlockingConnection`, com uma ligação por thread. No 1.5.0 está marcado como obsoleto, mas só sai no pika 2.0. O `Connection` novo só confirma por callback, o que obriga a associar cada ack a uma mensagem: mudar quando se atualizar para o 2.0.
 
 ## Logs e ID de correlação (RNF-12)
 
