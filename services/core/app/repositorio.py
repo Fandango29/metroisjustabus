@@ -135,6 +135,11 @@ def _instante(data_servico: date, minutos: int) -> datetime:
     )
 
 
+def _passagem(paragem_id: str, nome: str, minutos: int):
+    """Passagem planeada de uma viagem numa paragem, com a hora do dia de serviço (A-17)."""
+    return {"paragem_id": paragem_id, "nome": nome, "hora_prevista": _hora(minutos)}
+
+
 def _viagem_publica(viagem_id, partida_min, passagens):
     return {"id": viagem_id, "partida": _hora(partida_min), "passagens": passagens}
 
@@ -168,11 +173,7 @@ def obter_horario(linha_id: str, data: date):
                     v["id"],
                     v["partida_min"],
                     [
-                        {
-                            "paragem_id": h["paragem_id"],
-                            "nome": nomes[h["paragem_id"]],
-                            "hora_prevista": _hora(h["minutos"]),
-                        }
+                        _passagem(h["paragem_id"], nomes[h["paragem_id"]], h["minutos"])
                         for h in sorted(v["horas"], key=lambda h: h["ordem"])
                     ],
                 )
@@ -201,11 +202,7 @@ def obter_horario(linha_id: str, data: date):
         if not viagens or viagens[-1]["id"] != registo["id"]:
             viagens.append(_viagem_publica(registo["id"], registo["partida_min"], []))
         viagens[-1]["passagens"].append(
-            {
-                "paragem_id": registo["paragem_id"],
-                "nome": registo["nome"],
-                "hora_prevista": _hora(registo["minutos"]),
-            }
+            _passagem(registo["paragem_id"], registo["nome"], registo["minutos"])
         )
     return {"tipo_dia": tipo_dia, "viagens": viagens}
 
