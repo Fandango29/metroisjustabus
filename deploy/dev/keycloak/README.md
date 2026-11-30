@@ -16,6 +16,23 @@ O `docker-compose.yml` monta esta pasta em `/opt/keycloak/data/import` (só leit
 - Cliente `web`: público, Authorization Code com PKCE obrigatório (`S256`). Redirect URIs `http://localhost:5173/*` (Vite) e `http://10.17.0.189:8003/*` (nginx na metro-dev).
 - Os papéis do realm vão no access token em `realm_access.roles` (client scope `roles`).
 
+## Como o Core valida os tokens (RNF-09)
+
+O Core (`services/core/app/autenticacao.py`) aceita só access tokens RS256 assinados com uma chave do JWKS do realm. Valida `exp`/`iat`/`nbf`, o `iss`, o `typ` (`Bearer`, não o ID token) e o `azp`, que tem de ser o cliente `web`. Os papéis vêm de `realm_access.roles`.
+
+- **`azp` em vez de `aud`.** O realm não tem mapper de audiência, e o papel por omissão não inclui papéis do cliente `account`. Por isso os tokens do cliente `web` podem não trazer `aud`. O `azp` diz que cliente pediu o token. Se um dia houver um mapper de audiência para os serviços, o Core pode passar a validar o `aud`. Em produção, uma mudança ao realm segue os passos do `deploy/prod/README.md`.
+- **Issuer e JWKS são URLs diferentes.** O `iss` dos tokens é o URL por onde o browser chegou ao Keycloak. O Core lê as chaves pela rede do Docker:
+
+| Ambiente | `KEYCLOAK_ISSUER` | `KEYCLOAK_JWKS_URL` |
+| --- | --- | --- |
+| Dev no portátil | `http://localhost:8080/realms/metroisjustabus` (por omissão) | `http://keycloak:8080/realms/metroisjustabus/protocol/openid-connect/certs` (por omissão) |
+| metro-dev | `http://<IP da VM>:8080/realms/metroisjustabus` | igual ao de cima |
+| Produção | `${URL_PUBLICO}/auth/realms/metroisjustabus` (no compose) | `http://keycloak:8080/auth/realms/metroisjustabus/protocol/openid-connect/certs` |
+
+Em dev o Keycloak corre em `start-dev`, sem hostname fixo, e o `iss` segue o host do pedido. Um token pedido por `localhost:8080` só é aceite por um Core com o issuer `localhost`. Na metro-dev, o `deploy.sh` reescreve o `.env` sem estas variáveis, por isso o Core fica com o issuer `localhost` por omissão. Para testar o login pelo IP da VM é preciso passar `KEYCLOAK_ISSUER` ao compose. Sem Keycloak, as consultas continuam a funcionar e só as rotas do staff respondem 503.
+
+Para experimentar à mão, é preciso um access token pedido pelo cliente `web` (Authorization Code com PKCE, p. ex. através do login da Web App), com `staff@teste.local`. Os tokens da consola de conta (`/realms/metroisjustabus/account`) têm `azp: account-console` e dão 401. O cliente `web` não tem `directAccessGrants`, por isso não há login por password no `curl`. Com o token de um passageiro, a resposta é 403. O token nunca se põe em ficheiros nem em issues.
+
 O ficheiro foi escrito à mão, não exportado com `kc.sh export`. Uma exportação completa traz as chaves privadas do realm e segredos de clientes internos (RNF-10). O Keycloak gera-os no import. O ficheiro não tem utilizadores, passwords nem segredos.
 
 **Para mudar a configuração**, edita-se o JSON. O import só acontece quando o realm não existe, por isso a seguir é preciso recriar o contentor: `docker compose up -d --force-recreate keycloak`.

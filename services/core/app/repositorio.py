@@ -6,7 +6,7 @@ Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 
 import logging
 import os
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -22,6 +22,22 @@ FUSO = ZoneInfo("Europe/Lisbon")
 # Estado da viagem por tipo de perturbação, da maior para a menor prioridade (RF-08).
 # As do tipo "outro" não mudam o estado.
 _ESTADOS = {"cancelamento": "cancelada", "desvio": "desviada", "atraso": "atrasada"}
+
+
+class DadosInvalidos(Exception):
+    """RF-10, RF-11: pedido com dados inválidos (422); a mensagem não repete os valores."""
+
+    def __init__(self, mensagem: str):
+        super().__init__(mensagem)
+        self.mensagem = mensagem
+
+
+class PerturbacaoNaoEncontrada(Exception):
+    """RF-11: não há perturbação com esse ID (404)."""
+
+
+class PerturbacaoEncerrada(Exception):
+    """RF-11: a perturbação já está encerrada e não se altera (409)."""
 
 
 def _url_base_dados():
@@ -596,3 +612,286 @@ def obter_proximas_passagens(paragem_id: str, instante: datetime, limite: int):
             )
         perturbacoes = _ler_perturbacoes(*_janela(*dias), ligacao)
     return _proximas(candidatas, perturbacoes, paragem_id, instante, limite)
+
+
+# Escrita das perturbações pelo staff (RF-10, RF-11)
+#
+# Cada escrita corre numa transação: bloqueia a perturbação (PATCH e encerrar), valida as
+# referências à rede, escreve e chama _depois_de_escrever antes do commit. Os campos chegam já
+# no formato do repositório (app/perturbacoes.py). As perturbações nunca se apagam (A-15,
+# RNF-13): não há DELETE FROM perturbacoes.
+
+# Lista fixa de colunas, juntada só a texto constante: os valores vão sempre em %s
+_COLUNAS = (
+    "id, tipo, ambito, elemento_id, descricao, inicio, fim_previsto, encerrada_em, atraso_min, "
+    "criada_em, alterada_em"
+)
+_SQL_INSERIR = (
+    "INSERT INTO perturbacoes"
+    " (tipo, ambito, elemento_id, descricao, inicio, fim_previsto, atraso_min)"
+    " VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING " + _COLUNAS
+)
+_SQL_ALTERAR = (
+    "UPDATE perturbacoes SET tipo = %s, ambito = %s, elemento_id = %s, descricao = %s,"
+    " inicio = %s, fim_previsto = %s, atraso_min = %s, alterada_em = now()"
+    " WHERE id = %s RETURNING " + _COLUNAS
+)
+_SQL_ENCERRAR = (
+    "UPDATE perturbacoes SET encerrada_em = now(), alterada_em = now()"
+    " WHERE id = %s RETURNING " + _COLUNAS
+)
+# FOR UPDATE: um PATCH e um encerrar ao mesmo tempo não se sobrepõem
+_SQL_LER_PARA_ESCRITA = "SELECT " + _COLUNAS + " FROM perturbacoes WHERE id = %s FOR UPDATE"
+_SQL_PARAGENS_NAO_SERVIDAS = (
+    "SELECT paragem_id FROM perturbacao_paragens_nao_servidas"
+    " WHERE perturbacao_id = %s ORDER BY paragem_id"
+)
+_SQL_TIRAR_PARAGENS = "DELETE FROM perturbacao_paragens_nao_servidas WHERE perturbacao_id = %s"
+_SQL_POR_PARAGEM = (
+    "INSERT INTO perturbacao_paragens_nao_servidas (perturbacao_id, paragem_id) VALUES (%s, %s)"
+)
+_SQL_ELEMENTO_EXISTE = {
+    "linha": "SELECT 1 FROM linhas WHERE id = %s",
+    "paragem": "SELECT 1 FROM paragens WHERE id = %s",
+    "viagem": "SELECT 1 FROM viagens WHERE id = %s",
+}
+_SQL_PARAGENS_DO_AMBITO = {
+    "linha": (
+        "SELECT paragem_id FROM linha_paragens WHERE linha_id = %s AND paragem_id = ANY(%s)"
+    ),
+    "viagem": """
+        SELECT lp.paragem_id
+        FROM viagem_horas vh
+        JOIN linha_paragens lp ON lp.linha_id = vh.linha_id AND lp.ordem = vh.ordem
+        WHERE vh.viagem_id = %s AND lp.paragem_id = ANY(%s)
+    """,
+}
+_SQL_PARAGENS_EXISTENTES = "SELECT id AS paragem_id FROM paragens WHERE id = ANY(%s)"
+
+_MENSAGEM_ELEMENTO = {
+    "linha": "A linha do âmbito não existe",
+    "paragem": "A paragem do âmbito não existe",
+    "viagem": "A viagem do âmbito não existe",
+}
+_MENSAGEM_PARAGENS = {
+    "linha": "As paragens não servidas têm de ser paragens da linha do âmbito",
+    "viagem": "As paragens não servidas têm de ser paragens do percurso da viagem do âmbito",
+    "paragem": "Com âmbito paragem, a única paragem não servida possível é a própria paragem",
+    "periodo": "As paragens não servidas têm de ser paragens existentes",
+}
+
+
+def _validar_coerencia(perturbacao) -> None:
+    """RF-10, RF-11: regras entre campos, sobre a perturbação completa (no PATCH, já junta)."""
+    ambito = perturbacao["ambito"]
+    if ambito == "periodo" and perturbacao["elemento_id"] is not None:
+        raise DadosInvalidos("O âmbito periodo abrange a rede inteira: não leva elemento_id")
+    if ambito != "periodo" and perturbacao["elemento_id"] is None:
+        raise DadosInvalidos(f"Falta elemento_id: o ID da {ambito} do âmbito")
+    fim = perturbacao["fim_previsto"]
+    if fim is not None and fim <= perturbacao["inicio"]:
+        raise DadosInvalidos("O fim previsto tem de ser depois do início")
+    if perturbacao["tipo"] == "atraso" and perturbacao["atraso_min"] is None:
+        raise DadosInvalidos("Falta atraso_minutos: é obrigatório nos atrasos")
+    if perturbacao["tipo"] != "atraso" and perturbacao["atraso_min"] is not None:
+        raise DadosInvalidos("atraso_minutos só se usa nos atrasos")
+    if perturbacao["tipo"] != "desvio" and perturbacao["paragens_nao_servidas"]:
+        raise DadosInvalidos("paragens_nao_servidas só se usa nos desvios")
+
+
+def _elemento_existe(ambito: str, elemento_id: str, ligacao) -> bool:
+    if ligacao is None:
+        fonte = {"linha": dados.LINHAS, "paragem": dados.PARAGENS, "viagem": dados.VIAGENS}
+        return any(elemento["id"] == elemento_id for elemento in fonte[ambito])
+    return ligacao.execute(_SQL_ELEMENTO_EXISTE[ambito], (elemento_id,)).fetchone() is not None
+
+
+def _paragens_do_ambito(ambito: str, elemento_id, pedidas, ligacao) -> set:
+    """Das paragens pedidas, as que pertencem ao âmbito: as da linha, as do percurso da
+    viagem, a própria paragem, ou qualquer paragem existente (periodo)."""
+    if ambito == "paragem":
+        return {elemento_id} & set(pedidas)
+    if ligacao is None:
+        if ambito == "linha":
+            ids = {p["id"] for p in dados.PARAGENS_POR_LINHA.get(elemento_id, [])}
+        elif ambito == "viagem":
+            viagem = next(v for v in dados.VIAGENS if v["id"] == elemento_id)
+            ids = {h["paragem_id"] for h in viagem["horas"]}
+        else:
+            ids = {p["id"] for p in dados.PARAGENS}
+        return ids & set(pedidas)
+    if ambito == "periodo":
+        registos = ligacao.execute(_SQL_PARAGENS_EXISTENTES, (list(pedidas),)).fetchall()
+    else:
+        sql = _SQL_PARAGENS_DO_AMBITO[ambito]
+        registos = ligacao.execute(sql, (elemento_id, list(pedidas))).fetchall()
+    return {registo["paragem_id"] for registo in registos}
+
+
+def _validar_referencias(perturbacao, ligacao=None) -> None:
+    """RF-10, RF-11: o elemento do âmbito existe e as paragens não servidas pertencem-lhe.
+
+    Com base de dados, corre dentro da transação da escrita.
+    """
+    ambito = perturbacao["ambito"]
+    elemento_id = perturbacao["elemento_id"]
+    if ambito != "periodo" and not _elemento_existe(ambito, elemento_id, ligacao):
+        raise DadosInvalidos(_MENSAGEM_ELEMENTO[ambito])
+    pedidas = perturbacao["paragens_nao_servidas"]
+    if pedidas and _paragens_do_ambito(ambito, elemento_id, pedidas, ligacao) != set(pedidas):
+        raise DadosInvalidos(_MENSAGEM_PARAGENS[ambito])
+
+
+def _depois_de_escrever(ligacao, acao: str, perturbacao) -> None:
+    """Ponto único onde a #16 (RF-13) vai escrever o evento PerturbacaoAlterada no outbox.
+
+    É chamado uma vez por escrita (acao: registada, alterada ou encerrada), dentro da
+    transação e antes do commit, com a perturbação já escrita. `ligacao` é a ligação dessa
+    transação (None em memória). O evento segue docs/convencao-eventos.md, com o
+    correlation_id do pedido (obter_correlation_id()). Por agora não faz nada.
+    """
+
+
+def _agora_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def _em_memoria(perturbacao_id: int):
+    perturbacao = next((p for p in dados.PERTURBACOES if p["id"] == perturbacao_id), None)
+    if perturbacao is None:
+        raise PerturbacaoNaoEncontrada
+    return perturbacao
+
+
+def _guardar_em_memoria(perturbacao) -> None:
+    """Põe a perturbação em dados.PERTURBACOES numa lista nova, sem mexer nos dicionários que
+    lá estão (podem ser os dados de exemplo)."""
+    outras = [p for p in dados.PERTURBACOES if p["id"] != perturbacao["id"]]
+    dados.PERTURBACOES = sorted([*outras, perturbacao], key=lambda p: p["id"])
+
+
+def _ler_para_escrita(ligacao, perturbacao_id: int):
+    """Lê e bloqueia a perturbação até ao fim da transação, com as paragens não servidas."""
+    perturbacao = ligacao.execute(_SQL_LER_PARA_ESCRITA, (perturbacao_id,)).fetchone()
+    if perturbacao is None:
+        raise PerturbacaoNaoEncontrada
+    registos = ligacao.execute(_SQL_PARAGENS_NAO_SERVIDAS, (perturbacao_id,)).fetchall()
+    perturbacao["paragens_nao_servidas"] = [registo["paragem_id"] for registo in registos]
+    return perturbacao
+
+
+def _escrever_paragens(ligacao, perturbacao_id: int, paragens, substituir: bool) -> None:
+    if substituir:
+        ligacao.execute(_SQL_TIRAR_PARAGENS, (perturbacao_id,))
+    for paragem_id in paragens:
+        ligacao.execute(_SQL_POR_PARAGEM, (perturbacao_id, paragem_id))
+
+
+def _valores(perturbacao):
+    """Valores das colunas editáveis, pela ordem de _SQL_INSERIR e _SQL_ALTERAR."""
+    return tuple(
+        perturbacao[campo]
+        for campo in (
+            "tipo",
+            "ambito",
+            "elemento_id",
+            "descricao",
+            "inicio",
+            "fim_previsto",
+            "atraso_min",
+        )
+    )
+
+
+def registar_perturbacao(nova):
+    """RF-10: regista uma perturbação e devolve-a com o id, as datas e as paragens.
+
+    `nova` traz tipo, ambito, elemento_id, descricao, inicio, fim_previsto, atraso_min e
+    paragens_nao_servidas. Lança DadosInvalidos se as regras ou as referências falharem.
+    """
+    _validar_coerencia(nova)
+    url = _url_base_dados()
+    if not url:
+        _validar_referencias(nova)
+        agora = _agora_utc()
+        perturbacao = {
+            **nova,
+            "id": max((p["id"] for p in dados.PERTURBACOES), default=0) + 1,
+            "encerrada_em": None,
+            "criada_em": agora,
+            "alterada_em": agora,
+        }
+        _depois_de_escrever(None, "registada", perturbacao)
+        _guardar_em_memoria(perturbacao)
+        return perturbacao
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        _validar_referencias(nova, ligacao)
+        perturbacao = ligacao.execute(_SQL_INSERIR, _valores(nova)).fetchone()
+        _escrever_paragens(ligacao, perturbacao["id"], nova["paragens_nao_servidas"], False)
+        perturbacao["paragens_nao_servidas"] = list(nova["paragens_nao_servidas"])
+        _depois_de_escrever(ligacao, "registada", perturbacao)
+    return perturbacao
+
+
+def _juntar(atual, alteracoes):
+    """A perturbação depois do PATCH; uma encerrada não se altera (409)."""
+    if atual["encerrada_em"] is not None:
+        raise PerturbacaoEncerrada
+    perturbacao = {**atual, **alteracoes}
+    _validar_coerencia(perturbacao)
+    return perturbacao
+
+
+def alterar_perturbacao(perturbacao_id: int, alteracoes):
+    """RF-11: altera os campos enviados de uma perturbação ativa e devolve-a.
+
+    Lança PerturbacaoNaoEncontrada, PerturbacaoEncerrada ou DadosInvalidos. As regras aplicam-se
+    à perturbação já junta com as alterações.
+    """
+    url = _url_base_dados()
+    if not url:
+        perturbacao = _juntar(_em_memoria(perturbacao_id), alteracoes)
+        _validar_referencias(perturbacao)
+        perturbacao["alterada_em"] = _agora_utc()
+        _depois_de_escrever(None, "alterada", perturbacao)
+        _guardar_em_memoria(perturbacao)
+        return perturbacao
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = _ler_para_escrita(ligacao, perturbacao_id)
+        perturbacao = _juntar(atual, alteracoes)
+        _validar_referencias(perturbacao, ligacao)
+        alterada = ligacao.execute(
+            _SQL_ALTERAR, (*_valores(perturbacao), perturbacao_id)
+        ).fetchone()
+        paragens = perturbacao["paragens_nao_servidas"]
+        if paragens != atual["paragens_nao_servidas"]:
+            _escrever_paragens(ligacao, perturbacao_id, paragens, True)
+        alterada["paragens_nao_servidas"] = list(paragens)
+        _depois_de_escrever(ligacao, "alterada", alterada)
+    return alterada
+
+
+def encerrar_perturbacao(perturbacao_id: int):
+    """RF-11: encerra a perturbação agora; devolve (perturbação, se mudou).
+
+    Encerrar uma já encerrada não muda nada nem dá erro (idempotente, RNF-03): devolve-a tal
+    como está, sem escrever. Lança PerturbacaoNaoEncontrada.
+    """
+    url = _url_base_dados()
+    if not url:
+        atual = _em_memoria(perturbacao_id)
+        if atual["encerrada_em"] is not None:
+            return atual, False
+        agora = _agora_utc()
+        perturbacao = {**atual, "encerrada_em": agora, "alterada_em": agora}
+        _depois_de_escrever(None, "encerrada", perturbacao)
+        _guardar_em_memoria(perturbacao)
+        return perturbacao, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = _ler_para_escrita(ligacao, perturbacao_id)
+        if atual["encerrada_em"] is not None:
+            return atual, False
+        perturbacao = ligacao.execute(_SQL_ENCERRAR, (perturbacao_id,)).fetchone()
+        perturbacao["paragens_nao_servidas"] = atual["paragens_nao_servidas"]
+        _depois_de_escrever(ligacao, "encerrada", perturbacao)
+    return perturbacao, True

@@ -82,3 +82,5 @@ docker compose exec core printenv RABBITMQ_URL | sed 's/:[^:@]*@/:***@/'
 ## Keycloak
 
 O deploy não arranca o Keycloak. Arranca-se à mão, como explica o [README do Keycloak](keycloak/README.md).
+
+O Core valida os tokens das rotas do staff com `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URL` e `KEYCLOAK_CLIENTE` (valores por omissão no `docker-compose.yml`, nomes no `.env.example`). O issuer por omissão é o do `localhost`. Na metro-dev, os tokens pedidos pelo IP da VM só são aceites se o Core arrancar com o issuer desse IP. Ver ["Como o Core valida os tokens"](keycloak/README.md#como-o-core-valida-os-tokens-rnf-09).

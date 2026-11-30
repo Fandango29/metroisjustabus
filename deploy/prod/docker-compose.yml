@@ -60,6 +60,11 @@ services:
     image: ${CORE_IMAGE:?falta CORE_IMAGE no .env}
     environment:
       DATABASE_URL: postgresql://${CORE_DB_USER:?}:${CORE_DB_PASSWORD:?}@core-db:5432/${CORE_DB_NAME:?}
+      # Validação dos tokens nas rotas do staff (RNF-09). O issuer é o URL público (o que o
+      # Keycloak põe nos tokens, por causa do KC_HOSTNAME); as chaves lêem-se pela rede interna.
+      KEYCLOAK_ISSUER: ${URL_PUBLICO:?}/auth/realms/metroisjustabus
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/auth/realms/metroisjustabus/protocol/openid-connect/certs
+      KEYCLOAK_CLIENTE: web
     depends_on:
       core-db:
         condition: service_healthy
