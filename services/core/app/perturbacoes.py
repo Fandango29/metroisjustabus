@@ -169,23 +169,48 @@ def _ler_paragens(valor) -> list[str]:
     return sorted(set(valor))
 
 
-def representacao(perturbacao) -> dict:
-    """RF-10, RF-11: a perturbação como a API a devolve (instantes em hora de Lisboa)."""
+def id_valido(texto) -> bool:
+    """RF-12: o texto tem o formato de um ID da rede (o mesmo do elemento_id)."""
+    return isinstance(texto, str) and _FORMATO_ID.fullmatch(texto) is not None
 
-    def instante(valor):
-        return None if valor is None else valor.astimezone(FUSO).isoformat()
 
+def _instante(valor):
+    """Instante em hora de Lisboa no formato ISO, ou None."""
+    return None if valor is None else valor.astimezone(FUSO).isoformat()
+
+
+def representacao_publica(perturbacao, estado: str) -> dict:
+    """RF-12: a perturbação para o visitante, com o estado "ativa" ou "planeada".
+
+    Sem os dados internos do backoffice (criada_em, alterada_em, encerrada_em).
+    """
     return {
         "id": perturbacao["id"],
         "tipo": perturbacao["tipo"],
         "ambito": perturbacao["ambito"],
         "elemento_id": perturbacao["elemento_id"],
         "descricao": perturbacao["descricao"],
-        "inicio": instante(perturbacao["inicio"]),
-        "fim_previsto": instante(perturbacao["fim_previsto"]),
-        "encerrada_em": instante(perturbacao["encerrada_em"]),
+        "estado": estado,
+        "inicio": _instante(perturbacao["inicio"]),
+        "fim_previsto": _instante(perturbacao["fim_previsto"]),
         "atraso_minutos": perturbacao["atraso_min"],
         "paragens_nao_servidas": sorted(perturbacao["paragens_nao_servidas"]),
-        "criada_em": instante(perturbacao["criada_em"]),
-        "alterada_em": instante(perturbacao["alterada_em"]),
+    }
+
+
+def representacao(perturbacao) -> dict:
+    """RF-10, RF-11: a perturbação como a API a devolve (instantes em hora de Lisboa)."""
+    return {
+        "id": perturbacao["id"],
+        "tipo": perturbacao["tipo"],
+        "ambito": perturbacao["ambito"],
+        "elemento_id": perturbacao["elemento_id"],
+        "descricao": perturbacao["descricao"],
+        "inicio": _instante(perturbacao["inicio"]),
+        "fim_previsto": _instante(perturbacao["fim_previsto"]),
+        "encerrada_em": _instante(perturbacao["encerrada_em"]),
+        "atraso_minutos": perturbacao["atraso_min"],
+        "paragens_nao_servidas": sorted(perturbacao["paragens_nao_servidas"]),
+        "criada_em": _instante(perturbacao["criada_em"]),
+        "alterada_em": _instante(perturbacao["alterada_em"]),
     }
