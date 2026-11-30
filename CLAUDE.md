@@ -83,7 +83,7 @@ docker compose up -d --build
 
 ## Autenticação e autorização (RNF-09)
 
-O Core valida os tokens em `app/autenticacao.py` (primeira rota protegida: #14). Um endpoint protegido declara o papel numa dependência:
+O Core, o Bilhetes e as Notificações validam os tokens com o mesmo `app/autenticacao.py` (Core desde a #14; Bilhetes e Notificações desde a #24). Um endpoint protegido declara o papel numa dependência:
 
 ```python
 from typing import Annotated
@@ -103,7 +103,13 @@ async def registar_perturbacao(pedido: Request, utilizador: Staff): ...
 - Respostas: sem token ou com token inválido, 401, sempre com a mesma mensagem, sem dizer o motivo. Sem o papel, 403. Sem configuração ou sem chaves, 503 (falha fechada). As rotas públicas não dependem do Keycloak.
 - Nunca se regista o token nem os cabeçalhos. Uma recusa regista só a classe do erro. Cada escrita do staff deixa um log de auditoria com `sub`, `acao` e o ID (o `correlation_id` entra pelo formatador).
 - Testes sem Keycloak: `tests/conftest.py` (fixtures `jwks`, `emissor`, `staff`) e `tests/tokens.py` (par RSA gerado nos testes, `Emissor.token(**campos)`, `SEM` para tirar um campo). Importar sempre como `tests.tokens`.
-- Para outro serviço Python proteger rotas, copia-se `app/autenticacao.py` (o build só vê a pasta do serviço) e acrescentam-se as mesmas variáveis no compose.
+- **Cópias iguais nos três serviços** (o build de cada um só vê a sua pasta): `app/autenticacao.py`, `tests/tokens.py` e `tests/test_autenticacao.py`. Quem alterar um destes ficheiros altera os três ao mesmo tempo. O `scripts/verificar-copias.sh` compara-os com os do Core (também o `observabilidade.py` e os seus testes) e corre no início do job de testes do `servico.yml`: uma cópia diferente faz falhar a pipeline. Corre-se à mão com `bash scripts/verificar-copias.sh`. O `tests/conftest.py` e os testes dos papéis (`tests/test_rf51_papeis.py` no Bilhetes e nas Notificações) são de cada serviço.
+- As variáveis `KEYCLOAK_*` são as mesmas nos três serviços: âncora `x-keycloak` nos compose de dev e de produção.
+- Papéis por serviço (números da especificação). As rotas ainda não existem; usa-se `exigir_papel` como acima:
+  - Core: `staff` nas escritas da rede, dos horários e das perturbações.
+  - Bilhetes: `staff` para gerir os tipos de bilhete (RF-21, #25) e para consultar as validações (RF-35). `passageiro` para comprar (RF-22, RF-23, #26), para consultar os seus bilhetes (RF-24, #28) e para o estado e o código (RF-25, RF-26, #27). O `passageiro_id` é sempre o `sub` do token (`utilizador.sub`), nunca um valor vindo do pedido.
+  - Notificações: `passageiro` para as subscrições e as preferências (RF-52 a RF-54), também identificado pelo `sub`.
+  - O `administrador` não inclui o `staff` (A-18): só gere as contas de staff no Keycloak.
 
 Escrita das perturbações (RF-10, RF-11): cada escrita corre numa transação. `repositorio._depois_de_escrever(ligacao, acao, perturbacao)` é o ponto único, dentro dessa transação, onde se escreve o `PerturbacaoAlterada` no outbox (ver "Eventos e outbox"). As perturbações nunca se apagam.
 
@@ -149,7 +155,7 @@ Nunca registar dados pessoais nem segredos (RNF-10, RNF-11): tokens, passwords, 
 
 As APIs nunca põem dados sensíveis na query string (tokens, passwords, emails, dados pessoais): vão no corpo ou nos cabeçalhos. O log de erros do nginx de produção é a exceção conhecida ao "sem query string" da RNF-12: em erros como `no live upstreams`, regista o pedido completo no stderr. O formato do `error_log` não se muda e o nível não se baixa (ver `deploy/prod/README.md`, "Logs e diagnóstico").
 
-O `app/observabilidade.py` é uma cópia idêntica nos três serviços (o build de cada serviço só vê a sua pasta). Quem o alterar altera as três cópias, e os testes `tests/test_observabilidade.py`, iguais salvo `SERVICO`. Confirmar com `sha256sum services/*/app/observabilidade.py`.
+O `app/observabilidade.py` é uma cópia idêntica nos três serviços (o build de cada serviço só vê a sua pasta). Quem o alterar altera as três cópias, e os testes `tests/test_observabilidade.py`, iguais salvo `SERVICO`. O `scripts/verificar-copias.sh` confirma-o (e corre na pipeline, ver "Autenticação e autorização").
 
 ## Convenções
 
