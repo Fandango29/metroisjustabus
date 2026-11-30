@@ -65,6 +65,9 @@ services:
       KEYCLOAK_ISSUER: ${URL_PUBLICO:?}/auth/realms/metroisjustabus
       KEYCLOAK_JWKS_URL: http://keycloak:8080/auth/realms/metroisjustabus/protocol/openid-connect/certs
       KEYCLOAK_CLIENTE: web
+      # Relay do outbox (RF-13, #16), montado como no dev. Sem depends_on do rabbitmq (RNF-01):
+      # com o broker em baixo, o Core responde e os eventos ficam no outbox até ele voltar.
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:?}:${RABBITMQ_DEFAULT_PASS:?}@rabbitmq:5672/
     depends_on:
       core-db:
         condition: service_healthy

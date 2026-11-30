@@ -44,7 +44,8 @@ O `03-linhas-ativas.sql` (#9, A-15) acrescenta a coluna `ativa` às linhas e é 
 - **Portas:**
   - `15672` (interface de gestão) está publicada: `http://10.17.0.206:15672`, utilizador `metro`.
   - `5672` (AMQP) está publicada só em `127.0.0.1`. Os serviços chegam ao broker pela rede do compose (`rabbitmq:5672`) e ninguém precisa de AMQP do portátil para a metro-dev. No portátil, o loopback deixa correr um serviço fora do Docker contra o broker local.
-- **`RABBITMQ_URL`:** o compose monta-o no Core, no Bilhetes e nas Notificações a partir de `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` (`amqp://metro:<password>@rabbitmq:5672/`, vhost `/`). Os serviços ainda não o usam: fica pronto para o outbox da RF-13 (#16) e para as Notificações. Quando o usarem, nunca o escrevem nos logs, porque tem a password (RNF-11).
+- **`RABBITMQ_URL`:** o compose monta-o no Core, no Bilhetes e nas Notificações a partir de `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` (`amqp://metro:<password>@rabbitmq:5672/`, vhost `/`). O Core usa-o desde a #16: o relay do outbox publica o `PerturbacaoAlterada` na exchange `metro.eventos`. O Bilhetes e as Notificações ainda não o usam. Nenhum serviço o escreve nos logs, porque tem a password (RNF-11).
+- **Broker em baixo (RNF-01):** o Core não depende do `rabbitmq` para arrancar nem para responder. Os eventos ficam na tabela `outbox` e saem quando o broker volta. Nos logs do Core aparece `relay do outbox sem conseguir publicar`, com a classe do erro e a espera até à tentativa seguinte. Para ver o que falta publicar: `docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM outbox WHERE publicado_em IS NULL"'`.
 - O exchange, as filas e as dead-letter queues seguem a [convenção de eventos](../../docs/convencao-eventos.md) e são declarados pelos serviços (a declaração é idempotente), não pelo deploy.
 
 ### Volume criado com outra password

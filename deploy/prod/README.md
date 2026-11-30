@@ -200,6 +200,9 @@ A promoção só troca a imagem: o `docker-compose.yml` da pasta fixa só muda n
 | Variáveis | Issue | Sem o compose novo |
 | --- | --- | --- |
 | `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_CLIENTE` no `core` | #14 (RF-10, RF-11, RNF-09) | As rotas do staff (`/api/core/perturbacoes…`) dão 503. As consultas e o smoke test continuam bem, por isso a promoção não falha. |
+| `RABBITMQ_URL` no `core` | #16 (RF-13, RNF-04) | O Core responde e aceita as escritas, mas o relay não arranca (aviso `sem RABBITMQ_URL` nos logs). Os eventos `PerturbacaoAlterada` ficam na tabela `outbox` e só saem depois de um arranque com o compose novo. O smoke test passa, por isso a promoção não falha e a falta não se nota. |
+
+**Antes de promover o primeiro Core da #16**, correr o arranque com os SHAs que estão em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)). É esse arranque que leva o `RABBITMQ_URL` ao compose da pasta fixa. O valor monta-se a partir do `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` que o `.env` já tem; não há segredo novo. Para confirmar que chegou, sem mostrar a password: `docker compose exec core printenv RABBITMQ_URL | sed 's/:[^:@]*@/:***@/'`.
 
 O issuer do Core é `${URL_PUBLICO}/auth/realms/metroisjustabus`, o mesmo que o `arrancar.sh` verifica no fim. Ao mudar o `URL_PUBLICO` (HTTPS), o arranque atualiza o Keycloak e o Core juntos.
 
@@ -226,6 +229,8 @@ O nginx não depende de nenhum serviço para arrancar. Resolve os nomes dos cont
 - nos primeiros ~5 segundos o erro é `504`, porque o nginx ainda tem o IP antigo. Depois disso é `502`;
 - o nginx arranca mesmo com serviços parados;
 - quando o serviço volta, o nginx encontra-o em ~5 segundos, mesmo com outro IP, sem ser reiniciado.
+
+O Core também não depende do `rabbitmq` (#16). Com o broker em baixo, continua a responder e a aceitar as escritas do staff. Os eventos ficam na tabela `outbox` e o relay tenta de novo com uma espera crescente (1, 2, 4… até 60 s). Quando o broker volta, saem por ordem de escrita, lote a lote. Com duas instâncias do Core (blue-green), a ordem entre perturbações não é garantida, e os consumidores usam o `ocorrido_em` (ver `docs/convencao-eventos.md`). Enquanto isso, os logs do Core mostram `relay do outbox sem conseguir publicar`, só com a classe do erro, sem URL nem password.
 
 ## Logs e diagnóstico
 
