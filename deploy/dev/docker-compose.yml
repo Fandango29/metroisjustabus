@@ -1,5 +1,14 @@
 name: metroisjustabus-dev
 
+# Validação dos tokens do Keycloak (RNF-09), igual no Core, no Bilhetes e nas Notificações (o
+# app/autenticacao.py é o mesmo nos três). O issuer é o URL por onde o browser chega ao Keycloak
+# (vem nos tokens); as chaves são lidas pela rede do compose. Só URLs e nomes, sem segredos.
+# Sem depends_on do keycloak: as rotas públicas não precisam dele (ver CLAUDE.md).
+x-keycloak: &keycloak
+  KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-http://localhost:8080/realms/metroisjustabus}
+  KEYCLOAK_JWKS_URL: ${KEYCLOAK_JWKS_URL:-http://keycloak:8080/realms/metroisjustabus/protocol/openid-connect/certs}
+  KEYCLOAK_CLIENTE: ${KEYCLOAK_CLIENTE:-web}
+
 services:
   core:
     # Na pipeline, CORE_IMAGE aponta para a imagem do GHCR com o SHA do commit.
@@ -12,17 +21,12 @@ services:
     ports:
       - "8000:8000"
     environment:
+      <<: *keycloak
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@core-db:5432/${POSTGRES_DB}
       # Relay do outbox (RF-13, #16): publica os eventos do Core no RabbitMQ.
       # Sem depends_on do rabbitmq: um broker em baixo não impede o serviço de arrancar nem de
       # aceitar escritas; os eventos ficam no outbox até ele voltar (RNF-01).
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-}:${RABBITMQ_DEFAULT_PASS:-}@rabbitmq:5672/
-      # Validação dos tokens do Keycloak nas rotas do staff (RNF-09). O issuer é o URL por onde
-      # o browser chega ao Keycloak (vem nos tokens); as chaves são lidas pela rede do compose.
-      # Sem depends_on do keycloak: as consultas não precisam dele (ver CLAUDE.md).
-      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-http://localhost:8080/realms/metroisjustabus}
-      KEYCLOAK_JWKS_URL: ${KEYCLOAK_JWKS_URL:-http://keycloak:8080/realms/metroisjustabus/protocol/openid-connect/certs}
-      KEYCLOAK_CLIENTE: ${KEYCLOAK_CLIENTE:-web}
     depends_on:
       core-db:
         condition: service_healthy
@@ -38,6 +42,7 @@ services:
     ports:
       - "8001:8000"
     environment:
+      <<: *keycloak
       DATABASE_URL: postgresql://${BILHETES_DB_USER:-}:${BILHETES_DB_PASSWORD:-}@bilhetes-db:5432/${BILHETES_DB_NAME:-}
       # Ainda não usado pelo código: fica pronto para os eventos BilheteEmitido e BilheteValidado.
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-}:${RABBITMQ_DEFAULT_PASS:-}@rabbitmq:5672/
@@ -56,6 +61,7 @@ services:
     ports:
       - "8002:8000"
     environment:
+      <<: *keycloak
       # Ainda não usado pelo código: fica pronto para as subscrições (onda 2).
       DATABASE_URL: postgresql://${NOTIFICACOES_DB_USER:-}:${NOTIFICACOES_DB_PASSWORD:-}@notificacoes-db:5432/${NOTIFICACOES_DB_NAME:-}
       # Ainda não usado pelo código: fica pronto para consumir os eventos do Core e do Bilhetes.

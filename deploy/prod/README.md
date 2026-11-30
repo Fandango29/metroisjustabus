@@ -200,11 +200,12 @@ A promoção só troca a imagem: o `docker-compose.yml` da pasta fixa só muda n
 | Variáveis | Issue | Sem o compose novo |
 | --- | --- | --- |
 | `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_CLIENTE` no `core` | #14 (RF-10, RF-11, RNF-09) | As rotas do staff (`/api/core/perturbacoes…`) dão 503. As consultas e o smoke test continuam bem, por isso a promoção não falha. |
+| `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_CLIENTE` no `bilhetes` e nas `notificacoes` | #24 (RF-51, RNF-09) | Hoje nada, porque estes serviços ainda não têm rotas protegidas. As que vierem (#25 a #28) dão 503 até haver um arranque com o compose novo. As rotas públicas e o smoke test não dependem delas. |
 | `RABBITMQ_URL` no `core` | #16 (RF-13, RNF-04) | O Core responde e aceita as escritas, mas o relay não arranca (aviso `sem RABBITMQ_URL` nos logs). Os eventos `PerturbacaoAlterada` ficam na tabela `outbox` e só saem depois de um arranque com o compose novo. O smoke test passa, por isso a promoção não falha e a falta não se nota. |
 
 **Antes de promover o primeiro Core da #16**, correr o arranque com os SHAs que estão em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)). É esse arranque que leva o `RABBITMQ_URL` ao compose da pasta fixa. O valor monta-se a partir do `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` que o `.env` já tem; não há segredo novo. Para confirmar que chegou, sem mostrar a password: `docker compose exec core printenv RABBITMQ_URL | sed 's/:[^:@]*@/:***@/'`.
 
-O issuer do Core é `${URL_PUBLICO}/auth/realms/metroisjustabus`, o mesmo que o `arrancar.sh` verifica no fim. Ao mudar o `URL_PUBLICO` (HTTPS), o arranque atualiza o Keycloak e o Core juntos.
+O issuer do Core, do Bilhetes e das Notificações é `${URL_PUBLICO}/auth/realms/metroisjustabus` (âncora `x-keycloak` no `docker-compose.yml`), o mesmo que o `arrancar.sh` verifica no fim. Ao mudar o `URL_PUBLICO` (HTTPS), o arranque atualiza o Keycloak e os três serviços juntos.
 
 ## Se a VM reiniciar
 
