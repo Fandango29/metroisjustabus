@@ -574,3 +574,181 @@ def test_rf08_rf05_le_as_perturbacoes_uma_vez(perturbacoes, leituras):
     [(desde, ate)] = leituras
     assert desde == datetime(2026, 12, 1, 0, 0, tzinfo=LISBOA)
     assert ate == datetime(2026, 12, 4, 0, 0, tzinfo=LISBOA)
+
+
+# RF-04: horário de uma linha
+
+
+def _horario(linha_id="L1", data=QUARTA):
+    resposta = cliente.get(f"/linhas/{linha_id}/horario", params={"data": data})
+    assert resposta.status_code == 200
+    return resposta.json()
+
+
+def _viagem_do_horario(viagem_id, linha_id="L1", data=QUARTA):
+    return next(v for v in _horario(linha_id, data)["viagens"] if v["id"] == viagem_id)
+
+
+def test_rf08_rf04_sem_perturbacoes_todas_normais(perturbacoes):
+    assert {v["estado"] for v in _horario()["viagens"]} == {"normal"}
+
+
+def test_rf08_rf04_atraso_soma_as_horas_e_mantem_a_partida(perturbacoes):
+    perturbacoes(_perturbacao("atraso", atraso_min=10))
+    viagem = _viagem_do_horario("L1-U-1230")
+    assert viagem["estado"] == "atrasada"
+    assert viagem["atraso_minutos"] == 10
+    assert viagem["partida"] == "12:30"
+    assert _horas(viagem["passagens"]) == ["12:40", "12:50", "13:05"]
+    # As outras viagens da linha não mudam
+    assert _viagem_do_horario("L1-U-0700") == {
+        "id": "L1-U-0700",
+        "partida": "07:00",
+        "estado": "normal",
+        "passagens": [
+            {"paragem_id": "P01", "nome": "Estação Central", "hora_prevista": "07:00"},
+            {"paragem_id": "P02", "nome": "Praça da República", "hora_prevista": "07:10"},
+            {"paragem_id": "P03", "nome": "Hospital", "hora_prevista": "07:25"},
+        ],
+    }
+
+
+def test_rf08_rf04_cancelada_continua_no_horario(perturbacoes):
+    perturbacoes(_perturbacao("cancelamento"))
+    horario = _horario()
+    assert [(v["id"], v["estado"]) for v in horario["viagens"]] == [
+        ("L1-U-0700", "normal"),
+        ("L1-U-1230", "cancelada"),
+        ("L1-U-2430", "normal"),
+    ]
+
+
+def test_rf08_rf04_desvio_marca_as_paragens_nao_servidas(perturbacoes):
+    perturbacoes(_perturbacao("desvio", paragens_nao_servidas=["P02"]))
+    viagem = _viagem_do_horario("L1-U-1230")
+    assert viagem["estado"] == "desviada"
+    assert [p.get("servida", True) for p in viagem["passagens"]] == [True, False, True]
+    assert _horas(viagem["passagens"]) == ["12:30", "12:40", "12:55"]
+
+
+def test_rf08_rf04_outro_mantem_estado_normal(perturbacoes):
+    perturbacoes(_perturbacao("outro", "linha", "L1"))
+    assert {v["estado"] for v in _horario()["viagens"]} == {"normal"}
+
+
+def test_rf08_rf04_ambito_paragem_afeta_as_linhas_que_la_passam(perturbacoes):
+    # A P03 só é servida pela L1
+    perturbacoes(_perturbacao("cancelamento", "paragem", "P03"))
+    assert {v["estado"] for v in _horario("L1")["viagens"]} == {"cancelada"}
+    assert {v["estado"] for v in _horario("L2")["viagens"]} == {"normal"}
+
+
+def test_rf08_rf04_varias_perturbacoes_cancelada_tem_prioridade(perturbacoes):
+    perturbacoes(
+        _perturbacao("atraso", "linha", "L1", atraso_min=5),
+        _perturbacao("desvio", "linha", "L1"),
+        _perturbacao("cancelamento"),
+    )
+    estados = {v["id"]: v["estado"] for v in _horario()["viagens"]}
+    assert estados == {
+        "L1-U-0700": "desviada",
+        "L1-U-1230": "cancelada",
+        "L1-U-2430": "desviada",
+    }
+
+
+def test_rf08_rf04_limites_do_periodo_na_partida(perturbacoes):
+    # Das 12:30 (inclusive) às 13:00 (exclusive): só a L1-U-1230
+    perturbacoes(
+        _perturbacao("atraso", "linha", "L1", inicio=PARTIDA, fim_previsto=_utc(2026, 12, 2, 13))
+    )
+    estados = [v["estado"] for v in _horario()["viagens"]]
+    assert estados == ["normal", "atrasada", "normal"]
+    # O fim é exclusivo: termina às 12:30, já não conta para a das 12:30
+    perturbacoes(_perturbacao("atraso", "linha", "L1", fim_previsto=PARTIDA))
+    assert [v["estado"] for v in _horario()["viagens"]] == ["atrasada", "normal", "normal"]
+
+
+def test_rf08_rf04_planeada_e_encerrada_nao_contam(perturbacoes):
+    perturbacoes(
+        _perturbacao("cancelamento", inicio=PARTIDA + UM_MINUTO),
+        _perturbacao("desvio", encerrada_em=PARTIDA - UM_MINUTO),
+    )
+    assert _viagem_do_horario("L1-U-1230")["estado"] == "normal"
+
+
+def test_rf08_rf04_depois_da_meia_noite_com_atraso(perturbacoes):
+    sabado_0030 = datetime(2026, 12, 5, 0, 30, tzinfo=LISBOA)
+    perturbacoes(_perturbacao("atraso", elemento_id="L1-U-2430", inicio=sabado_0030))
+    viagem = _viagem_do_horario("L1-U-2430", data=SEXTA)
+    assert viagem["estado"] == "atrasada"
+    assert viagem["partida"] == "24:30"
+    assert _horas(viagem["passagens"]) == ["24:40", "24:50", "25:05"]
+
+
+def test_rf08_rf04_le_as_perturbacoes_uma_vez(perturbacoes, leituras):
+    assert len(_horario()["viagens"]) == 3
+    assert len(leituras) == 1
+    [(desde, ate)] = leituras
+    assert desde == datetime(2026, 12, 2, 0, 0, tzinfo=LISBOA)
+    assert ate == datetime(2026, 12, 4, 0, 0, tzinfo=LISBOA)
+
+
+# Os três endpoints usam a mesma regra
+
+
+def test_rf08_a_regra_unica_e_usada_pelos_tres_endpoints(perturbacoes, monkeypatch):
+    chamadas = []
+    original = repositorio._efeito
+
+    def registar(perturbacoes_, viagem_id, linha_id, paragens, partida):
+        chamadas.append(viagem_id)
+        return original(perturbacoes_, viagem_id, linha_id, paragens, partida)
+
+    monkeypatch.setattr(repositorio, "_efeito", registar)
+    _horario()
+    assert chamadas == ["L1-U-0700", "L1-U-1230", "L1-U-2430"]
+    chamadas.clear()
+    _proximas("P03", a_partir_de=f"{QUARTA}T12:00", limite="1")
+    assert "L1-U-1230" in chamadas
+    chamadas.clear()
+    _viagem()
+    assert chamadas == ["L1-U-1230"]
+
+
+def test_rf08_mesmo_estado_nos_tres_endpoints(perturbacoes):
+    perturbacoes(_perturbacao("atraso", "periodo", atraso_min=7))
+    no_horario = _viagem_do_horario("L1-U-1230")
+    na_viagem = _viagem()
+    na_paragem = _proximas("P03", a_partir_de=f"{QUARTA}T12:00", limite="1")[0]
+    assert no_horario["estado"] == na_viagem["estado"] == na_paragem["estado"] == "atrasada"
+    assert no_horario["passagens"] == na_viagem["passagens"]
+    assert na_paragem["hora_prevista"] == "2026-12-02T13:02:00+00:00"
+
+
+# Dados de exemplo tal como estão (perturbações 1 a 4 ativas desde 20/11, sem fim)
+
+
+def test_rf08_dados_de_exemplo_refletem_as_perturbacoes_ativas():
+    assert dados.PERTURBACOES  # sem a fixture perturbacoes: os dados de exemplo
+    estados = {v["id"]: v["estado"] for v in _horario("L2")["viagens"]}
+    assert estados == {
+        "L2-U-0730": "desviada",
+        "L2-U-1300": "cancelada",
+        "L2-U-1830": "normal",
+    }
+    viagem = _viagem("L1-U-0700")
+    assert viagem["estado"] == "atrasada"
+    assert viagem["atraso_minutos"] == 10
+    assert _horas(viagem["passagens"]) == ["07:10", "07:20", "07:35"]
+    assert _resumo(_proximas(a_partir_de=f"{QUARTA}T07:00", limite="20")) == [
+        ("L1-U-0700", "07:20", "atrasada"),
+        ("L2-U-0730", "07:42", "desviada"),
+        ("L1-U-1230", "12:40", "prevista"),
+        ("L2-U-1300", "13:12", "cancelada"),
+        ("L2-U-1830", "18:42", "prevista"),
+        ("L1-U-2430", "00:40", "prevista"),
+    ]
+    # O desvio deixa a P02 por servir; a perturbação "outro" na P03 não muda nada
+    assert _proximas(a_partir_de=f"{QUARTA}T07:30", limite="1")[0]["servida"] is False
+    assert _viagem("L1-U-1230")["estado"] == "normal"

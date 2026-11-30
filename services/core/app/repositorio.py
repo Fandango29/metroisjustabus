@@ -155,15 +155,40 @@ def _passagem_publica(passagem):
     return publica
 
 
-def _viagem_publica(viagem_id, partida_min, passagens):
-    return {"id": viagem_id, "partida": _hora(partida_min), "passagens": passagens}
+def _viagem_publica(viagem_id, linha_id, dia_servico, partida_min, passagens, perturbacoes):
+    """Viagem do horário (RF-04) com a regra única do RF-08 aplicada.
+
+    Cada passagem planeada é {paragem_id, nome, minutos}, pela ordem. A partida é a planeada;
+    as horas das passagens vêm com o atraso e as não servidas com servida: False.
+    """
+    estado, atraso, nao_servidas = _efeito(
+        perturbacoes,
+        viagem_id,
+        linha_id,
+        [p["paragem_id"] for p in passagens],
+        _instante(dia_servico, partida_min),
+    )
+    viagem = {"id": viagem_id, "partida": _hora(partida_min), "estado": estado}
+    if atraso:
+        viagem["atraso_minutos"] = atraso
+    viagem["passagens"] = [
+        _passagem_publica(p) for p in _aplicar_efeito(passagens, atraso, nao_servidas)
+    ]
+    return viagem
+
+
+def _janela(primeiro: date, ultimo: date):
+    """Partidas possíveis dos dias de serviço de primeiro a ultimo, para a leitura das
+    perturbações: do início do primeiro ao fim do último (horas até 48:00, A-17)."""
+    return _instante(primeiro, 0), _instante(ultimo, 48 * 60)
 
 
 def obter_horario(linha_id: str, data: date):
     """Devolve o tipo de dia aplicado e as viagens ativas da linha nessa data de serviço.
 
-    As viagens vêm pela hora de partida e as passagens pela ordem da linha. Devolve None se a
-    linha não existir ou estiver inativa (A-15).
+    As viagens vêm pela hora de partida e as passagens pela ordem da linha, com o estado e as
+    horas segundo as perturbações (RF-08), lidas uma vez. Devolve None se a linha não existir
+    ou estiver inativa (A-15).
     """
     url = _url_base_dados()
     if not url:
@@ -181,16 +206,24 @@ def obter_horario(linha_id: str, data: date):
             ),
             key=lambda v: (v["partida_min"], v["id"]),
         )
+        perturbacoes = _ler_perturbacoes(*_janela(data, data))
         return {
             "tipo_dia": {"id": tipo_dia["id"], "nome": tipo_dia["nome"]},
             "viagens": [
                 _viagem_publica(
                     v["id"],
+                    linha_id,
+                    data,
                     v["partida_min"],
                     [
-                        _passagem(h["paragem_id"], nomes[h["paragem_id"]], h["minutos"])
+                        {
+                            "paragem_id": h["paragem_id"],
+                            "nome": nomes[h["paragem_id"]],
+                            "minutos": h["minutos"],
+                        }
                         for h in sorted(v["horas"], key=lambda h: h["ordem"])
                     ],
+                    perturbacoes,
                 )
                 for v in viagens
             ],
@@ -212,13 +245,22 @@ def obter_horario(linha_id: str, data: date):
             """,
             (linha_id, tipo_dia["id"]),
         ).fetchall()
-    viagens = []
+        perturbacoes = _ler_perturbacoes(*_janela(data, data), ligacao)
+    # Agrupa as linhas da consulta por viagem, mantendo a ordem (partida, id, ordem)
+    planeadas = {}
     for registo in linhas:
-        if not viagens or viagens[-1]["id"] != registo["id"]:
-            viagens.append(_viagem_publica(registo["id"], registo["partida_min"], []))
-        viagens[-1]["passagens"].append(
-            _passagem(registo["paragem_id"], registo["nome"], registo["minutos"])
+        viagem = planeadas.setdefault(registo["id"], (registo["partida_min"], []))
+        viagem[1].append(
+            {
+                "paragem_id": registo["paragem_id"],
+                "nome": registo["nome"],
+                "minutos": registo["minutos"],
+            }
         )
+    viagens = [
+        _viagem_publica(viagem_id, linha_id, data, partida_min, passagens, perturbacoes)
+        for viagem_id, (partida_min, passagens) in planeadas.items()
+    ]
     return {"tipo_dia": tipo_dia, "viagens": viagens}
 
 
@@ -464,12 +506,6 @@ def obter_viagem(viagem_id: str, data: date):
     return _detalhe_viagem(viagem_id, viagem["linha_id"], data, viagem["partida_min"], passagens)
 
 
-def _janela_proximas(dias):
-    """Partidas possíveis do dia de serviço anterior e do próprio dia (A-17), para a leitura
-    das perturbações: do início do primeiro dia ao fim do segundo (horas até 48:00)."""
-    return _instante(dias[0], 0), _instante(dias[-1], 48 * 60)
-
-
 def _proximas(candidatas, perturbacoes, paragem_id: str, instante: datetime, limite: int):
     """Passagens a partir do instante, ordenadas pela hora (já com o atraso) e cortadas no
     limite.
@@ -522,7 +558,7 @@ def obter_proximas_passagens(paragem_id: str, instante: datetime, limite: int):
             for h in v["horas"]
             if h["paragem_id"] == paragem_id
         ]
-        perturbacoes = _ler_perturbacoes(*_janela_proximas(dias))
+        perturbacoes = _ler_perturbacoes(*_janela(*dias))
         return _proximas(candidatas, perturbacoes, paragem_id, instante, limite)
     with psycopg.connect(url, row_factory=dict_row) as ligacao:
         paragem = ligacao.execute("SELECT 1 FROM paragens WHERE id = %s", (paragem_id,)).fetchone()
@@ -554,5 +590,5 @@ def obter_proximas_passagens(paragem_id: str, instante: datetime, limite: int):
                 (dia, r["id"], r["linha_id"], r["partida_min"], r["paragens"], r["minutos"])
                 for r in registos
             )
-        perturbacoes = _ler_perturbacoes(*_janela_proximas(dias), ligacao)
+        perturbacoes = _ler_perturbacoes(*_janela(*dias), ligacao)
     return _proximas(candidatas, perturbacoes, paragem_id, instante, limite)

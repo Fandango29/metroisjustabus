@@ -157,6 +157,7 @@ def test_rf04_dia_util_devolve_viagens_ordenadas_com_passagens():
     assert horario["viagens"][0] == {
         "id": "L1-U-0700",
         "partida": "07:00",
+        "estado": "normal",
         "passagens": [
             {"paragem_id": "P01", "nome": "Estação Central", "hora_prevista": "07:00"},
             {"paragem_id": "P02", "nome": "Praça da República", "hora_prevista": "07:10"},
