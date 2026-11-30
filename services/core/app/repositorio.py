@@ -4,6 +4,7 @@ Usa o PostgreSQL quando a variável DATABASE_URL está definida (ambientes dev e
 Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 """
 
+import logging
 import os
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -13,8 +14,14 @@ from psycopg.rows import dict_row
 
 from app import dados
 
+logger = logging.getLogger(__name__)
+
 # Fuso da rede: as horas dos horários são horas de Lisboa (A-17)
 FUSO = ZoneInfo("Europe/Lisbon")
+
+# Estado da viagem por tipo de perturbação, da maior para a menor prioridade (RF-08).
+# As do tipo "outro" não mudam o estado.
+_ESTADOS = {"cancelamento": "cancelada", "desvio": "desviada", "atraso": "atrasada"}
 
 
 def _url_base_dados():
@@ -205,6 +212,114 @@ def obter_horario(linha_id: str, data: date):
             _passagem(registo["paragem_id"], registo["nome"], registo["minutos"])
         )
     return {"tipo_dia": tipo_dia, "viagens": viagens}
+
+
+def _fim_efetivo(perturbacao):
+    """Fim da vigência: o menor entre o fim previsto e o encerramento, ou None se não tiver."""
+    fins = [f for f in (perturbacao["fim_previsto"], perturbacao["encerrada_em"]) if f is not None]
+    return min(fins, default=None)
+
+
+def _pode_estar_ativa(perturbacao, desde: datetime, ate: datetime) -> bool:
+    """A perturbação muda o estado e a vigência toca no intervalo [desde, ate]."""
+    fim = _fim_efetivo(perturbacao)
+    return (
+        perturbacao["tipo"] in _ESTADOS
+        and perturbacao["inicio"] <= ate
+        and (fim is None or fim > desde)
+    )
+
+
+_SQL_PERTURBACOES = """
+    SELECT p.id, p.tipo, p.ambito, p.elemento_id, p.inicio, p.fim_previsto, p.encerrada_em,
+           p.atraso_min,
+           COALESCE(
+               array_agg(n.paragem_id ORDER BY n.paragem_id)
+                   FILTER (WHERE n.paragem_id IS NOT NULL),
+               '{}'
+           ) AS paragens_nao_servidas
+    FROM perturbacoes p
+    LEFT JOIN perturbacao_paragens_nao_servidas n ON n.perturbacao_id = p.id
+    WHERE p.tipo = ANY(%s)
+      AND p.inicio <= %s
+      AND (LEAST(p.fim_previsto, p.encerrada_em) IS NULL
+           OR LEAST(p.fim_previsto, p.encerrada_em) > %s)
+    GROUP BY p.id
+    ORDER BY p.id
+"""
+
+
+def _ler_perturbacoes(desde: datetime, ate: datetime, ligacao=None):
+    """RF-08: perturbações que podem afetar viagens com partida entre desde e ate.
+
+    É lida uma vez por pedido e passada à regra (_efeito), que decide viagem a viagem. Usa a
+    ligação já aberta, se a houver; sem base de dados, usa dados.PERTURBACOES.
+    """
+    url = _url_base_dados()
+    if not url:
+        perturbacoes = [p for p in dados.PERTURBACOES if _pode_estar_ativa(p, desde, ate)]
+    elif ligacao is None:
+        with psycopg.connect(url, row_factory=dict_row) as nova:
+            perturbacoes = nova.execute(_SQL_PERTURBACOES, (list(_ESTADOS), ate, desde)).fetchall()
+    else:
+        perturbacoes = ligacao.execute(_SQL_PERTURBACOES, (list(_ESTADOS), ate, desde)).fetchall()
+    logger.info(
+        "perturbações lidas",
+        extra={"dados": {"perturbacoes": [p["id"] for p in perturbacoes]}},
+    )
+    return perturbacoes
+
+
+def _afeta(perturbacao, viagem_id: str, linha_id: str, paragens) -> bool:
+    """O âmbito da perturbação inclui a viagem: ela, a sua linha, uma paragem do seu percurso
+    ou a rede inteira (período)."""
+    ambito = perturbacao["ambito"]
+    if ambito == "periodo":
+        return True
+    if ambito == "viagem":
+        return perturbacao["elemento_id"] == viagem_id
+    if ambito == "linha":
+        return perturbacao["elemento_id"] == linha_id
+    return perturbacao["elemento_id"] in paragens
+
+
+def _efeito(perturbacoes, viagem_id: str, linha_id: str, paragens, partida: datetime):
+    """RF-08: a regra única de como as perturbações afetam uma viagem (RF-04, RF-05 e RF-06).
+
+    Conta uma perturbação se o âmbito incluir a viagem e se estiver em vigor na partida
+    planeada (hora de Lisboa, A-17): início <= partida < fim efetivo (_fim_efetivo). O estado
+    segue a prioridade cancelada > desviada > atrasada; os efeitos somam-se: o atraso é o
+    maior dos atrasos e as paragens não servidas são a união das dos desvios (A-08).
+    Devolve (estado, atraso em minutos, paragens não servidas).
+    """
+    aplicaveis = [
+        p
+        for p in perturbacoes
+        # Com desde = ate = partida: início <= partida < fim efetivo
+        if _pode_estar_ativa(p, partida, partida) and _afeta(p, viagem_id, linha_id, paragens)
+    ]
+    tipos = {p["tipo"] for p in aplicaveis}
+    estado = next((_ESTADOS[tipo] for tipo in _ESTADOS if tipo in tipos), "normal")
+    atraso = max((p["atraso_min"] for p in aplicaveis if p["tipo"] == "atraso"), default=0)
+    nao_servidas = {
+        paragem_id
+        for p in aplicaveis
+        if p["tipo"] == "desvio"
+        for paragem_id in p["paragens_nao_servidas"]
+    }
+    return estado, atraso, nao_servidas
+
+
+def _aplicar_efeito(passagens, atraso: int, nao_servidas):
+    """Soma o atraso aos minutos de cada passagem e marca as não servidas (servida: False)."""
+    return [
+        {
+            **p,
+            "minutos": p["minutos"] + atraso,
+            **({"servida": False} if p["paragem_id"] in nao_servidas else {}),
+        }
+        for p in passagens
+    ]
 
 
 def _aplicar_perturbacoes(passagens):
