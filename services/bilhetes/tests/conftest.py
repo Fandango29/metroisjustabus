@@ -19,6 +19,12 @@ def tipos_isolados(monkeypatch):
     monkeypatch.setattr(dados, "TIPOS_BILHETE", list(dados.TIPOS_BILHETE))
 
 
+@pytest.fixture(autouse=True)
+def bilhetes_isolados(monkeypatch):
+    """RF-22: cada teste começa sem bilhetes em memória (as compras não passam para outros)."""
+    monkeypatch.setattr(dados, "BILHETES", [])
+
+
 @pytest.fixture(scope="session")
 def chave_privada():
     return nova_chave()
@@ -61,3 +67,12 @@ def emissor(jwks, chave_privada):
 def staff(emissor):
     """Cabeçalhos de um pedido com um token válido com o papel staff."""
     return emissor.cabecalhos()
+
+
+SUB_PASSAGEIRO = "3b9d7c41-0000-4000-8000-000passageiro"
+
+
+@pytest.fixture
+def passageiro(emissor):
+    """Cabeçalhos de um pedido com um token válido só com o papel passageiro (RF-22)."""
+    return emissor.cabecalhos(papeis=("passageiro",), sub=SUB_PASSAGEIRO)

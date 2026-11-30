@@ -4,12 +4,17 @@ Usa o PostgreSQL quando a variável DATABASE_URL está definida (ambientes dev e
 Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 """
 
+import logging
 import os
+import threading
 
 import psycopg
+from psycopg import errors
 from psycopg.rows import dict_row
 
-from app import dados
+from app import bilhetes, dados, pagamento
+
+logger = logging.getLogger(__name__)
 
 # Validade mínima de um passe: só os passes têm viagens ilimitadas (RF-21, A-01)
 MIN_MINUTOS_PASSE = 1440
@@ -29,6 +34,18 @@ class TipoNaoEncontrado(Exception):
 
 class TipoJaExiste(Exception):
     """RF-21: já há um tipo de bilhete com esse ID (409)."""
+
+
+class TipoInativo(Exception):
+    """RF-22: o tipo de bilhete existe, mas foi desativado para novas vendas (409)."""
+
+
+class ChaveReutilizada(Exception):
+    """RF-23: a chave de idempotência do passageiro já foi usada noutro pedido de compra (409)."""
+
+
+class CodigoIndisponivel(Exception):
+    """RF-26: não se conseguiu um código livre em TENTATIVAS_CODIGO tentativas."""
 
 
 def _url_base_dados():
@@ -201,3 +218,155 @@ def desativar_tipo_bilhete(tipo_id: str):
             return atual, False
         tipo = ligacao.execute(_SQL_DESATIVAR, (tipo_id,)).fetchone()
     return tipo, True
+
+
+# Compra de bilhetes pelo passageiro (RF-22, RF-23, RNF-03)
+#
+# Tudo numa transação: procura a chave do passageiro, lê o tipo (FOR SHARE: um desativar ou um
+# PATCH, que usam FOR UPDATE, esperam pelo fim da compra, e por isso o preço pago é o lido aqui),
+# cobra (pagamento simulado, A-10), insere e chama _depois_de_emitir antes do commit. A
+# idempotência é garantida pela restrição UNIQUE (passageiro_id, chave_idempotencia) com
+# INSERT ... ON CONFLICT DO NOTHING: dois pedidos iguais ao mesmo tempo nunca criam dois
+# bilhetes, e o que perde recebe o bilhete do outro (sem erro 500).
+
+TENTATIVAS_CODIGO = 5
+_RESTRICAO_CODIGO = "bilhetes_codigo_key"  # nome que o PostgreSQL dá ao UNIQUE de codigo
+_COLUNAS_BILHETE = (
+    "id, codigo, tipo_id, passageiro_id, estado, viagens_restantes, preco_pago_centimos,"
+    " chave_idempotencia"
+)
+_SQL_BILHETE_POR_CHAVE = (
+    "SELECT " + _COLUNAS_BILHETE + " FROM bilhetes"
+    " WHERE passageiro_id = %s AND chave_idempotencia = %s"
+)
+_SQL_TIPO_PARA_VENDA = "SELECT " + _COLUNAS + " FROM tipos_bilhete WHERE id = %s FOR SHARE"
+_SQL_EMITIR = (
+    "INSERT INTO bilhetes (codigo, tipo_id, passageiro_id, estado, viagens_restantes,"
+    " preco_pago_centimos, chave_idempotencia) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+    " ON CONFLICT (passageiro_id, chave_idempotencia) DO NOTHING"
+    " RETURNING " + _COLUNAS_BILHETE
+)
+
+# Sem base de dados, o trinco faz o papel da restrição UNIQUE entre threads
+_TRINCO_MEMORIA = threading.Lock()
+
+
+def _depois_de_emitir(ligacao, bilhete) -> None:
+    """RF-22: ponto único onde a #59 vai escrever o evento BilheteEmitido no outbox.
+
+    É chamado uma vez por bilhete novo, dentro da transação da compra e antes do commit, com o
+    bilhete já escrito. `ligacao` é a ligação dessa transação (None em memória): se a transação
+    falhar, não fica nem o bilhete nem o evento. Nunca é chamado numa compra repetida (RF-23)
+    nem quando o pagamento falha. Ainda não faz nada: o evento, o envelope
+    (docs/convencao-eventos.md) e o relay são da #59, como o _depois_de_escrever do Core.
+    """
+
+
+def _repeticao(existente, tipo_id: str):
+    """RF-23: a mesma chave do mesmo passageiro devolve o bilhete já criado, se o pedido for o
+    mesmo (o mesmo tipo); com outro tipo é um pedido diferente (ChaveReutilizada)."""
+    if existente["tipo_id"] != tipo_id:
+        raise ChaveReutilizada
+    return existente, False
+
+
+def _tipo_a_venda(tipo):
+    """RF-22: só se compram tipos que existem e estão ativos."""
+    if tipo is None:
+        raise TipoNaoEncontrado
+    if not tipo["ativo"]:
+        raise TipoInativo
+    return tipo
+
+
+def _valores_bilhete(codigo: str, tipo, passageiro_id: str, chave: str):
+    """Valores pela ordem de _SQL_EMITIR: o preço pago e as viagens vêm do tipo nesta compra."""
+    return (
+        codigo,
+        tipo["id"],
+        passageiro_id,
+        bilhetes.ESTADO_INICIAL,
+        tipo["viagens"],
+        tipo["preco_centimos"],
+        chave,
+    )
+
+
+def _codigo_repetido() -> None:
+    logger.warning("código de bilhete repetido: a gerar outro")
+
+
+def _inserir(ligacao, tipo, passageiro_id: str, chave: str):
+    """Insere o bilhete; devolve None se a chave já existir (outro pedido igual ganhou).
+
+    Cada tentativa corre num savepoint: um código repetido (UNIQUE de codigo) só desfaz essa
+    tentativa, e gera-se outro código. Outra violação não se esconde.
+    """
+    for _ in range(TENTATIVAS_CODIGO):
+        valores = _valores_bilhete(bilhetes.gerar_codigo(), tipo, passageiro_id, chave)
+        try:
+            with ligacao.transaction():
+                return ligacao.execute(_SQL_EMITIR, valores).fetchone()
+        except errors.UniqueViolation as erro:
+            if erro.diag.constraint_name != _RESTRICAO_CODIGO:
+                raise
+            _codigo_repetido()
+    raise CodigoIndisponivel
+
+
+def _comprar_em_memoria(passageiro_id: str, chave: str, tipo_id: str, simular_falha: bool):
+    existente = next(
+        (
+            b
+            for b in dados.BILHETES
+            if b["passageiro_id"] == passageiro_id and b["chave_idempotencia"] == chave
+        ),
+        None,
+    )
+    if existente is not None:
+        return _repeticao(dict(existente), tipo_id)
+    tipo = _tipo_a_venda(next((t for t in dados.TIPOS_BILHETE if t["id"] == tipo_id), None))
+    pagamento.cobrar(tipo["preco_centimos"], simular_falha)
+    usados = {b["codigo"] for b in dados.BILHETES}
+    for _ in range(TENTATIVAS_CODIGO):
+        codigo = bilhetes.gerar_codigo()
+        if codigo not in usados:
+            break
+        _codigo_repetido()
+    else:
+        raise CodigoIndisponivel
+    colunas = [coluna.strip() for coluna in _COLUNAS_BILHETE.split(",")]
+    valores = (len(dados.BILHETES) + 1, *_valores_bilhete(codigo, tipo, passageiro_id, chave))
+    bilhete = dict(zip(colunas, valores, strict=True))
+    _depois_de_emitir(None, bilhete)
+    dados.BILHETES = [*dados.BILHETES, bilhete]
+    return dict(bilhete), True
+
+
+def comprar_bilhete(passageiro_id: str, chave: str, tipo_id: str, simular_falha: bool = False):
+    """RF-22, RF-23: compra um bilhete do tipo para o passageiro; devolve (bilhete, criado).
+
+    `passageiro_id` é o sub do token. A mesma chave do mesmo passageiro com o mesmo tipo devolve
+    o bilhete já criado (criado = False), mesmo que o tipo tenha sido desativado ou o preço
+    mudado depois; com outro tipo lança ChaveReutilizada. Chaves de passageiros diferentes não
+    colidem. Lança TipoNaoEncontrado, TipoInativo ou pagamento.PagamentoRecusado (nesse caso
+    não fica nada escrito e a chave continua livre).
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_MEMORIA:
+            return _comprar_em_memoria(passageiro_id, chave, tipo_id, simular_falha)
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        existente = ligacao.execute(_SQL_BILHETE_POR_CHAVE, (passageiro_id, chave)).fetchone()
+        if existente is not None:
+            return _repeticao(existente, tipo_id)
+        tipo = _tipo_a_venda(ligacao.execute(_SQL_TIPO_PARA_VENDA, (tipo_id,)).fetchone())
+        pagamento.cobrar(tipo["preco_centimos"], simular_falha)
+        bilhete = _inserir(ligacao, tipo, passageiro_id, chave)
+        if bilhete is None:
+            # Um pedido igual em paralelo inseriu primeiro; em READ COMMITTED, esta leitura já
+            # vê o commit dele (o ON CONFLICT esperou por ele)
+            ganhou = ligacao.execute(_SQL_BILHETE_POR_CHAVE, (passageiro_id, chave)).fetchone()
+            return _repeticao(ganhou, tipo_id)
+        _depois_de_emitir(ligacao, bilhete)
+    return bilhete, True

@@ -50,3 +50,7 @@ TIPOS_BILHETE = [
         "ativo": True,
     },
 ]
+
+# Bilhetes comprados sem base de dados (RF-22): começa vazio, como a tabela bilhetes.
+# Cada compra põe aqui uma lista nova (os testes isolam-na com uma fixture autouse).
+BILHETES = []
