@@ -7,6 +7,7 @@ Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 import logging
 import os
 import threading
+from datetime import UTC
 
 import psycopg
 from psycopg import errors
@@ -46,6 +47,11 @@ class ChaveReutilizada(Exception):
 
 class CodigoIndisponivel(Exception):
     """RF-26: não se conseguiu um código livre em TENTATIVAS_CODIGO tentativas."""
+
+
+class BilheteNaoEncontrado(Exception):
+    """RF-24: o passageiro não tem um bilhete com esse ID (404). Também quando o bilhete é de
+    outro passageiro: a resposta não revela que existe."""
 
 
 def _url_base_dados():
@@ -382,3 +388,88 @@ def comprar_bilhete(passageiro_id: str, chave: str, tipo_id: str, simular_falha:
             return _repeticao(ganhou, tipo_id)
         _depois_de_emitir(ligacao, bilhete)
     return bilhete, True
+
+
+# Consulta dos bilhetes pelo passageiro (RF-24)
+#
+# Só leitura: o estado não se guarda, é calculado por bilhetes.calcular_estado na resposta (um
+# bilhete que expirou não é escrito). Uma só consulta, com o nome do tipo por JOIN. O filtro é
+# sempre o passageiro_id (o sub do token): o bilhete de outro passageiro não é encontrado. O
+# passageiro_id e a chave de idempotência nunca são lidos. O índice do UNIQUE (passageiro_id,
+# chave_idempotencia) começa pelo passageiro_id e serve este filtro.
+
+_CAMPOS_CONSULTA = (
+    "id",
+    "codigo",
+    "tipo_id",
+    "tipo_nome",
+    "viagens_restantes",
+    "preco_pago_centimos",
+    "comprado_em",
+    "inicio_validade",
+    "fim_validade",
+    "primeira_validacao_em",
+)
+_SQL_BILHETES_DO_PASSAGEIRO = (
+    "SELECT b.id, b.codigo, b.tipo_id, t.nome AS tipo_nome, b.viagens_restantes,"
+    " b.preco_pago_centimos, b.comprado_em, b.inicio_validade, b.fim_validade,"
+    " b.primeira_validacao_em"
+    " FROM bilhetes AS b JOIN tipos_bilhete AS t ON t.id = b.tipo_id"
+    " WHERE b.passageiro_id = %s"
+)
+# Do mais recente para o mais antigo; o id desempata as compras no mesmo instante
+_SQL_LISTAR_DO_PASSAGEIRO = (
+    _SQL_BILHETES_DO_PASSAGEIRO + " ORDER BY b.comprado_em DESC, b.id DESC"
+)
+_SQL_OBTER_DO_PASSAGEIRO = _SQL_BILHETES_DO_PASSAGEIRO + " AND b.id = %s"
+
+
+def _do_passageiro_em_memoria(passageiro_id: str):
+    """Os bilhetes do passageiro em dados.BILHETES, só com os campos da consulta (cópias)."""
+    nomes = {t["id"]: t["nome"] for t in dados.TIPOS_BILHETE}
+    return [
+        {
+            **{campo: b[campo] for campo in _CAMPOS_CONSULTA if campo != "tipo_nome"},
+            "tipo_nome": nomes[b["tipo_id"]],
+        }
+        for b in dados.BILHETES
+        if b["passageiro_id"] == passageiro_id
+    ]
+
+
+def listar_bilhetes_do_passageiro(passageiro_id: str):
+    """RF-24: os bilhetes do passageiro, do mais recente para o mais antigo (pela compra).
+
+    `passageiro_id` é o sub do token. Cada bilhete traz o nome do tipo (tipo_nome) e os dados
+    de que calcular_estado precisa; nunca o passageiro_id nem a chave de idempotência.
+    """
+    url = _url_base_dados()
+    if not url:
+        # Compara-se em UTC: com o mesmo fuso, o Python compara horas de relógio
+        return sorted(
+            _do_passageiro_em_memoria(passageiro_id),
+            key=lambda b: (b["comprado_em"].astimezone(UTC), b["id"]),
+            reverse=True,
+        )
+    with psycopg.connect(url, row_factory=dict_row) as ligacao:
+        return ligacao.execute(_SQL_LISTAR_DO_PASSAGEIRO, (passageiro_id,)).fetchall()
+
+
+def obter_bilhete_do_passageiro(passageiro_id: str, bilhete_id: int):
+    """RF-24: um bilhete do passageiro, com os campos de listar_bilhetes_do_passageiro.
+
+    Lança BilheteNaoEncontrado se não existir ou for de outro passageiro (sem distinguir).
+    """
+    url = _url_base_dados()
+    if not url:
+        bilhete = next(
+            (b for b in _do_passageiro_em_memoria(passageiro_id) if b["id"] == bilhete_id), None
+        )
+    else:
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            bilhete = ligacao.execute(
+                _SQL_OBTER_DO_PASSAGEIRO, (passageiro_id, bilhete_id)
+            ).fetchone()
+    if bilhete is None:
+        raise BilheteNaoEncontrado
+    return bilhete
