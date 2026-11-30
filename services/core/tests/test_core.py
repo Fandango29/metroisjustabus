@@ -493,3 +493,170 @@ def test_rf05_instante_usa_o_desvio_da_hora_de_verao():
     # 29/03/2026: muda para a hora de verão à 01:00; às 10:00 já é +01:00
     assert repositorio._instante(date(2026, 3, 29), 600).isoformat() == "2026-03-29T10:00:00+01:00"
     assert repositorio._instante(date(2026, 3, 28), 600).isoformat() == "2026-03-28T10:00:00+00:00"
+
+
+# RF-06: L1-U-1230 não tem perturbações nos dados de exemplo (o resultado não muda com a #13)
+NAO_ENCONTRADA = {"detail": "Viagem não encontrada"}
+NAO_CIRCULA_UTIL = {"detail": "A viagem não se realiza nesta data: circula em dia útil"}
+
+
+def _viagem(viagem_id="L1-U-1230", **params):
+    return cliente.get(f"/viagens/{viagem_id}", params=params)
+
+
+def test_rf06_viagem_devolve_linha_partida_passagens_e_estado():
+    resposta = _viagem("L1-U-1230", data=QUARTA)
+    assert resposta.status_code == 200
+    assert resposta.json() == {
+        "id": "L1-U-1230",
+        "linha_id": "L1",
+        "data": QUARTA,
+        "partida": "12:30",
+        "estado": "normal",
+        "passagens": [
+            {"paragem_id": "P01", "nome": "Estação Central", "hora_prevista": "12:30"},
+            {"paragem_id": "P02", "nome": "Praça da República", "hora_prevista": "12:40"},
+            {"paragem_id": "P03", "nome": "Hospital", "hora_prevista": "12:55"},
+        ],
+    }
+
+
+def test_rf06_passagens_pela_ordem_da_linha_e_nao_pela_ordem_dos_dados(monkeypatch):
+    viagens = [{**v, "horas": list(reversed(v["horas"]))} for v in dados.VIAGENS]
+    monkeypatch.setattr(dados, "VIAGENS", viagens)
+    passagens = _viagem("L2-U-1830", data=QUARTA).json()["passagens"]
+    assert [(p["paragem_id"], p["hora_prevista"]) for p in passagens] == [
+        ("P04", "18:30"),
+        ("P02", "18:42"),
+        ("P05", "18:50"),
+    ]
+
+
+def test_rf06_viagem_depois_da_meia_noite_pertence_ao_dia_de_servico_anterior():
+    resposta = _viagem("L1-U-2430", data=SEXTA)
+    assert resposta.status_code == 200
+    viagem = resposta.json()
+    assert viagem["data"] == SEXTA
+    assert viagem["partida"] == "24:30"
+    assert [p["hora_prevista"] for p in viagem["passagens"]] == ["24:30", "24:40", "24:55"]
+    # No sábado (o dia civil em que circula) não se realiza: é do dia de serviço de sexta
+    resposta = _viagem("L1-U-2430", data=SABADO)
+    assert resposta.status_code == 404
+    assert resposta.json() == NAO_CIRCULA_UTIL
+
+
+def test_rf06_feriado_no_calendario_usa_o_tipo_domingo_feriado():
+    assert date.fromisoformat(FERIADO_8_DEZ).weekday() < 5  # seria dia útil pelo dia da semana
+    resposta = _viagem("L1-U-0700", data=FERIADO_8_DEZ)
+    assert resposta.status_code == 404
+    assert resposta.json() == NAO_CIRCULA_UTIL
+    resposta = _viagem("L1-D-1000", data=FERIADO_8_DEZ)
+    assert resposta.status_code == 200
+    assert resposta.json()["partida"] == "10:00"
+
+
+@pytest.mark.parametrize(
+    ("viagem_id", "data", "tipo"),
+    [
+        ("L1-S-0900", QUARTA, "sábado"),
+        ("L2-D-1100", SABADO, "domingo ou feriado"),
+        ("L2-U-0730", DOMINGO, "dia útil"),
+    ],
+)
+def test_rf06_data_em_que_nao_circula_devolve_404_com_mensagem_clara(viagem_id, data, tipo):
+    resposta = _viagem(viagem_id, data=data)
+    assert resposta.status_code == 404
+    assert resposta.headers["content-type"] == "application/json"
+    assert resposta.json() == {"detail": f"A viagem não se realiza nesta data: circula em {tipo}"}
+
+
+def test_rf06_sem_data_usa_hoje_em_lisboa(monkeypatch):
+    monkeypatch.setattr(main, "_hoje", lambda: date(2026, 12, 5))
+    resposta = _viagem("L1-S-1800")
+    assert resposta.status_code == 200
+    assert resposta.json()["data"] == SABADO
+    # No mesmo dia, uma viagem de dia útil não se realiza
+    assert _viagem("L1-U-1230").status_code == 404
+
+
+def test_rf06_estado_normal_sem_perturbacoes():
+    assert _viagem("L1-U-1230", data=QUARTA).json()["estado"] == "normal"
+    assert _viagem("L1-S-0900", data=SABADO).json()["estado"] == "normal"
+
+
+def test_rf06_estado_e_passagens_vem_do_ponto_unico_de_perturbacoes(monkeypatch):
+    chamadas = []
+
+    def atrasar(viagem_id, dia_servico, passagens):
+        chamadas.append((viagem_id, dia_servico))
+        return "atrasada", [{**p, "minutos": p["minutos"] + 10} for p in passagens]
+
+    monkeypatch.setattr(repositorio, "_estado_viagem", atrasar)
+    viagem = _viagem("L1-U-1230", data=QUARTA).json()
+    assert chamadas == [("L1-U-1230", date(2026, 12, 2))]
+    assert viagem["estado"] == "atrasada"
+    assert [p["hora_prevista"] for p in viagem["passagens"]] == ["12:40", "12:50", "13:05"]
+    assert viagem["partida"] == "12:30"  # a partida é a planeada
+
+
+def test_rf06_viagem_inexistente_devolve_404():
+    resposta = _viagem("NAO-EXISTE", data=QUARTA)
+    assert resposta.status_code == 404
+    assert resposta.headers["content-type"] == "application/json"
+    assert resposta.json() == NAO_ENCONTRADA
+
+
+def test_rf06_viagem_inativa_devolve_404(monkeypatch):
+    viagens = [{**v, "ativa": v["id"] != "L1-U-1230"} for v in dados.VIAGENS]
+    monkeypatch.setattr(dados, "VIAGENS", viagens)
+    resposta = _viagem("L1-U-1230", data=QUARTA)
+    assert resposta.status_code == 404
+    assert resposta.json() == NAO_ENCONTRADA
+    # Inativa dá 404 de não encontrada mesmo numa data em que não circularia
+    assert _viagem("L1-U-1230", data=SABADO).json() == NAO_ENCONTRADA
+    assert _viagem("L1-U-0700", data=QUARTA).status_code == 200
+
+
+def test_rf06_viagem_de_linha_inativa_devolve_404(monkeypatch):
+    monkeypatch.setattr(dados, "LINHAS", [{**L1, "ativa": True}, {**L2, "ativa": False}])
+    resposta = _viagem("L2-U-1830", data=QUARTA)
+    assert resposta.status_code == 404
+    assert resposta.json() == NAO_ENCONTRADA
+    assert _viagem("L1-U-1230", data=QUARTA).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "data", ["2026-13-01", "2026-02-30", "01-12-2026", "20261201", "2026-12-1", "", "abc"]
+)
+@pytest.mark.parametrize("viagem_id", ["L1-U-1230", "NAO-EXISTE"])
+def test_rf06_data_invalida_devolve_422_em_portugues(viagem_id, data):
+    resposta = _viagem(viagem_id, data=data)
+    assert resposta.status_code == 422
+    assert resposta.headers["content-type"] == "application/json"
+    assert resposta.json() == {"detail": "Data inválida: usar o formato AAAA-MM-DD"}
+    if data:
+        assert data not in resposta.text
+
+
+def test_rf06_erro_interno_nao_expoe_detalhes(monkeypatch):
+    def falhar(_viagem_id, _data):
+        raise psycopg.OperationalError('relation "viagem_horas" does not exist: SELECT p.id')
+
+    monkeypatch.setattr(repositorio, "obter_viagem", falhar)
+    resposta = _viagem("L1-U-1230", data=QUARTA)
+    assert resposta.status_code == 500
+    assert resposta.json() == {"detail": "Erro interno"}
+    assert "SELECT" not in resposta.text and "viagem_horas" not in resposta.text
+
+
+def test_rf06_regista_log_da_consulta(caplog):
+    with caplog.at_level(logging.INFO, logger="app.main"):
+        _viagem("L1-U-2430", data=SEXTA)
+    registos = [r for r in caplog.records if r.getMessage() == "viagem consultada"]
+    assert len(registos) == 1
+    assert registos[0].dados == {
+        "viagem_id": "L1-U-2430",
+        "data": SEXTA,
+        "estado": "normal",
+        "passagens": 3,
+    }

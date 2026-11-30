@@ -135,6 +135,11 @@ def _instante(data_servico: date, minutos: int) -> datetime:
     )
 
 
+def _passagem(paragem_id: str, nome: str, minutos: int):
+    """Passagem planeada de uma viagem numa paragem, com a hora do dia de serviço (A-17)."""
+    return {"paragem_id": paragem_id, "nome": nome, "hora_prevista": _hora(minutos)}
+
+
 def _viagem_publica(viagem_id, partida_min, passagens):
     return {"id": viagem_id, "partida": _hora(partida_min), "passagens": passagens}
 
@@ -168,11 +173,7 @@ def obter_horario(linha_id: str, data: date):
                     v["id"],
                     v["partida_min"],
                     [
-                        {
-                            "paragem_id": h["paragem_id"],
-                            "nome": nomes[h["paragem_id"]],
-                            "hora_prevista": _hora(h["minutos"]),
-                        }
+                        _passagem(h["paragem_id"], nomes[h["paragem_id"]], h["minutos"])
                         for h in sorted(v["horas"], key=lambda h: h["ordem"])
                     ],
                 )
@@ -201,11 +202,7 @@ def obter_horario(linha_id: str, data: date):
         if not viagens or viagens[-1]["id"] != registo["id"]:
             viagens.append(_viagem_publica(registo["id"], registo["partida_min"], []))
         viagens[-1]["passagens"].append(
-            {
-                "paragem_id": registo["paragem_id"],
-                "nome": registo["nome"],
-                "hora_prevista": _hora(registo["minutos"]),
-            }
+            _passagem(registo["paragem_id"], registo["nome"], registo["minutos"])
         )
     return {"tipo_dia": tipo_dia, "viagens": viagens}
 
@@ -218,6 +215,96 @@ def _aplicar_perturbacoes(passagens):
     uma viagem atrasada ainda aparecer depois da hora planeada.
     """
     return [{**p, "estado": "prevista"} for p in passagens]
+
+
+def _estado_viagem(viagem_id: str, dia_servico: date, passagens):
+    """Estado de uma viagem num dia de serviço e as suas passagens; por agora "normal".
+
+    É irmão do _aplicar_perturbacoes (passagens do RF-05) e o único sítio onde o RF-08 (#13)
+    vai aplicar as perturbações ao detalhe de uma viagem (RF-06): estado atrasada, cancelada
+    ou desviada, horas mudadas e paragens não servidas. Cada passagem traz os minutos desde o
+    início do dia de serviço, para comparar com as perturbações através do _instante.
+    Devolve (estado, passagens).
+    """
+    return "normal", passagens
+
+
+class ViagemNaoCircula(Exception):
+    """A viagem existe e está ativa, mas o tipo de dia da data não é o dela (A-07)."""
+
+    def __init__(self, tipo_dia):
+        super().__init__(tipo_dia["id"])
+        self.tipo_dia = tipo_dia
+
+
+def _detalhe_viagem(viagem_id, linha_id, dia_servico, partida_min, passagens):
+    """Detalhe público da viagem; cada passagem é (paragem_id, nome, minutos) pela ordem."""
+    estado, passagens = _estado_viagem(
+        viagem_id,
+        dia_servico,
+        [{"paragem_id": p, "nome": n, "minutos": m} for p, n, m in passagens],
+    )
+    return {
+        "id": viagem_id,
+        "linha_id": linha_id,
+        "partida": _hora(partida_min),
+        "estado": estado,
+        "passagens": [_passagem(p["paragem_id"], p["nome"], p["minutos"]) for p in passagens],
+    }
+
+
+def obter_viagem(viagem_id: str, data: date):
+    """Detalhe e estado da viagem no dia de serviço da data (A-17).
+
+    Devolve None se a viagem não existir, estiver inativa ou for de uma linha inativa (A-15).
+    Se o tipo de dia da data não for o da viagem (A-07), lança ViagemNaoCircula.
+    """
+    url = _url_base_dados()
+    if not url:
+        viagem = next((v for v in dados.VIAGENS if v["id"] == viagem_id), None)
+        ativas = {linha["id"] for linha in dados.LINHAS if linha["ativa"]}
+        if viagem is None or not viagem["ativa"] or viagem["linha_id"] not in ativas:
+            return None
+        if _tipo_dia_memoria(data) != viagem["tipo_dia_id"]:
+            raise ViagemNaoCircula(
+                next(t for t in dados.TIPOS_DIA if t["id"] == viagem["tipo_dia_id"])
+            )
+        nomes = {p["id"]: p["nome"] for p in dados.PARAGENS}
+        passagens = [
+            (h["paragem_id"], nomes[h["paragem_id"]], h["minutos"])
+            for h in sorted(viagem["horas"], key=lambda h: h["ordem"])
+        ]
+        return _detalhe_viagem(
+            viagem_id, viagem["linha_id"], data, viagem["partida_min"], passagens
+        )
+    with psycopg.connect(url, row_factory=dict_row) as ligacao:
+        viagem = ligacao.execute(
+            """
+            SELECT v.linha_id, v.partida_min, t.id AS tipo_dia_id, t.nome AS tipo_dia_nome
+            FROM viagens v
+            JOIN linhas l ON l.id = v.linha_id
+            JOIN tipos_dia t ON t.id = v.tipo_dia_id
+            WHERE v.id = %s AND v.ativa AND l.ativa
+            """,
+            (viagem_id,),
+        ).fetchone()
+        if viagem is None:
+            return None
+        if _tipo_dia_bd(ligacao, data)["id"] != viagem["tipo_dia_id"]:
+            raise ViagemNaoCircula({"id": viagem["tipo_dia_id"], "nome": viagem["tipo_dia_nome"]})
+        registos = ligacao.execute(
+            """
+            SELECT p.id, p.nome, vh.minutos
+            FROM viagem_horas vh
+            JOIN linha_paragens lp ON lp.linha_id = vh.linha_id AND lp.ordem = vh.ordem
+            JOIN paragens p ON p.id = lp.paragem_id
+            WHERE vh.viagem_id = %s
+            ORDER BY vh.ordem
+            """,
+            (viagem_id,),
+        ).fetchall()
+    passagens = [(r["id"], r["nome"], r["minutos"]) for r in registos]
+    return _detalhe_viagem(viagem_id, viagem["linha_id"], data, viagem["partida_min"], passagens)
 
 
 def _proximas(candidatas, instante: datetime, limite: int):

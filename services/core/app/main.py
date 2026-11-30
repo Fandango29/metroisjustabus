@@ -97,6 +97,41 @@ def consultar_horario(linha_id: str, data: str | None = None):
     return {"linha_id": linha_id, "data": dia.isoformat(), **horario}
 
 
+@app.get("/viagens/{viagem_id}")
+def consultar_viagem(viagem_id: str, data: str | None = None):
+    """RF-06: detalhe de uma viagem numa data: linha, partida, passagens pela ordem e estado.
+
+    Consulta pública, sem conta (A-22). Sem data, usa o dia de hoje em Europe/Lisbon (A-17).
+    A data é a do dia de serviço: a viagem das 24:30 consulta-se com a data do dia anterior
+    (A-17). Viagem inexistente, inativa ou de linha inativa dá 404 (A-15); data cujo tipo de
+    dia não é o da viagem também dá 404, com o tipo de dia em que ela circula (A-07). O estado
+    é "normal" sem perturbações; os restantes estados chegam com o RF-08.
+    """
+    dia = _hoje() if data is None else _ler_data(data)
+    try:
+        viagem = repositorio.obter_viagem(viagem_id, dia)
+    except repositorio.ViagemNaoCircula as erro:
+        nome = erro.tipo_dia["nome"]  # "Dia útil" passa a "dia útil" a meio da frase
+        raise HTTPException(
+            status_code=404,
+            detail=f"A viagem não se realiza nesta data: circula em {nome[:1].lower()}{nome[1:]}",
+        ) from None
+    if viagem is None:
+        raise HTTPException(status_code=404, detail="Viagem não encontrada")
+    logger.info(
+        "viagem consultada",
+        extra={
+            "dados": {
+                "viagem_id": viagem_id,
+                "data": dia.isoformat(),
+                "estado": viagem["estado"],
+                "passagens": len(viagem["passagens"]),
+            }
+        },
+    )
+    return {**viagem, "data": dia.isoformat()}
+
+
 @app.get("/paragens/{paragem_id}")
 def consultar_paragem(paragem_id: str):
     """RF-03: devolve uma paragem e as linhas ativas que a servem, ordenadas pelo ID.
