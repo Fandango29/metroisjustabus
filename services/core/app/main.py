@@ -252,8 +252,9 @@ def consultar_perturbacoes(linha: str | None = None, paragem: str | None = None)
     "planeada" se começa depois. Ordem: início e depois id. `linha` também devolve as
     perturbações das paragens e viagens da linha; `paragem` também as das linhas que a servem
     e das viagens que lá passam; as de âmbito periodo (rede inteira) entram sempre. Os dois
-    filtros juntos têm de se cumprir ambos. Sem resultados (ou ID inexistente) dá uma lista
-    vazia; ID fora do formato dá 422.
+    filtros juntos têm de se cumprir ambos. Sem resultados dá uma lista vazia, e um ID de
+    linha ou paragem inexistente também, mesmo com perturbações de âmbito periodo; ID fora do
+    formato dá 422.
     """
     linha_id = None if linha is None else _ler_id_filtro(linha, "linha")
     paragem_id = None if paragem is None else _ler_id_filtro(paragem, "paragem")

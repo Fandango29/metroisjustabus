@@ -379,16 +379,20 @@ _SQL_PERTURBACOES_PUBLICAS = (
       AND """
     + _SQL_TERMINA_DEPOIS
 )
-# A linha, as suas paragens, as suas viagens e a rede inteira (periodo): 3 parâmetros
+# A linha tem de existir (senão a lista fica vazia, mesmo com periodo); depois, a linha, as
+# suas paragens, as suas viagens e a rede inteira (periodo): 4 parâmetros
 _SQL_FILTRO_LINHA = """
+      AND EXISTS (SELECT 1 FROM linhas l WHERE l.id = %s)
       AND (p.ambito = 'periodo'
            OR (p.ambito = 'linha' AND p.elemento_id = %s)
            OR (p.ambito = 'paragem' AND p.elemento_id IN
                    (SELECT lp.paragem_id FROM linha_paragens lp WHERE lp.linha_id = %s))
            OR (p.ambito = 'viagem' AND p.elemento_id IN
                    (SELECT v.id FROM viagens v WHERE v.linha_id = %s)))"""
-# A paragem, as linhas que a servem, as viagens que lá passam e o periodo: 3 parâmetros
+# A paragem tem de existir; depois, a paragem, as linhas que a servem, as viagens que lá
+# passam e o periodo: 4 parâmetros
 _SQL_FILTRO_PARAGEM = """
+      AND EXISTS (SELECT 1 FROM paragens pa WHERE pa.id = %s)
       AND (p.ambito = 'periodo'
            OR (p.ambito = 'paragem' AND p.elemento_id = %s)
            OR (p.ambito = 'linha' AND p.elemento_id IN
@@ -432,6 +436,11 @@ def _no_filtro(perturbacao, ambito_proprio: str, elemento_id: str, outros) -> bo
 
 
 def _filtrar_em_memoria(linha: str | None, paragem: str | None):
+    """Mesma regra da consulta SQL: um filtro com um ID que não existe dá lista vazia."""
+    if linha is not None and not any(li["id"] == linha for li in dados.LINHAS):
+        return []
+    if paragem is not None and not any(p["id"] == paragem for p in dados.PARAGENS):
+        return []
     perturbacoes = list(dados.PERTURBACOES)
     if linha is not None:
         paragens, viagens = _elementos_da_linha(linha)
@@ -453,7 +462,8 @@ def obter_perturbacoes_publicas(
 
     Devolve [(perturbação, "ativa" | "planeada")] por início e depois id. A linha inclui as
     suas paragens e viagens; a paragem inclui as linhas que a servem e as viagens que lá
-    passam; o periodo (rede inteira) entra sempre. Com os dois filtros, tem de cumprir ambos.
+    passam; o periodo (rede inteira) entra sempre, desde que a linha ou a paragem do filtro
+    exista: um ID inexistente dá lista vazia. Com os dois filtros, tem de cumprir ambos.
     Na base de dados é uma só consulta; a decisão final é sempre a de situacao().
     """
     url = _url_base_dados()
@@ -463,10 +473,10 @@ def obter_perturbacoes_publicas(
         sql, parametros = _SQL_PERTURBACOES_PUBLICAS, [agora]
         if linha is not None:
             sql += _SQL_FILTRO_LINHA
-            parametros += [linha] * 3
+            parametros += [linha] * 4
         if paragem is not None:
             sql += _SQL_FILTRO_PARAGEM
-            parametros += [paragem] * 3
+            parametros += [paragem] * 4
         sql += "\n    GROUP BY p.id"
         with psycopg.connect(url, row_factory=dict_row) as ligacao:
             candidatas = ligacao.execute(sql, tuple(parametros)).fetchall()

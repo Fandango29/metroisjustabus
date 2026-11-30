@@ -218,8 +218,28 @@ def test_rf12_filtro_mantem_a_regra_de_vigencia(perturbacoes):
 
 def test_rf12_id_inexistente_devolve_lista_vazia_e_nao_404(perturbacoes):
     perturbacoes(_perturbacao(1, "linha", "L1"))
+    for params in ({"linha": "L9"}, {"paragem": "P99"}):
+        resposta = cliente.get("/perturbacoes", params=params)
+        assert resposta.status_code == 200
+        assert resposta.json() == []
+
+
+def test_rf12_id_inexistente_da_lista_vazia_mesmo_com_greve_de_rede(perturbacoes):
+    perturbacoes(*_rede())
     assert _ids(linha="L9") == []
     assert _ids(paragem="P99") == []
+
+
+def test_rf12_id_existente_continua_a_incluir_o_periodo(perturbacoes):
+    perturbacoes(_perturbacao(10, "periodo"))
+    assert _ids(linha="L1") == [10]
+    assert _ids(paragem="P02") == [10]
+
+
+def test_rf12_dois_filtros_com_um_inexistente_dao_lista_vazia(perturbacoes):
+    perturbacoes(*_rede())
+    assert _ids(linha="L9", paragem="P02") == []
+    assert _ids(linha="L1", paragem="P99") == []
 
 
 @pytest.mark.parametrize("nome", ["linha", "paragem"])
@@ -392,9 +412,9 @@ def base(monkeypatch):
     ("linha", "paragem", "esperados"),
     [
         (None, None, (AGORA,)),
-        ("L1", None, (AGORA, "L1", "L1", "L1")),
-        (None, "P02", (AGORA, "P02", "P02", "P02")),
-        ("L1", "P02", (AGORA, "L1", "L1", "L1", "P02", "P02", "P02")),
+        ("L1", None, (AGORA, "L1", "L1", "L1", "L1")),
+        (None, "P02", (AGORA, "P02", "P02", "P02", "P02")),
+        ("L1", "P02", (AGORA, "L1", "L1", "L1", "L1", "P02", "P02", "P02", "P02")),
     ],
 )
 def test_rf12_consulta_na_base_e_uma_so_com_parametros(base, linha, paragem, esperados):
@@ -404,6 +424,25 @@ def test_rf12_consulta_na_base_e_uma_so_com_parametros(base, linha, paragem, esp
     assert sql.count("%s") == len(esperados)
     assert "L1" not in sql and "P02" not in sql and "2026" not in sql
     assert "encerrada_em IS NULL" in sql
+
+
+@pytest.mark.parametrize(
+    ("linha", "paragem", "existencias"),
+    [
+        (None, None, []),
+        ("L1", None, ["FROM linhas l WHERE l.id = %s"]),
+        (None, "P02", ["FROM paragens pa WHERE pa.id = %s"]),
+        ("L1", "P02", ["FROM linhas l WHERE l.id = %s", "FROM paragens pa WHERE pa.id = %s"]),
+    ],
+)
+def test_rf12_consulta_na_base_confirma_que_o_filtro_existe_na_mesma_consulta(
+    base, linha, paragem, existencias
+):
+    repositorio.obter_perturbacoes_publicas(AGORA, linha, paragem)
+    [(sql, _)] = base.consultas
+    assert sql.count("EXISTS (SELECT 1") == len(existencias)
+    for existencia in existencias:
+        assert existencia in sql
 
 
 def test_rf12_consulta_na_base_usa_o_mesmo_fragmento_de_vigencia_do_rf08():
