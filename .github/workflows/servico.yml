@@ -56,6 +56,11 @@ jobs:
       - name: Checkout do código
         uses: actions/checkout@v5
 
+      # observabilidade.py, autenticacao.py e os seus testes são cópias nos três serviços Python
+      # (o build de cada um só vê a sua pasta): falha se alguém mudou só uma (ver CLAUDE.md)
+      - name: Cópias partilhadas iguais
+        run: bash scripts/verificar-copias.sh
+
       - name: Instalar dependências (imagem de testes)
         run: docker build --target teste -t ${{ env.IMAGEM_TESTES }} ${{ env.PASTA }}
 

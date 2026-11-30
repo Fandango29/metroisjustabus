@@ -20,6 +20,14 @@ x-servico-python: &servico-python
     retries: 6
     start_period: 10s
 
+# Validação dos tokens (RNF-09), igual no Core, no Bilhetes e nas Notificações (o
+# app/autenticacao.py é o mesmo nos três). O issuer é o URL público (o que o Keycloak põe nos
+# tokens, por causa do KC_HOSTNAME); as chaves lêem-se pela rede interna.
+x-keycloak: &keycloak
+  KEYCLOAK_ISSUER: ${URL_PUBLICO:?}/auth/realms/metroisjustabus
+  KEYCLOAK_JWKS_URL: http://keycloak:8080/auth/realms/metroisjustabus/protocol/openid-connect/certs
+  KEYCLOAK_CLIENTE: web
+
 x-postgres: &postgres
   image: postgres:16.16
   restart: unless-stopped
@@ -59,12 +67,8 @@ services:
     <<: *servico-python
     image: ${CORE_IMAGE:?falta CORE_IMAGE no .env}
     environment:
+      <<: *keycloak
       DATABASE_URL: postgresql://${CORE_DB_USER:?}:${CORE_DB_PASSWORD:?}@core-db:5432/${CORE_DB_NAME:?}
-      # Validação dos tokens nas rotas do staff (RNF-09). O issuer é o URL público (o que o
-      # Keycloak põe nos tokens, por causa do KC_HOSTNAME); as chaves lêem-se pela rede interna.
-      KEYCLOAK_ISSUER: ${URL_PUBLICO:?}/auth/realms/metroisjustabus
-      KEYCLOAK_JWKS_URL: http://keycloak:8080/auth/realms/metroisjustabus/protocol/openid-connect/certs
-      KEYCLOAK_CLIENTE: web
       # Relay do outbox (RF-13, #16), montado como no dev. Sem depends_on do rabbitmq (RNF-01):
       # com o broker em baixo, o Core responde e os eventos ficam no outbox até ele voltar.
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:?}:${RABBITMQ_DEFAULT_PASS:?}@rabbitmq:5672/
@@ -76,6 +80,7 @@ services:
     <<: *servico-python
     image: ${BILHETES_IMAGE:?falta BILHETES_IMAGE no .env}
     environment:
+      <<: *keycloak
       DATABASE_URL: postgresql://${BILHETES_DB_USER:?}:${BILHETES_DB_PASSWORD:?}@bilhetes-db:5432/${BILHETES_DB_NAME:?}
     depends_on:
       bilhetes-db:
@@ -85,6 +90,7 @@ services:
     <<: *servico-python
     image: ${NOTIFICACOES_IMAGE:?falta NOTIFICACOES_IMAGE no .env}
     environment:
+      <<: *keycloak
       DATABASE_URL: postgresql://${NOTIFICACOES_DB_USER:?}:${NOTIFICACOES_DB_PASSWORD:?}@notificacoes-db:5432/${NOTIFICACOES_DB_NAME:?}
     depends_on:
       notificacoes-db:
