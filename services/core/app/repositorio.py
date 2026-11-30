@@ -147,6 +147,14 @@ def _passagem(paragem_id: str, nome: str, minutos: int):
     return {"paragem_id": paragem_id, "nome": nome, "hora_prevista": _hora(minutos)}
 
 
+def _passagem_publica(passagem):
+    """Passagem depois das perturbações; só as não servidas levam servida: False (RF-08)."""
+    publica = _passagem(passagem["paragem_id"], passagem["nome"], passagem["minutos"])
+    if not passagem.get("servida", True):
+        publica["servida"] = False
+    return publica
+
+
 def _viagem_publica(viagem_id, partida_min, passagens):
     return {"id": viagem_id, "partida": _hora(partida_min), "passagens": passagens}
 
@@ -333,15 +341,23 @@ def _aplicar_perturbacoes(passagens):
 
 
 def _estado_viagem(viagem_id: str, dia_servico: date, passagens):
-    """Estado de uma viagem num dia de serviço e as suas passagens; por agora "normal".
+    """RF-08: estado de uma viagem num dia de serviço e as suas passagens (RF-06).
 
-    É irmão do _aplicar_perturbacoes (passagens do RF-05) e o único sítio onde o RF-08 (#13)
-    vai aplicar as perturbações ao detalhe de uma viagem (RF-06): estado atrasada, cancelada
-    ou desviada, horas mudadas e paragens não servidas. Cada passagem traz os minutos desde o
-    início do dia de serviço, para comparar com as perturbações através do _instante.
-    Devolve (estado, passagens).
+    Cada passagem traz paragem_id, nome, minutos desde o início do dia de serviço e linha_id,
+    pela ordem; os minutos da primeira são a partida planeada. Lê as perturbações uma vez e
+    aplica a regra única (_efeito): horas somadas com o atraso e paragens não servidas
+    marcadas. Devolve (estado, passagens).
     """
-    return "normal", passagens
+    partida = _instante(dia_servico, passagens[0]["minutos"])
+    perturbacoes = _ler_perturbacoes(partida, partida)
+    estado, atraso, nao_servidas = _efeito(
+        perturbacoes,
+        viagem_id,
+        passagens[0]["linha_id"],
+        [p["paragem_id"] for p in passagens],
+        partida,
+    )
+    return estado, _aplicar_efeito(passagens, atraso, nao_servidas)
 
 
 class ViagemNaoCircula(Exception):
@@ -353,19 +369,25 @@ class ViagemNaoCircula(Exception):
 
 
 def _detalhe_viagem(viagem_id, linha_id, dia_servico, partida_min, passagens):
-    """Detalhe público da viagem; cada passagem é (paragem_id, nome, minutos) pela ordem."""
-    estado, passagens = _estado_viagem(
-        viagem_id,
-        dia_servico,
-        [{"paragem_id": p, "nome": n, "minutos": m} for p, n, m in passagens],
-    )
-    return {
+    """Detalhe público da viagem; cada passagem é (paragem_id, nome, minutos) pela ordem.
+
+    A partida é a planeada; as horas das passagens já vêm com o atraso (RF-08).
+    """
+    planeadas = [
+        {"paragem_id": p, "nome": n, "minutos": m, "linha_id": linha_id} for p, n, m in passagens
+    ]
+    estado, efetivas = _estado_viagem(viagem_id, dia_servico, planeadas)
+    detalhe = {
         "id": viagem_id,
         "linha_id": linha_id,
         "partida": _hora(partida_min),
         "estado": estado,
-        "passagens": [_passagem(p["paragem_id"], p["nome"], p["minutos"]) for p in passagens],
     }
+    atraso = efetivas[0]["minutos"] - planeadas[0]["minutos"]
+    if atraso:
+        detalhe["atraso_minutos"] = atraso
+    detalhe["passagens"] = [_passagem_publica(p) for p in efetivas]
+    return detalhe
 
 
 def obter_viagem(viagem_id: str, data: date):

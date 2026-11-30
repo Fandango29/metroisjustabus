@@ -4,18 +4,29 @@ Cada teste define as suas perturbações em dados.PERTURBACOES; as datas são as
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import dados, repositorio
+from app.main import app
 
+cliente = TestClient(app)
+
+QUARTA = "2026-12-02"
+SEXTA = "2026-12-04"
+SABADO = "2026-12-05"
 LISBOA = ZoneInfo("Europe/Lisbon")
 # Partida planeada da L1-U-1230 na quarta 2/12 (inverno: Lisboa = UTC)
 PARTIDA = datetime(2026, 12, 2, 12, 30, tzinfo=LISBOA)
 UM_MINUTO = timedelta(minutes=1)
 PARAGENS_L1 = ["P01", "P02", "P03"]
+
+
+def _utc(*campos):
+    return datetime(*campos, tzinfo=UTC)
 
 
 def _perturbacao(tipo="atraso", ambito="viagem", elemento_id="L1-U-1230", **campos):
@@ -250,3 +261,147 @@ def test_rf08_leitura_na_base_de_dados_sem_ligacao_abre_uma(monkeypatch):
     assert repositorio._ler_perturbacoes(PARTIDA, PARTIDA) == []
     assert ligacoes == ["postgresql://falso"]
     assert len(ligacao.consultas) == 1
+
+
+# Endpoints
+
+
+@pytest.fixture
+def perturbacoes(monkeypatch):
+    """Põe as perturbações dadas em dados.PERTURBACOES (por omissão nenhuma)."""
+
+    def definir(*lista):
+        monkeypatch.setattr(dados, "PERTURBACOES", list(lista))
+
+    definir()
+    return definir
+
+
+@pytest.fixture
+def leituras(monkeypatch):
+    """Conta as leituras de perturbações feitas por pedido."""
+    chamadas = []
+    original = repositorio._ler_perturbacoes
+
+    def contar(*args, **kwargs):
+        chamadas.append(args)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(repositorio, "_ler_perturbacoes", contar)
+    return chamadas
+
+
+# RF-06: detalhe de uma viagem
+
+
+def _viagem(viagem_id="L1-U-1230", data=QUARTA):
+    resposta = cliente.get(f"/viagens/{viagem_id}", params={"data": data})
+    assert resposta.status_code == 200
+    return resposta.json()
+
+
+def _horas(passagens):
+    return [p["hora_prevista"] for p in passagens]
+
+
+def test_rf08_rf06_atraso_soma_as_horas_e_mantem_a_partida(perturbacoes):
+    perturbacoes(_perturbacao("atraso", atraso_min=10))
+    viagem = _viagem()
+    assert viagem["estado"] == "atrasada"
+    assert viagem["atraso_minutos"] == 10
+    assert viagem["partida"] == "12:30"
+    assert _horas(viagem["passagens"]) == ["12:40", "12:50", "13:05"]
+    assert all("servida" not in p for p in viagem["passagens"])
+
+
+def test_rf08_rf06_cancelamento_mantem_a_viagem_marcada_como_cancelada(perturbacoes):
+    perturbacoes(_perturbacao("cancelamento"))
+    viagem = _viagem()
+    assert viagem["estado"] == "cancelada"
+    assert "atraso_minutos" not in viagem
+    assert _horas(viagem["passagens"]) == ["12:30", "12:40", "12:55"]
+
+
+def test_rf08_rf06_desvio_marca_as_paragens_nao_servidas(perturbacoes):
+    perturbacoes(_perturbacao("desvio", paragens_nao_servidas=["P02"]))
+    viagem = _viagem()
+    assert viagem["estado"] == "desviada"
+    assert viagem["passagens"] == [
+        {"paragem_id": "P01", "nome": "Estação Central", "hora_prevista": "12:30"},
+        {
+            "paragem_id": "P02",
+            "nome": "Praça da República",
+            "hora_prevista": "12:40",
+            "servida": False,
+        },
+        {"paragem_id": "P03", "nome": "Hospital", "hora_prevista": "12:55"},
+    ]
+
+
+def test_rf08_rf06_outro_mantem_estado_normal(perturbacoes):
+    perturbacoes(_perturbacao("outro"), _perturbacao("outro", "paragem", "P03"))
+    viagem = _viagem()
+    assert viagem["estado"] == "normal"
+    assert "atraso_minutos" not in viagem
+
+
+def test_rf08_rf06_varias_perturbacoes_desviada_com_atraso(perturbacoes):
+    perturbacoes(
+        _perturbacao("atraso", "linha", "L1", atraso_min=5),
+        _perturbacao("desvio", "paragem", "P01", paragens_nao_servidas=["P03"]),
+    )
+    viagem = _viagem()
+    assert viagem["estado"] == "desviada"
+    assert viagem["atraso_minutos"] == 5
+    assert _horas(viagem["passagens"]) == ["12:35", "12:45", "13:00"]
+    assert [p.get("servida", True) for p in viagem["passagens"]] == [True, True, False]
+
+
+def test_rf08_rf06_limites_do_periodo_na_partida(perturbacoes):
+    perturbacoes(_perturbacao("cancelamento", inicio=PARTIDA))
+    assert _viagem()["estado"] == "cancelada"
+    perturbacoes(_perturbacao("cancelamento", fim_previsto=PARTIDA))
+    assert _viagem()["estado"] == "normal"
+
+
+def test_rf08_rf06_planeada_e_encerrada_nao_contam(perturbacoes):
+    perturbacoes(
+        _perturbacao("cancelamento", inicio=PARTIDA + UM_MINUTO),
+        _perturbacao("desvio", encerrada_em=PARTIDA - UM_MINUTO),
+    )
+    assert _viagem()["estado"] == "normal"
+
+
+def test_rf08_rf06_depois_da_meia_noite_usa_o_dia_civil_seguinte(perturbacoes):
+    # A L1-U-2430 de sexta 4/12 parte no sábado 5/12 às 00:30 de Lisboa (A-17)
+    sabado_0030 = datetime(2026, 12, 5, 0, 30, tzinfo=LISBOA)
+    perturbacoes(_perturbacao("atraso", elemento_id="L1-U-2430", inicio=sabado_0030))
+    viagem = _viagem("L1-U-2430", SEXTA)
+    assert viagem["estado"] == "atrasada"
+    assert viagem["partida"] == "24:30"
+    assert _horas(viagem["passagens"]) == ["24:40", "24:50", "25:05"]
+    perturbacoes(_perturbacao("atraso", elemento_id="L1-U-2430", inicio=sabado_0030 + UM_MINUTO))
+    assert _viagem("L1-U-2430", SEXTA)["estado"] == "normal"
+
+
+def test_rf08_rf06_hora_de_verao_compara_no_fuso_de_lisboa(perturbacoes):
+    # 1/7/2027 (quinta): a partida das 07:00 de Lisboa são 06:00 UTC
+    perturbacoes(_perturbacao("cancelamento", elemento_id="L1-U-0700", inicio=_utc(2027, 7, 1, 6)))
+    assert _viagem("L1-U-0700", "2027-07-01")["estado"] == "cancelada"
+    perturbacoes(
+        _perturbacao("cancelamento", elemento_id="L1-U-0700", inicio=_utc(2027, 7, 1, 6, 1))
+    )
+    assert _viagem("L1-U-0700", "2027-07-01")["estado"] == "normal"
+
+
+def test_rf08_rf06_le_as_perturbacoes_uma_vez(perturbacoes, leituras):
+    _viagem()
+    assert len(leituras) == 1
+
+
+def test_rf08_rf06_regista_o_estado_no_log(perturbacoes, caplog):
+    perturbacoes(_perturbacao("cancelamento"))
+    with caplog.at_level(logging.INFO, logger="app.main"):
+        _viagem()
+    [registo] = [r for r in caplog.records if r.getMessage() == "viagem consultada"]
+    assert registo.dados["estado"] == "cancelada"
