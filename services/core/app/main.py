@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Annotated
 
@@ -10,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import perturbacoes, repositorio
+from app import perturbacoes, relay, repositorio
 from app.autenticacao import Utilizador, exigir_papel
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
 from app.repositorio import FUSO
@@ -25,7 +26,19 @@ _MAX_ID_PERTURBACAO = 2**31 - 1  # INTEGER do PostgreSQL
 LIMITE_POR_OMISSAO = 5
 LIMITE_MAXIMO = 20
 
-app = FastAPI(title="MetroIsJustABus - Core", version="0.1.1")
+@asynccontextmanager
+async def _ciclo_de_vida(_app):
+    """RF-13: o relay do outbox corre numa thread enquanto o Core está ligado.
+
+    Um broker em baixo ou sem configuração não impede o arranque (RNF-01).
+    """
+    instancia = relay.arrancar()
+    yield
+    if instancia is not None:
+        instancia.parar()
+
+
+app = FastAPI(title="MetroIsJustABus - Core", version="0.1.1", lifespan=_ciclo_de_vida)
 app.add_middleware(MiddlewareCorrelacao)
 
 # RNF-09: rotas do backoffice só para o papel staff do realm

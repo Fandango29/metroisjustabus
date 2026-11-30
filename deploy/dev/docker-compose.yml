@@ -13,8 +13,9 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@core-db:5432/${POSTGRES_DB}
-      # Ainda não usado pelo código: fica pronto para o outbox da RF-13 (#16).
-      # Sem depends_on do rabbitmq: um broker em baixo não impede o serviço de arrancar.
+      # Relay do outbox (RF-13, #16): publica os eventos do Core no RabbitMQ.
+      # Sem depends_on do rabbitmq: um broker em baixo não impede o serviço de arrancar nem de
+      # aceitar escritas; os eventos ficam no outbox até ele voltar (RNF-01).
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-}:${RABBITMQ_DEFAULT_PASS:-}@rabbitmq:5672/
       # Validação dos tokens do Keycloak nas rotas do staff (RNF-09). O issuer é o URL por onde
       # o browser chega ao Keycloak (vem nos tokens); as chaves são lidas pela rede do compose.

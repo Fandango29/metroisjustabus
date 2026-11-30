@@ -29,6 +29,11 @@ on:
       imagem_postgres_testes:
         type: string
         default: ""
+      # Imagem do RabbitMQ de testes, com etiqueta exata (a mesma do dev). Vazia por omissão:
+      # sem broker de testes. Só com init_db_testes (usa a rede do PostgreSQL de testes).
+      imagem_rabbitmq_testes:
+        type: string
+        default: ""
 
 env:
   IMAGEM: ghcr.io/fandango29/metroisjustabus-${{ inputs.servico }}
@@ -36,6 +41,8 @@ env:
   PASTA: services/${{ inputs.servico }}
   # Nome do contentor e da rede do PostgreSQL de testes (só usados com init_db_testes)
   PG_TESTES: metro-${{ inputs.servico }}-testes-pg-${{ github.run_id }}-${{ github.run_attempt }}
+  # Nome do contentor do RabbitMQ de testes (só usado com imagem_rabbitmq_testes)
+  MQ_TESTES: metro-${{ inputs.servico }}-testes-mq-${{ github.run_id }}-${{ github.run_attempt }}
 
 defaults:
   run:
@@ -98,6 +105,46 @@ jobs:
           fi
           echo "ARGS_TESTES=--network $PG_TESTES --env-file $RUNNER_TEMP/testes.env -v $GITHUB_WORKSPACE/$INIT_DB:/init-db:ro" >> "$GITHUB_ENV"
 
+      # Só com imagem_rabbitmq_testes (#16). Na rede do PostgreSQL de testes, sem porta
+      # publicada, com uma password gerada aqui e só em ficheiros 600 no RUNNER_TEMP. Os restos
+      # de execuções anteriores já foram apagados pela label no passo anterior.
+      - name: Arrancar RabbitMQ de testes
+        if: inputs.imagem_rabbitmq_testes != ''
+        env:
+          IMAGEM_MQ: ${{ inputs.imagem_rabbitmq_testes }}
+          INIT_DB: ${{ inputs.init_db_testes }}
+          LABEL: metro.testes=${{ inputs.servico }}
+        run: |
+          if [ -z "$INIT_DB" ]; then
+            echo "::error::imagem_rabbitmq_testes precisa de init_db_testes (usa a rede do PostgreSQL de testes)"
+            exit 1
+          fi
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          umask 077
+          printf 'RABBITMQ_DEFAULT_USER=metro_testes\nRABBITMQ_DEFAULT_PASS=%s\n' \
+            "$password" > "$RUNNER_TEMP/mq-testes.env"
+          printf 'TESTES_RABBITMQ_URL=amqp://metro_testes:%s@%s:5672/\n' \
+            "$password" "$MQ_TESTES" >> "$RUNNER_TEMP/testes.env"
+          # tmpfs do utilizador rabbitmq (uid 999 na imagem): com o dono root, o broker não lê
+          # o cookie do Erlang
+          docker run -d --name "$MQ_TESTES" --hostname "$MQ_TESTES" --label "$LABEL" \
+            --network "$PG_TESTES" --tmpfs /var/lib/rabbitmq:uid=999,gid=999,mode=0700 \
+            --env-file "$RUNNER_TEMP/mq-testes.env" "$IMAGEM_MQ"
+          # O diagnóstico corre como rabbitmq: como root, podia criar o cookie antes do broker
+          pronto=false
+          for _ in $(seq 90); do
+            if docker exec -u rabbitmq "$MQ_TESTES" rabbitmq-diagnostics -q check_port_connectivity >/dev/null 2>&1; then
+              pronto=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$pronto" != true ]; then
+            echo "::error::O RabbitMQ de testes não ficou pronto em 90 s"
+            exit 1
+          fi
+
       # A saída também fica num ficheiro, para o passo seguinte ler a cobertura
       # (o bash do Actions corre com pipefail: o tee não esconde a falha dos testes).
       # Sem init_db_testes, ARGS_TESTES está vazio e o comando é o de sempre.
@@ -124,13 +171,13 @@ jobs:
           echo "Cobertura de testes (${{ inputs.servico }}): $cobertura"
           echo "### Cobertura de testes (${{ inputs.servico }}): $cobertura (mínimo 70%)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Remover PostgreSQL de testes
+      - name: Remover PostgreSQL e RabbitMQ de testes
         if: always() && inputs.init_db_testes != ''
         continue-on-error: true
         run: |
-          docker rm -fv "$PG_TESTES" || true
+          docker rm -fv "$PG_TESTES" "$MQ_TESTES" || true
           docker network rm "$PG_TESTES" || true
-          rm -f "$RUNNER_TEMP/pg-testes.env" "$RUNNER_TEMP/testes.env"
+          rm -f "$RUNNER_TEMP/pg-testes.env" "$RUNNER_TEMP/mq-testes.env" "$RUNNER_TEMP/testes.env"
 
       - name: Remover imagem de testes
         if: always()

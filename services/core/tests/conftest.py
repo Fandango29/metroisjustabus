@@ -4,8 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import autenticacao
+from app import autenticacao, dados
 from tests.tokens import EMISSOR, URL_JWKS, Emissor, jwk_publico, nova_chave
+
+
+@pytest.fixture(autouse=True)
+def outbox_isolado(monkeypatch):
+    """RF-13: cada teste começa com o outbox em memória vazio e numa lista própria."""
+    monkeypatch.setattr(dados, "OUTBOX", [])
 
 
 @pytest.fixture(scope="session")

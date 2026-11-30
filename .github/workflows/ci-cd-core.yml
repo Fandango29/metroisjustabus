@@ -28,4 +28,6 @@ jobs:
       # Testes de integração com o PostgreSQL (#52): a mesma imagem do core-db do dev
       init_db_testes: deploy/dev/init-db
       imagem_postgres_testes: postgres:16.16
+      # Testes do relay do outbox com o RabbitMQ (#16): a mesma imagem do rabbitmq do dev
+      imagem_rabbitmq_testes: rabbitmq:4.1.8-management
     secrets: inherit

@@ -11,8 +11,9 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
-from app import dados
+from app import dados, eventos
 
 logger = logging.getLogger(__name__)
 
@@ -893,14 +894,30 @@ def _validar_referencias(perturbacao, ligacao=None) -> None:
         raise DadosInvalidos(_MENSAGEM_PARAGENS[ambito])
 
 
+_SQL_OUTBOX = "INSERT INTO outbox (evento_id, tipo, conteudo) VALUES (%s, %s, %s)"
+
+
 def _depois_de_escrever(ligacao, acao: str, perturbacao) -> None:
-    """Ponto único onde a #16 (RF-13) vai escrever o evento PerturbacaoAlterada no outbox.
+    """RF-13: ponto único onde se escreve o evento PerturbacaoAlterada no outbox.
 
     É chamado uma vez por escrita (acao: registada, alterada ou encerrada), dentro da
     transação e antes do commit, com a perturbação já escrita. `ligacao` é a ligação dessa
-    transação (None em memória). O evento segue docs/convencao-eventos.md, com o
-    correlation_id do pedido (obter_correlation_id()). Por agora não faz nada.
+    transação (None em memória): se a transação falhar, não fica nem a perturbação nem o
+    evento. O evento segue docs/convencao-eventos.md, com o correlation_id do pedido. A
+    publicação no RabbitMQ é do relay (app/relay.py).
     """
+    evento = eventos.perturbacao_alterada(acao, perturbacao)
+    if ligacao is None:
+        dados.OUTBOX.append(
+            {
+                "evento_id": evento["id_evento"],
+                "tipo": evento["tipo"],
+                "conteudo": evento,
+                "publicado_em": None,
+            }
+        )
+        return
+    ligacao.execute(_SQL_OUTBOX, (evento["id_evento"], evento["tipo"], Jsonb(evento)))
 
 
 def _agora_utc() -> datetime:
