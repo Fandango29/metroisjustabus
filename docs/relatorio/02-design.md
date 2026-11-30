@@ -2,7 +2,47 @@
 
 > Responsável: Bernardo. O enunciado pede: modelos de domínio e de dados, arquitetura, responsabilidades dos componentes, interfaces, mecanismos de comunicação, e as decisões de arquitetura com os seus compromissos.
 
+O sistema tem três serviços Python (Core, Bilhetes, Notificações) e uma Web App React, cada serviço com a sua base PostgreSQL. A Web App só chama as APIs por HTTP, através de um nginx que é a única porta exposta em produção. Entre serviços, os eventos passam pelo RabbitMQ, publicados pelo padrão outbox. A identidade e os papéis são do Keycloak. Nesta fase, o Core está completo para a consulta da rede, dos horários e das perturbações (RF-01 a RF-06, RF-08, RF-10 a RF-13). O Bilhetes e as Notificações têm o esqueleto, a base e a pipeline, e as funcionalidades chegam na onda 2.
+
 ## 2.1 Modelo de domínio
+
+Os conceitos e as relações, sem pormenores de armazenamento (esses estão na 2.2).
+
+```mermaid
+classDiagram
+    direction LR
+    Linha "1" --> "1..*" ParagemNaLinha : percurso, por ordem
+    ParagemNaLinha "*" --> "1" Paragem
+    Linha "1" --> "*" Viagem : viagens planeadas
+    Viagem "*" --> "1" TipoDeDia : circula em
+    Calendario "*" --> "1" TipoDeDia : exceções (feriados)
+    Viagem "1" --> "1..*" Passagem : hora prevista em cada paragem
+    Perturbacao "*" --> "0..1" Linha : âmbito linha
+    Perturbacao "*" --> "0..1" Paragem : âmbito paragem
+    Perturbacao "*" --> "0..1" Viagem : âmbito viagem
+    Perturbacao "1" --> "*" Paragem : não servidas (desvio)
+    TipoDeBilhete "1" --> "*" Bilhete
+    class Perturbacao {
+        tipo: atraso | cancelamento | desvio | outro
+        âmbito: linha | paragem | viagem | período
+        início, fim previsto, encerrada em
+    }
+    class Viagem {
+        partida (dia de serviço)
+        ativa
+    }
+    class Bilhete {
+        código, estado
+        viagens restantes
+    }
+```
+
+- **Linha e paragem.** Uma linha tem um percurso com as paragens por ordem; uma paragem pode ser servida por várias linhas. As linhas desativam-se, nunca se apagam (A-15).
+- **Viagem planeada** (A-02, A-05): uma partida de uma linha num tipo de dia, com a hora prevista em cada paragem do percurso (a passagem).
+- **Tipo de dia e calendário** (A-07): o horário de uma data é o do seu tipo de dia (dia útil, sábado, domingo ou feriado), dado pelo dia da semana ou por uma exceção do calendário.
+- **Dia de serviço** (A-17): as viagens depois da meia-noite pertencem ao dia de serviço anterior (a viagem das 24:30 de sexta parte no sábado às 00:30).
+- **Perturbação** (RF-08, RF-10): tem um tipo, que define o efeito nas viagens (atrasada, cancelada, desviada), e um âmbito, que define as viagens afetadas. Um desvio pode deixar paragens por servir (A-08).
+- **Tipo de bilhete e bilhete** (A-01): do serviço Bilhetes (2.2.2). Validação, lotação, subscrição e notificação: [a completar pelo Bernardo quando a onda 2 os definir].
 
 ## 2.2 Modelo de dados (uma base de dados por serviço)
 
@@ -213,6 +253,84 @@ O script insere os quatro tipos do A-01: `SIMPLES` (150 cêntimos), `DIARIO` (45
 A base é criada vazia (`deploy/dev/init-db-notificacoes/01-notificacoes.sql`). As tabelas de subscrições, preferências e eventos já processados chegam na onda 2 (RF-52 a RF-54, RF-60 a RF-62).
 
 ## 2.3 Arquitetura e responsabilidades dos componentes
+
+### 2.3.1 Componentes
+
+| Componente | Responsabilidade | Porta em dev | Imagem |
+| --- | --- | --- | --- |
+| Web App (`services/web/`) | SPA React. Sem lógica de negócio: só chama as APIs | 8003 (nginx no contentor; 5173 com `npm run dev`) | `ghcr.io/fandango29/metroisjustabus-web` |
+| nginx da frente (só produção) | Única porta exposta (80; 443 preparado). Encaminha `/`, `/api/<serviço>/` e `/auth/` | — | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
+| Core (`services/core/`) | Rede, linhas, paragens, horários, viagens, perturbações e, na onda 2, lotação. Publica os eventos das perturbações | 8000 | `ghcr.io/fandango29/metroisjustabus-core` |
+| Bilhetes (`services/bilhetes/`) | Tipos de bilhete, compra, estados e validação | 8001 | `ghcr.io/fandango29/metroisjustabus-bilhetes` |
+| Notificações (`services/notificacoes/`) | Subscrições, preferências e envio de notificações | 8002 | `ghcr.io/fandango29/metroisjustabus-notificacoes` |
+| PostgreSQL | Uma base por serviço (`core-db`, `bilhetes-db`, `notificacoes-db`) e, em produção, a do Keycloak (`keycloak-db`) | só rede interna | `postgres:16.16` |
+| RabbitMQ | Broker dos eventos entre serviços (exchange `metro.eventos`) | 5672 (só `127.0.0.1`), 15672 | `rabbitmq:4.1.8-management` |
+| Keycloak | Contas, login e papéis `passageiro`, `staff` e `administrador` (realm em `deploy/dev/keycloak/`) | 8080 | `quay.io/keycloak/keycloak:26.4.7` |
+
+Todos os serviços expõem `GET /health` (RNF-12) e `GET /version` com o SHA do commit (RNF-17).
+
+### 2.3.2 Comunicação
+
+```mermaid
+flowchart LR
+    B[Browser] -->|HTTP| N[nginx]
+    N -->|/| W[Web App]
+    N -->|/api/core/| C[Core]
+    N -->|/api/bilhetes/| BI[Bilhetes]
+    N -->|/api/notificacoes/| NO[Notificações]
+    N -->|/auth/| K[Keycloak]
+    C --> CDB[(core-db<br/>+ outbox)]
+    BI --> BDB[(bilhetes-db)]
+    NO --> NDB[(notificacoes-db)]
+    K --> KDB[(keycloak-db)]
+    C -.->|JWKS: chaves públicas| K
+    CDB -.->|relay do outbox| R{{RabbitMQ<br/>metro.eventos}}
+    R -.->|"core.perturbacao.* (onda 2)"| NO
+```
+
+Setas cheias: pedidos HTTP síncronos. Tracejadas: chaves do Keycloak e eventos.
+
+- **Síncrono (REST) quando quem chama precisa da resposta:** o browser para a Web App e para as APIs, sempre pelo mesmo endereço do site (sem CORS, 2.6.9), e o Core para o JWKS do Keycloak, para validar os tokens (2.4.2).
+- **Assíncrono (eventos) nos restantes casos:** o Core escreve o evento no outbox na mesma transação da alteração, e um relay publica-o no RabbitMQ (2.5). Quem publica não espera por quem consome, por isso as Notificações em baixo não bloqueiam o staff.
+- **Nenhuma base partilhada.** Cada serviço só lê a sua base; o que outro serviço precisa chega por REST ou por evento.
+- **Falhas isoladas (RNF-01).** Os upstreams do nginx de produção usam `resolve`: o nginx arranca e responde mesmo com um serviço em baixo, e só as rotas desse serviço dão erro. O Core responde e aceita escritas com o RabbitMQ em baixo (os eventos ficam no outbox), e as rotas públicas não dependem do Keycloak.
+
+O que ainda não existe: `HorárioAlterado` e `ViagemCancelada` (Core), `BilheteEmitido` e `BilheteValidado` (Bilhetes), os consumidores das Notificações e as chamadas REST entre serviços.
+
+### 2.3.3 Ambientes
+
+Resumo; o detalhe está na parte 7.
+
+| | Desenvolvimento (`deploy/dev/`) | Produção (`deploy/prod/`) |
+| --- | --- | --- |
+| Onde | VM `metro-dev` (runner `[self-hosted, dev]`) ou o portátil | VM `metro-prod` (runner `[self-hosted, prod]`) |
+| Entrada | Cada serviço na sua porta; o nginx do contentor da Web App encaminha `/api/core/` para o Core | Só o nginx da frente; serviços, bases, RabbitMQ e Keycloak na rede interna `metro-interna` |
+| Imagens | Construídas pela pipeline e descarregadas do GHCR pelo `deploy.sh` | Do GHCR pela etiqueta do SHA, nunca construídas na VM |
+| Segredos | Segredos da pipeline, escritos no `.env` pelo `deploy.sh` | Segredos `PROD_*`, escritos no `.env` pelo `arrancar.sh` |
+| Keycloak | `start-dev`, realm importado de `deploy/dev/keycloak/` | `start` com base própria; o mesmo realm, importado só no primeiro arranque |
+
+Os destinos dos serviços em produção estão só em `deploy/prod/nginx/destinos.conf`, para o blue-green: trocar de versão passa a ser editar esse ficheiro e recarregar o nginx.
+
+### 2.3.4 Pipeline de CI/CD
+
+Resumo; o detalhe está na parte 6.
+
+```mermaid
+flowchart LR
+    P[Push que altera o serviço] --> T[Lint e testes<br/>cobertura >= 70%]
+    T -->|só na main| I[Imagem com a etiqueta do SHA<br/>publicada no GHCR]
+    I --> D[Deploy em dev<br/>smoke test, rollback]
+    D -.->|manual| PR[promover-prod.yml]
+    PR --> V[Confirma run verde<br/>do SHA na main]
+    V --> S[Troca a imagem, recria o contentor,<br/>smoke test pelo nginx]
+    S -->|falha| RB[Rollback]
+    S --> H[historico-promocoes.jsonl<br/>métricas DORA]
+    RB --> H
+```
+
+- Cada serviço tem o seu workflow (`ci-cd-<serviço>.yml`), que usa o reutilizável `servico.yml`: cada componente é testado e implantado sozinho (RNF-15).
+- Os testes correm no contentor da etapa `teste` do Dockerfile. No Core incluem os de integração, com um PostgreSQL e um RabbitMQ descartáveis. Abaixo de 70% de cobertura, a pipeline falha (RNF-18).
+- A promoção para produção é manual (`workflow_dispatch`) e só para os três membros do grupo (`autorizar-prod.yml`). Promove um serviço de cada vez, com smoke test e rollback automático (RNF-16).
 
 ## 2.4 Interfaces (APIs REST e contratos OpenAPI)
 
