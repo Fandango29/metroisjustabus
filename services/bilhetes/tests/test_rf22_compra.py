@@ -8,6 +8,7 @@ tests/integracao/test_integracao_rf22.py.
 import io
 import json
 import logging
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -300,3 +301,31 @@ def test_rf22_token_chave_e_codigo_nunca_vao_para_os_logs(passageiro, caplog):
         assert parte not in texto
     assert CHAVE not in texto
     assert codigo not in texto
+
+
+# RF-25: estado na resposta da compra, calculado no momento da resposta (#27)
+
+
+@pytest.mark.parametrize("tipo_id", ["SIMPLES", "DIARIO", "DEZ_VIAGENS", "MENSAL"])
+def test_rf25_compra_de_cada_tipo_devolve_estado_emitido(passageiro, relogio, tipo_id):
+    resposta = _comprar(passageiro, {"tipo_id": tipo_id})
+    assert resposta.status_code == 201
+    assert resposta.json()["estado"] == "emitido"
+
+
+def test_rf25_repeticao_depois_dos_60_minutos_devolve_simples_expirado(passageiro, relogio):
+    primeira = _comprar(passageiro)
+    relogio.agora += timedelta(minutes=60)
+    repetida = _comprar(passageiro)
+    assert repetida.status_code == 200
+    assert repetida.json()["id"] == primeira.json()["id"]
+    assert repetida.json()["estado"] == "expirado"
+    assert dados.BILHETES[0]["estado"] == "emitido"  # a coluna guardada não é a resposta
+
+
+def test_rf25_repeticao_um_ano_depois_devolve_passe_ainda_emitido(passageiro, relogio):
+    _comprar(passageiro, {"tipo_id": "MENSAL"})
+    relogio.agora += timedelta(days=365)
+    repetida = _comprar(passageiro, {"tipo_id": "MENSAL"})
+    assert repetida.status_code == 200
+    assert repetida.json()["estado"] == "emitido"

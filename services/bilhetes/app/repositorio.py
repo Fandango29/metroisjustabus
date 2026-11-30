@@ -233,7 +233,7 @@ TENTATIVAS_CODIGO = 5
 _RESTRICAO_CODIGO = "bilhetes_codigo_key"  # nome que o PostgreSQL dá ao UNIQUE de codigo
 _COLUNAS_BILHETE = (
     "id, codigo, tipo_id, passageiro_id, estado, viagens_restantes, preco_pago_centimos,"
-    " chave_idempotencia"
+    " chave_idempotencia, comprado_em, inicio_validade, fim_validade, primeira_validacao_em"
 )
 _SQL_BILHETE_POR_CHAVE = (
     "SELECT " + _COLUNAS_BILHETE + " FROM bilhetes"
@@ -242,7 +242,8 @@ _SQL_BILHETE_POR_CHAVE = (
 _SQL_TIPO_PARA_VENDA = "SELECT " + _COLUNAS + " FROM tipos_bilhete WHERE id = %s FOR SHARE"
 _SQL_EMITIR = (
     "INSERT INTO bilhetes (codigo, tipo_id, passageiro_id, estado, viagens_restantes,"
-    " preco_pago_centimos, chave_idempotencia) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+    " preco_pago_centimos, chave_idempotencia, comprado_em, inicio_validade, fim_validade,"
+    " primeira_validacao_em) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
     " ON CONFLICT (passageiro_id, chave_idempotencia) DO NOTHING"
     " RETURNING " + _COLUNAS_BILHETE
 )
@@ -279,8 +280,11 @@ def _tipo_a_venda(tipo):
     return tipo
 
 
-def _valores_bilhete(codigo: str, tipo, passageiro_id: str, chave: str):
-    """Valores pela ordem de _SQL_EMITIR: o preço pago e as viagens vêm do tipo nesta compra."""
+def _valores_bilhete(codigo: str, tipo, passageiro_id: str, chave: str, comprado_em):
+    """Valores pela ordem de _SQL_EMITIR: o preço pago, as viagens e a validade vêm do tipo
+    nesta compra (A-01: nos bilhetes com viagens, a validade começa na compra; nos passes fica
+    vazia até à primeira validação, RF-34). Ainda sem nenhuma validação."""
+    inicio, fim = bilhetes.validade_na_compra(tipo, comprado_em)
     return (
         codigo,
         tipo["id"],
@@ -289,6 +293,10 @@ def _valores_bilhete(codigo: str, tipo, passageiro_id: str, chave: str):
         tipo["viagens"],
         tipo["preco_centimos"],
         chave,
+        comprado_em,
+        inicio,
+        fim,
+        None,
     )
 
 
@@ -296,14 +304,15 @@ def _codigo_repetido() -> None:
     logger.warning("código de bilhete repetido: a gerar outro")
 
 
-def _inserir(ligacao, tipo, passageiro_id: str, chave: str):
+def _inserir(ligacao, tipo, passageiro_id: str, chave: str, comprado_em):
     """Insere o bilhete; devolve None se a chave já existir (outro pedido igual ganhou).
 
     Cada tentativa corre num savepoint: um código repetido (UNIQUE de codigo) só desfaz essa
     tentativa, e gera-se outro código. Outra violação não se esconde.
     """
     for _ in range(TENTATIVAS_CODIGO):
-        valores = _valores_bilhete(bilhetes.gerar_codigo(), tipo, passageiro_id, chave)
+        codigo = bilhetes.gerar_codigo()
+        valores = _valores_bilhete(codigo, tipo, passageiro_id, chave, comprado_em)
         try:
             with ligacao.transaction():
                 return ligacao.execute(_SQL_EMITIR, valores).fetchone()
@@ -336,7 +345,10 @@ def _comprar_em_memoria(passageiro_id: str, chave: str, tipo_id: str, simular_fa
     else:
         raise CodigoIndisponivel
     colunas = [coluna.strip() for coluna in _COLUNAS_BILHETE.split(",")]
-    valores = (len(dados.BILHETES) + 1, *_valores_bilhete(codigo, tipo, passageiro_id, chave))
+    valores = (
+        len(dados.BILHETES) + 1,
+        *_valores_bilhete(codigo, tipo, passageiro_id, chave, bilhetes.agora()),
+    )
     bilhete = dict(zip(colunas, valores, strict=True))
     _depois_de_emitir(None, bilhete)
     dados.BILHETES = [*dados.BILHETES, bilhete]
@@ -362,7 +374,7 @@ def comprar_bilhete(passageiro_id: str, chave: str, tipo_id: str, simular_falha:
             return _repeticao(existente, tipo_id)
         tipo = _tipo_a_venda(ligacao.execute(_SQL_TIPO_PARA_VENDA, (tipo_id,)).fetchone())
         pagamento.cobrar(tipo["preco_centimos"], simular_falha)
-        bilhete = _inserir(ligacao, tipo, passageiro_id, chave)
+        bilhete = _inserir(ligacao, tipo, passageiro_id, chave, bilhetes.agora())
         if bilhete is None:
             # Um pedido igual em paralelo inseriu primeiro; em READ COMMITTED, esta leitura já
             # vê o commit dele (o ON CONFLICT esperou por ele)

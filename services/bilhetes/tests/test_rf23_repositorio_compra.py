@@ -5,6 +5,7 @@ em tests/integracao/test_integracao_rf22.py.
 """
 
 import threading
+from datetime import timedelta
 
 import pytest
 
@@ -183,3 +184,38 @@ def test_rnf03_pedidos_iguais_em_paralelo_criam_um_bilhete_em_memoria(emissoes):
     assert sorted(r[1] for r in resultados) == [False] * (fios_n - 1) + [True]
     assert len(dados.BILHETES) == 1
     assert len(emissoes) == 1
+
+
+# RF-25, A-01: validade escrita na compra (#27)
+
+
+@pytest.mark.parametrize(
+    ("tipo_id", "duracao"),
+    [("SIMPLES", timedelta(minutes=60)), ("DEZ_VIAGENS", timedelta(days=30))],
+)
+def test_rf25_bilhete_com_viagens_comeca_a_validade_na_compra(relogio, emissoes, tipo_id, duracao):
+    bilhete, _ = _comprar(tipo_id)
+    assert bilhete["comprado_em"] == relogio.agora
+    assert bilhete["inicio_validade"] == relogio.agora
+    assert bilhete["fim_validade"] == relogio.agora + duracao
+    assert bilhete["primeira_validacao_em"] is None
+    assert emissoes == [bilhete]
+
+
+@pytest.mark.parametrize("tipo_id", ["DIARIO", "MENSAL"])
+def test_rf25_passe_fica_sem_validade_ate_a_primeira_validacao(relogio, tipo_id):
+    bilhete, _ = _comprar(tipo_id)
+    assert bilhete["comprado_em"] == relogio.agora
+    assert bilhete["inicio_validade"] is None
+    assert bilhete["fim_validade"] is None
+    assert bilhete["primeira_validacao_em"] is None
+
+
+def test_rf25_validade_fica_congelada_quando_o_tipo_muda(relogio):
+    bilhete, _ = _comprar("SIMPLES")
+    repositorio.alterar_tipo_bilhete("SIMPLES", {"validade_minutos": 90})
+    repetido, criado = _comprar("SIMPLES")
+    assert criado is False
+    assert repetido["fim_validade"] == bilhete["fim_validade"] == relogio.agora + timedelta(
+        minutes=60
+    )

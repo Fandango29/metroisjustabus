@@ -120,7 +120,16 @@ Compra de bilhetes (RF-22, RF-23, RNF-03, #26): `POST /bilhetes`, só para o `pa
 
 - Pagamento simulado (A-10) em `app/pagamento.py`, sempre aprovado. `"simular_falha_pagamento": true` força a falha (402, nenhum bilhete, a chave fica livre), mas só com `PAGAMENTO_PERMITIR_FALHA_SIMULADA=1` (definida no compose de dev; a produção não a define e o campo dá 422).
 - `repositorio._depois_de_emitir(ligacao, bilhete)` é o ponto único, dentro da transação, onde a #59 escreve o `BilheteEmitido` no outbox. Chamado só nas compras novas (nunca na repetição nem no pagamento recusado); por agora não faz nada.
-- `app/bilhetes.py` é o ponto único do estado inicial (`emitido`), do código (`gerar_codigo`, com `secrets`) e da representação do bilhete; a #27 acrescenta aí o cálculo do estado. Não importa nada da app (o repositório usa-o). Na compra, `inicio_validade` e `fim_validade` ficam vazios: a validade é da #27, a partir do `comprado_em`.
+- `app/bilhetes.py` é o ponto único do estado, da validade, do código (`gerar_codigo`, com `secrets`) e da representação do bilhete. Não importa nada da app (o repositório usa-o).
+
+Estado e validade do bilhete (RF-25, RF-26, A-01, #27):
+
+- O estado é sempre **calculado** por `bilhetes.calcular_estado(bilhete, instante)`, por esta ordem: `esgotado` (`viagens_restantes == 0`, mesmo depois do fim), `expirado` (`instante >= fim_validade`; o fim é exclusivo), `emitido` (`primeira_validacao_em` vazio), `ativo`. A coluna `estado` só recebe `emitido` na compra e **não é lida**: não a usar como fonte do estado.
+- O único "agora" é `bilhetes.agora()` (Europe/Lisbon, A-17); os testes usam a fixture `relogio` de `tests/conftest.py`. As somas de minutos e as comparações de instantes fazem-se em UTC (com o mesmo `ZoneInfo`, o Python soma e compara horas de relógio e erra na mudança de hora).
+- Validade (pressupostos novos da #27, a registar na parte 1 do relatório): nos bilhetes com viagens (simples 60 min, 10 viagens 30 dias) começa na compra, e a compra escreve `comprado_em`, `inicio_validade` e `fim_validade` (`bilhetes.validade_na_compra`), congelados como o preço pago. Nos passes (viagens ilimitadas) começa na primeira validação: diário 24 h reais, mensal até às 00:00 do dia 1 do mês seguinte em Lisboa (`bilhetes.fim_da_validade`). Um passe nunca validado não expira.
+- A validação (RF-34, onda 2) não muda o estado, só os dados: na primeira, `primeira_validacao_em` e, nos passes, `inicio_validade`/`fim_validade` com `fim_da_validade` (a partir do tipo nessa altura: um PATCH ao tipo antes da primeira validação muda a duração do passe); nos bilhetes com viagens, `viagens_restantes − 1`.
+- A coluna `primeira_validacao_em` vem do `deploy/dev/init-db-bilhetes/03-primeira-validacao.sql`, que se aplica antes do deploy (sem ela, a compra dá 500).
+- O código (RF-26, A-11) tem 22 caracteres `[A-Za-z0-9_-]` (16 bytes do `secrets`), é UNIQUE na base e nunca vai para os logs.
 - Auditoria `bilhete emitido`/`compra repetida` com `sub`, `acao`, `bilhete_id` e `tipo_bilhete_id`; nunca o token, a chave ou o código.
 
 Vigência das perturbações (RF-08, RF-12): a regra é uma só (início ≤ instante < fim efetivo, e o fim efetivo é o menor entre o fim previsto e o encerramento). Está em `repositorio._termina_depois` e, em SQL, no `_SQL_TERMINA_DEPOIS`. A consulta pública `GET /perturbacoes` (RF-12) usa `repositorio.situacao` (`ativa`/`planeada`, e as encerradas nunca aparecem) e devolve `perturbacoes.representacao_publica`, sem os campos internos. Não se copia a regra noutro sítio.

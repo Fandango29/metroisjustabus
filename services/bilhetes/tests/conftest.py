@@ -4,11 +4,12 @@ As mesmas fixtures do Core (jwks, emissor, staff), para os testes de test_autent
 são uma cópia idêntica nos três serviços.
 """
 
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
 
-from app import autenticacao, dados
+from app import autenticacao, bilhetes, dados
 from tests.tokens import EMISSOR, URL_JWKS, Emissor, jwk_publico, nova_chave
 
 
@@ -23,6 +24,17 @@ def tipos_isolados(monkeypatch):
 def bilhetes_isolados(monkeypatch):
     """RF-22: cada teste começa sem bilhetes em memória (as compras não passam para outros)."""
     monkeypatch.setattr(dados, "BILHETES", [])
+
+
+@pytest.fixture
+def relogio(monkeypatch):
+    """RF-25, A-17: agora fixo em hora de Lisboa; o teste muda-o com relogio.agora = ...
+
+    Substitui bilhetes.agora, o único "agora" do serviço (compra e estado).
+    """
+    estado = SimpleNamespace(agora=datetime(2026, 12, 1, 9, 0, tzinfo=bilhetes.FUSO))
+    monkeypatch.setattr(bilhetes, "agora", lambda: estado.agora)
+    return estado
 
 
 @pytest.fixture(scope="session")
