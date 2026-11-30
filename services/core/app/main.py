@@ -1,13 +1,17 @@
-"""Serviço Core: rede, linhas, paragens e horários."""
+"""Serviço Core: rede, linhas, paragens, horários e perturbações."""
 
 import logging
 import os
 import re
 from datetime import date, datetime
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
-from app import repositorio
+from app import perturbacoes, repositorio
+from app.autenticacao import Utilizador, exigir_papel
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
 from app.repositorio import FUSO
 
@@ -15,15 +19,35 @@ configurar_logs("core")
 logger = logging.getLogger(__name__)
 
 _FORMATO_DATA = re.compile(r"\d{4}-\d{2}-\d{2}")
-_FORMATO_INSTANTE = re.compile(
-    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})?", re.ASCII
-)
 _FORMATO_LIMITE = re.compile(r"\d{1,2}", re.ASCII)
+_FORMATO_ID_PERTURBACAO = re.compile(r"[1-9]\d{0,9}", re.ASCII)
+_MAX_ID_PERTURBACAO = 2**31 - 1  # INTEGER do PostgreSQL
 LIMITE_POR_OMISSAO = 5
 LIMITE_MAXIMO = 20
 
 app = FastAPI(title="MetroIsJustABus - Core", version="0.1.1")
 app.add_middleware(MiddlewareCorrelacao)
+
+# RNF-09: rotas do backoffice só para o papel staff do realm
+Staff = Annotated[Utilizador, Depends(exigir_papel("staff"))]
+
+
+@app.exception_handler(repositorio.DadosInvalidos)
+async def _dados_invalidos(_pedido, erro: repositorio.DadosInvalidos):
+    return JSONResponse(status_code=422, content={"detail": erro.mensagem})
+
+
+@app.exception_handler(repositorio.PerturbacaoNaoEncontrada)
+async def _perturbacao_nao_encontrada(_pedido, _erro):
+    return JSONResponse(status_code=404, content={"detail": "Perturbação não encontrada"})
+
+
+@app.exception_handler(repositorio.PerturbacaoEncerrada)
+async def _perturbacao_encerrada(_pedido, _erro):
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "A perturbação está encerrada e já não pode ser alterada"},
+    )
 
 
 @app.get("/health")
@@ -158,17 +182,12 @@ def _ler_instante(texto: str) -> datetime:
 
     Qualquer outra forma dá 422 sem repetir o valor recebido.
     """
-    try:
-        if not _FORMATO_INSTANTE.fullmatch(texto):
-            raise ValueError
-        instante = datetime.fromisoformat(texto)
-    except ValueError:
+    instante = perturbacoes.ler_instante(texto)
+    if instante is None:
         raise HTTPException(
             status_code=422, detail="Data e hora inválidas: usar o formato AAAA-MM-DDTHH:MM"
-        ) from None
-    if instante.tzinfo is None:
-        return instante.replace(tzinfo=FUSO)
-    return instante.astimezone(FUSO)
+        )
+    return instante
 
 
 def _ler_limite(texto: str) -> int:
@@ -209,3 +228,72 @@ def proximas_passagens(paragem_id: str, limite: str | None = None, a_partir_de: 
         },
     )
     return passagens
+
+
+def _ler_id_perturbacao(texto: str) -> int:
+    """ID de perturbação do caminho; o que não for um ID possível dá 404 sem o repetir."""
+    if _FORMATO_ID_PERTURBACAO.fullmatch(texto) and int(texto) <= _MAX_ID_PERTURBACAO:
+        return int(texto)
+    raise repositorio.PerturbacaoNaoEncontrada
+
+
+def _auditoria(utilizador: Utilizador, acao: str, perturbacao_id: int, **outros) -> None:
+    """RNF-09: quem fez o quê; o correlation_id entra pelo formatador dos logs (RNF-12).
+
+    Só o sub do Keycloak e IDs: nem o token, nem a descrição (texto livre do staff).
+    """
+    logger.info(
+        f"perturbação {acao}",
+        extra={
+            "dados": {
+                "sub": utilizador.sub,
+                "acao": acao,
+                "perturbacao_id": perturbacao_id,
+                **outros,
+            }
+        },
+    )
+
+
+@app.post("/perturbacoes", status_code=201)
+async def registar_perturbacao(pedido: Request, utilizador: Staff):
+    """RF-10: o staff regista uma perturbação (tipo, âmbito, descrição, início e fim previsto).
+
+    Só com o papel staff (RNF-09): sem token 401, sem o papel 403. Devolve 201 com a
+    perturbação e o id. Dados inválidos dão 422: tipo ou âmbito fora dos valores permitidos,
+    elemento do âmbito inexistente (exceto periodo), fim previsto que não é depois do início,
+    atraso_minutos fora dos atrasos (ou em falta num atraso), paragens não servidas fora dos
+    desvios ou fora do âmbito. Passa logo a contar nas consultas (RF-04, RF-05, RF-06, RF-08).
+    """
+    nova = perturbacoes.validar_registo(await perturbacoes.ler_corpo(pedido))
+    perturbacao = await run_in_threadpool(repositorio.registar_perturbacao, nova)
+    _auditoria(utilizador, "registada", perturbacao["id"])
+    return perturbacoes.representacao(perturbacao)
+
+
+@app.patch("/perturbacoes/{perturbacao_id}")
+async def alterar_perturbacao(perturbacao_id: str, pedido: Request, utilizador: Staff):
+    """RF-11: o staff altera os campos enviados de uma perturbação.
+
+    Só com o papel staff (RNF-09). As regras do RF-10 aplicam-se à perturbação depois de
+    alterada; null limpa um campo opcional (fim_previsto, atraso_minutos, elemento_id,
+    paragens_nao_servidas). Inexistente dá 404; encerrada dá 409; dados inválidos 422.
+    """
+    numero = _ler_id_perturbacao(perturbacao_id)
+    alteracoes = perturbacoes.validar_alteracao(await perturbacoes.ler_corpo(pedido))
+    perturbacao = await run_in_threadpool(repositorio.alterar_perturbacao, numero, alteracoes)
+    _auditoria(utilizador, "alterada", numero)
+    return perturbacoes.representacao(perturbacao)
+
+
+@app.post("/perturbacoes/{perturbacao_id}/encerrar")
+async def encerrar_perturbacao(perturbacao_id: str, utilizador: Staff):
+    """RF-11: o staff encerra uma perturbação, com a data e hora de agora.
+
+    Só com o papel staff (RNF-09). Encerrar uma já encerrada não dá erro nem muda a data
+    (idempotente, RNF-03). Inexistente dá 404. A perturbação nunca se apaga (A-15, RNF-13).
+    """
+    numero = _ler_id_perturbacao(perturbacao_id)
+    perturbacao, mudou = await run_in_threadpool(repositorio.encerrar_perturbacao, numero)
+    _auditoria(utilizador, "encerrada", numero, ja_estava_encerrada=not mudou)
+    return perturbacoes.representacao(perturbacao)
