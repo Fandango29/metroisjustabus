@@ -286,19 +286,32 @@ def _fim_efetivo(perturbacao):
     return min(fins, default=None)
 
 
+def _termina_depois(perturbacao, instante: datetime) -> bool:
+    """A vigência ainda não acabou no instante: instante < fim efetivo (ou não tem fim).
+
+    É a regra de vigência única (RF-08, RF-12); _SQL_TERMINA_DEPOIS é a mesma regra em SQL.
+    """
+    fim = _fim_efetivo(perturbacao)
+    return fim is None or fim > instante
+
+
 def _pode_estar_ativa(perturbacao, desde: datetime, ate: datetime) -> bool:
     """A perturbação muda o estado e a vigência toca no intervalo [desde, ate]."""
-    fim = _fim_efetivo(perturbacao)
     return (
         perturbacao["tipo"] in _ESTADOS
         and perturbacao["inicio"] <= ate
-        and (fim is None or fim > desde)
+        and _termina_depois(perturbacao, desde)
     )
 
 
-_SQL_PERTURBACOES = """
-    SELECT p.id, p.tipo, p.ambito, p.elemento_id, p.inicio, p.fim_previsto, p.encerrada_em,
-           p.atraso_min,
+# A regra de _termina_depois em SQL, sobre a tabela perturbacoes com o alias p: um só %s
+_SQL_TERMINA_DEPOIS = (
+    "(LEAST(p.fim_previsto, p.encerrada_em) IS NULL"
+    " OR LEAST(p.fim_previsto, p.encerrada_em) > %s)"
+)
+
+# Paragens não servidas de cada perturbação, agregadas na mesma consulta (sem N+1)
+_SQL_AGREGAR_PARAGENS = """
            COALESCE(
                array_agg(n.paragem_id ORDER BY n.paragem_id)
                    FILTER (WHERE n.paragem_id IS NOT NULL),
@@ -306,13 +319,22 @@ _SQL_PERTURBACOES = """
            ) AS paragens_nao_servidas
     FROM perturbacoes p
     LEFT JOIN perturbacao_paragens_nao_servidas n ON n.perturbacao_id = p.id
-    WHERE p.tipo = ANY(%s)
+"""
+
+_SQL_PERTURBACOES = (
+    """
+    SELECT p.id, p.tipo, p.ambito, p.elemento_id, p.inicio, p.fim_previsto, p.encerrada_em,
+           p.atraso_min,"""
+    + _SQL_AGREGAR_PARAGENS
+    + """    WHERE p.tipo = ANY(%s)
       AND p.inicio <= %s
-      AND (LEAST(p.fim_previsto, p.encerrada_em) IS NULL
-           OR LEAST(p.fim_previsto, p.encerrada_em) > %s)
+      AND """
+    + _SQL_TERMINA_DEPOIS
+    + """
     GROUP BY p.id
     ORDER BY p.id
 """
+)
 
 
 def _ler_perturbacoes(desde: datetime, ate: datetime, ligacao=None):
