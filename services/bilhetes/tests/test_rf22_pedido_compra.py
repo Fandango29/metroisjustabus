@@ -5,7 +5,7 @@ Sem base de dados nem rotas: app/compra.py, app/bilhetes.py e app/pagamento.py.
 
 import ast
 import inspect
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -163,10 +163,11 @@ def test_rf22_representacao_tem_so_os_campos_da_resposta():
         "viagens_restantes": 1,
         "preco_pago_centimos": 150,
         "chave_idempotencia": "chave-1",
-        # RF-25 (#27): a validade e a primeira validação não vão na resposta da compra
+        # RF-24 (#28): a validade vai na resposta, em hora de Lisboa; a compra e a primeira
+        # validação não vão
         "comprado_em": datetime(2026, 12, 1, 9, 0, tzinfo=bilhetes.FUSO),
-        "inicio_validade": datetime(2026, 12, 1, 9, 0, tzinfo=bilhetes.FUSO),
-        "fim_validade": datetime(2026, 12, 1, 10, 0, tzinfo=bilhetes.FUSO),
+        "inicio_validade": datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+        "fim_validade": datetime(2026, 12, 1, 10, 0, tzinfo=UTC),
         "primeira_validacao_em": None,
     }
     instante = datetime(2026, 12, 1, 9, 30, tzinfo=bilhetes.FUSO)
@@ -176,5 +177,46 @@ def test_rf22_representacao_tem_so_os_campos_da_resposta():
         "tipo_id": "SIMPLES",
         "estado": "emitido",
         "viagens_restantes": 1,
+        "inicio_validade": "2026-12-01T09:00:00+00:00",
+        "fim_validade": "2026-12-01T10:00:00+00:00",
         "preco_pago_centimos": 150,
     }
+
+
+def test_rf24_representacao_converte_a_validade_para_hora_de_lisboa():
+    """O psycopg devolve o TIMESTAMPTZ no fuso da sessão (UTC): a resposta vem em Lisboa."""
+    bilhete = {
+        "id": 8,
+        "codigo": "abc",
+        "tipo_id": "DIARIO",
+        "estado": "emitido",
+        "viagens_restantes": None,
+        "preco_pago_centimos": 450,
+        "inicio_validade": datetime(2026, 7, 1, 8, 0, tzinfo=UTC),
+        "fim_validade": datetime(2026, 7, 2, 8, 0, tzinfo=UTC),
+        "primeira_validacao_em": datetime(2026, 7, 1, 8, 0, tzinfo=UTC),
+    }
+    instante = datetime(2026, 7, 1, 12, 0, tzinfo=bilhetes.FUSO)
+    corpo = bilhetes.representacao(bilhete, instante)
+    assert corpo["inicio_validade"] == "2026-07-01T09:00:00+01:00"
+    assert corpo["fim_validade"] == "2026-07-02T09:00:00+01:00"
+    assert corpo["estado"] == "ativo"
+
+
+def test_rf24_representacao_de_passe_por_validar_tem_validade_vazia():
+    bilhete = {
+        "id": 9,
+        "codigo": "abc",
+        "tipo_id": "MENSAL",
+        "viagens_restantes": None,
+        "preco_pago_centimos": 4000,
+        "inicio_validade": None,
+        "fim_validade": None,
+        "primeira_validacao_em": None,
+    }
+    corpo = bilhetes.representacao(bilhete, datetime(2027, 1, 1, tzinfo=bilhetes.FUSO))
+    assert (corpo["inicio_validade"], corpo["fim_validade"], corpo["estado"]) == (
+        None,
+        None,
+        "emitido",
+    )

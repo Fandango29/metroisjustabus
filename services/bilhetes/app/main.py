@@ -64,6 +64,11 @@ async def _chave_reutilizada(_pedido, _erro):
     )
 
 
+@app.exception_handler(repositorio.BilheteNaoEncontrado)
+async def _bilhete_nao_encontrado(_pedido, _erro):
+    return JSONResponse(status_code=404, content={"detail": "Bilhete não encontrado"})
+
+
 @app.exception_handler(pagamento.PagamentoRecusado)
 async def _pagamento_recusado(_pedido, _erro):
     return JSONResponse(
@@ -196,3 +201,59 @@ async def comprar_bilhete(pedido: Request, utilizador: Passageiro):
     _auditoria_compra(utilizador, "emitido" if criado else "compra_repetida", bilhete)
     corpo = bilhetes.representacao(bilhete, bilhetes.agora())
     return corpo if criado else JSONResponse(status_code=200, content=corpo)
+
+
+# RF-24: o maior ID possível (coluna INTEGER); acima dele o PostgreSQL daria erro (500)
+MAX_ID_BILHETE = 2**31 - 1
+
+
+def _ler_id_bilhete(texto: str) -> int:
+    """ID de bilhete do caminho; o que não for um ID possível dá 404 sem o repetir."""
+    if texto.isascii() and texto.isdigit() and len(texto) <= 10:
+        valor = int(texto)
+        if 1 <= valor <= MAX_ID_BILHETE:
+            return valor
+    raise repositorio.BilheteNaoEncontrado
+
+
+def _consultado(bilhete, instante) -> dict:
+    """RF-24: a representação do bilhete (estado calculado no instante) com o nome do tipo."""
+    return {**bilhetes.representacao(bilhete, instante), "tipo_nome": bilhete["tipo_nome"]}
+
+
+def _registar_consulta(utilizador: Utilizador, contagem: int) -> None:
+    """RF-24: só o sub e quantos bilhetes foram devolvidos; nunca os códigos (RNF-10)."""
+    logger.info(
+        "bilhetes consultados", extra={"dados": {"sub": utilizador.sub, "contagem": contagem}}
+    )
+
+
+# /bilhetes/meus antes de /bilhetes/{bilhete_id}: as rotas são comparadas por ordem
+@app.get("/bilhetes/meus")
+async def listar_os_meus_bilhetes(utilizador: Passageiro):
+    """RF-24: os bilhetes do passageiro do token, do mais recente para o mais antigo.
+
+    Só com o papel passageiro (RNF-09): sem token 401, sem o papel 403. Só os bilhetes do sub
+    do token, nunca de um parâmetro. Cada um com o código (para o QR), o tipo, o estado
+    calculado neste momento (RF-25), as viagens restantes, o início e o fim da validade em hora
+    de Lisboa (vazios num passe ainda não validado) e o preço pago. Sem bilhetes, lista vazia.
+    """
+    lidos = await run_in_threadpool(repositorio.listar_bilhetes_do_passageiro, utilizador.sub)
+    instante = bilhetes.agora()
+    _registar_consulta(utilizador, len(lidos))
+    return [_consultado(bilhete, instante) for bilhete in lidos]
+
+
+@app.get("/bilhetes/{bilhete_id}")
+async def obter_o_meu_bilhete(bilhete_id: str, utilizador: Passageiro):
+    """RF-24: um bilhete do passageiro do token, com os campos de GET /bilhetes/meus.
+
+    Só com o papel passageiro (RNF-09). O bilhete de outro passageiro dá 404, como o
+    inexistente ou um ID inválido: a resposta não revela que existe.
+    """
+    bilhete_id = _ler_id_bilhete(bilhete_id)
+    bilhete = await run_in_threadpool(
+        repositorio.obter_bilhete_do_passageiro, utilizador.sub, bilhete_id
+    )
+    _registar_consulta(utilizador, 1)
+    return _consultado(bilhete, bilhetes.agora())

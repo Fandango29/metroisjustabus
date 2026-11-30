@@ -8,12 +8,12 @@ tests/integracao/test_integracao_rf22.py.
 import io
 import json
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import dados, pagamento, repositorio
+from app import bilhetes, dados, pagamento, repositorio
 from app.main import app
 from app.observabilidade import FormatadorJSON
 from tests.conftest import SUB_PASSAGEIRO
@@ -21,7 +21,16 @@ from tests.conftest import SUB_PASSAGEIRO
 cliente = TestClient(app)
 
 CHAVE = "3f2b9c1e-7d4a-4b8e-9f00-123456789abc"
-CAMPOS_RESPOSTA = {"id", "codigo", "tipo_id", "estado", "viagens_restantes", "preco_pago_centimos"}
+CAMPOS_RESPOSTA = {
+    "id",
+    "codigo",
+    "tipo_id",
+    "estado",
+    "viagens_restantes",
+    "inicio_validade",
+    "fim_validade",
+    "preco_pago_centimos",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -329,3 +338,32 @@ def test_rf25_repeticao_um_ano_depois_devolve_passe_ainda_emitido(passageiro, re
     repetida = _comprar(passageiro, {"tipo_id": "MENSAL"})
     assert repetida.status_code == 200
     assert repetida.json()["estado"] == "emitido"
+
+
+# RF-24: validade na resposta da compra, em hora de Lisboa (#28)
+
+
+@pytest.mark.parametrize(
+    ("tipo_id", "fim"),
+    [("SIMPLES", "2026-12-01T10:00:00+00:00"), ("DEZ_VIAGENS", "2026-12-31T09:00:00+00:00")],
+)
+def test_rf24_compra_com_viagens_devolve_a_validade_em_hora_de_lisboa(
+    passageiro, relogio, tipo_id, fim
+):
+    bilhete = _comprar(passageiro, {"tipo_id": tipo_id}).json()
+    assert bilhete["inicio_validade"] == "2026-12-01T09:00:00+00:00"
+    assert bilhete["fim_validade"] == fim
+
+
+def test_rf24_compra_no_verao_devolve_a_validade_com_o_offset_de_verao(passageiro, relogio):
+    relogio.agora = datetime(2026, 7, 1, 9, 0, tzinfo=bilhetes.FUSO)
+    bilhete = _comprar(passageiro).json()
+    assert bilhete["inicio_validade"] == "2026-07-01T09:00:00+01:00"
+    assert bilhete["fim_validade"] == "2026-07-01T10:00:00+01:00"
+
+
+@pytest.mark.parametrize("tipo_id", ["DIARIO", "MENSAL"])
+def test_rf24_compra_de_passe_devolve_a_validade_vazia(passageiro, relogio, tipo_id):
+    bilhete = _comprar(passageiro, {"tipo_id": tipo_id}).json()
+    assert bilhete["inicio_validade"] is None
+    assert bilhete["fim_validade"] is None
