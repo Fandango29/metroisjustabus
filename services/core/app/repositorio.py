@@ -286,19 +286,32 @@ def _fim_efetivo(perturbacao):
     return min(fins, default=None)
 
 
+def _termina_depois(perturbacao, instante: datetime) -> bool:
+    """A vigência ainda não acabou no instante: instante < fim efetivo (ou não tem fim).
+
+    É a regra de vigência única (RF-08, RF-12); _SQL_TERMINA_DEPOIS é a mesma regra em SQL.
+    """
+    fim = _fim_efetivo(perturbacao)
+    return fim is None or fim > instante
+
+
 def _pode_estar_ativa(perturbacao, desde: datetime, ate: datetime) -> bool:
     """A perturbação muda o estado e a vigência toca no intervalo [desde, ate]."""
-    fim = _fim_efetivo(perturbacao)
     return (
         perturbacao["tipo"] in _ESTADOS
         and perturbacao["inicio"] <= ate
-        and (fim is None or fim > desde)
+        and _termina_depois(perturbacao, desde)
     )
 
 
-_SQL_PERTURBACOES = """
-    SELECT p.id, p.tipo, p.ambito, p.elemento_id, p.inicio, p.fim_previsto, p.encerrada_em,
-           p.atraso_min,
+# A regra de _termina_depois em SQL, sobre a tabela perturbacoes com o alias p: um só %s
+_SQL_TERMINA_DEPOIS = (
+    "(LEAST(p.fim_previsto, p.encerrada_em) IS NULL"
+    " OR LEAST(p.fim_previsto, p.encerrada_em) > %s)"
+)
+
+# Paragens não servidas de cada perturbação, agregadas na mesma consulta (sem N+1)
+_SQL_AGREGAR_PARAGENS = """
            COALESCE(
                array_agg(n.paragem_id ORDER BY n.paragem_id)
                    FILTER (WHERE n.paragem_id IS NOT NULL),
@@ -306,13 +319,22 @@ _SQL_PERTURBACOES = """
            ) AS paragens_nao_servidas
     FROM perturbacoes p
     LEFT JOIN perturbacao_paragens_nao_servidas n ON n.perturbacao_id = p.id
-    WHERE p.tipo = ANY(%s)
+"""
+
+_SQL_PERTURBACOES = (
+    """
+    SELECT p.id, p.tipo, p.ambito, p.elemento_id, p.inicio, p.fim_previsto, p.encerrada_em,
+           p.atraso_min,"""
+    + _SQL_AGREGAR_PARAGENS
+    + """    WHERE p.tipo = ANY(%s)
       AND p.inicio <= %s
-      AND (LEAST(p.fim_previsto, p.encerrada_em) IS NULL
-           OR LEAST(p.fim_previsto, p.encerrada_em) > %s)
+      AND """
+    + _SQL_TERMINA_DEPOIS
+    + """
     GROUP BY p.id
     ORDER BY p.id
 """
+)
 
 
 def _ler_perturbacoes(desde: datetime, ate: datetime, ligacao=None):
@@ -334,6 +356,135 @@ def _ler_perturbacoes(desde: datetime, ate: datetime, ligacao=None):
         extra={"dados": {"perturbacoes": [p["id"] for p in perturbacoes]}},
     )
     return perturbacoes
+
+
+def situacao(perturbacao, agora: datetime) -> str | None:
+    """RF-12: "ativa" (início <= agora < fim efetivo), "planeada" (começa depois de agora) ou
+    None (encerrada ou já terminou), com a regra de vigência do RF-08 (_termina_depois).
+
+    Uma encerrada nunca conta, mesmo que o agora seja anterior ao encerramento.
+    """
+    if perturbacao["encerrada_em"] is not None or not _termina_depois(perturbacao, agora):
+        return None
+    return "ativa" if perturbacao["inicio"] <= agora else "planeada"
+
+
+# RF-12: consulta pública. Os fragmentos são texto constante; os valores vão sempre em %s.
+_SQL_PERTURBACOES_PUBLICAS = (
+    """
+    SELECT p.id, p.tipo, p.ambito, p.elemento_id, p.descricao, p.inicio, p.fim_previsto,
+           p.encerrada_em, p.atraso_min,"""
+    + _SQL_AGREGAR_PARAGENS
+    + """    WHERE p.encerrada_em IS NULL
+      AND """
+    + _SQL_TERMINA_DEPOIS
+)
+# A linha tem de existir (senão a lista fica vazia, mesmo com periodo); depois, a linha, as
+# suas paragens, as suas viagens e a rede inteira (periodo): 4 parâmetros
+_SQL_FILTRO_LINHA = """
+      AND EXISTS (SELECT 1 FROM linhas l WHERE l.id = %s)
+      AND (p.ambito = 'periodo'
+           OR (p.ambito = 'linha' AND p.elemento_id = %s)
+           OR (p.ambito = 'paragem' AND p.elemento_id IN
+                   (SELECT lp.paragem_id FROM linha_paragens lp WHERE lp.linha_id = %s))
+           OR (p.ambito = 'viagem' AND p.elemento_id IN
+                   (SELECT v.id FROM viagens v WHERE v.linha_id = %s)))"""
+# A paragem tem de existir; depois, a paragem, as linhas que a servem, as viagens que lá
+# passam e o periodo: 4 parâmetros
+_SQL_FILTRO_PARAGEM = """
+      AND EXISTS (SELECT 1 FROM paragens pa WHERE pa.id = %s)
+      AND (p.ambito = 'periodo'
+           OR (p.ambito = 'paragem' AND p.elemento_id = %s)
+           OR (p.ambito = 'linha' AND p.elemento_id IN
+                   (SELECT lp.linha_id FROM linha_paragens lp WHERE lp.paragem_id = %s))
+           OR (p.ambito = 'viagem' AND p.elemento_id IN
+                   (SELECT vh.viagem_id
+                    FROM viagem_horas vh
+                    JOIN linha_paragens lp ON lp.linha_id = vh.linha_id AND lp.ordem = vh.ordem
+                    WHERE lp.paragem_id = %s)))"""
+
+
+def _elementos_da_linha(linha_id: str):
+    """Em memória: (paragens, viagens) da linha, para o filtro por linha."""
+    paragens = {p["id"] for p in dados.PARAGENS_POR_LINHA.get(linha_id, [])}
+    viagens = {v["id"] for v in dados.VIAGENS if v["linha_id"] == linha_id}
+    return paragens, viagens
+
+
+def _elementos_da_paragem(paragem_id: str):
+    """Em memória: (linhas, viagens) que passam na paragem, para o filtro por paragem."""
+    linhas = {
+        linha_id
+        for linha_id, paragens in dados.PARAGENS_POR_LINHA.items()
+        if any(p["id"] == paragem_id for p in paragens)
+    }
+    viagens = {
+        v["id"] for v in dados.VIAGENS if any(h["paragem_id"] == paragem_id for h in v["horas"])
+    }
+    return linhas, viagens
+
+
+def _no_filtro(perturbacao, ambito_proprio: str, elemento_id: str, outros) -> bool:
+    """O âmbito da perturbação está dentro do filtro: a rede inteira, o próprio elemento ou
+    um elemento relacionado (outros: {âmbito: IDs})."""
+    ambito = perturbacao["ambito"]
+    if ambito == "periodo":
+        return True
+    if ambito == ambito_proprio:
+        return perturbacao["elemento_id"] == elemento_id
+    return perturbacao["elemento_id"] in outros.get(ambito, set())
+
+
+def _filtrar_em_memoria(linha: str | None, paragem: str | None):
+    """Mesma regra da consulta SQL: um filtro com um ID que não existe dá lista vazia."""
+    if linha is not None and not any(li["id"] == linha for li in dados.LINHAS):
+        return []
+    if paragem is not None and not any(p["id"] == paragem for p in dados.PARAGENS):
+        return []
+    perturbacoes = list(dados.PERTURBACOES)
+    if linha is not None:
+        paragens, viagens = _elementos_da_linha(linha)
+        relacionados = {"paragem": paragens, "viagem": viagens}
+        perturbacoes = [p for p in perturbacoes if _no_filtro(p, "linha", linha, relacionados)]
+    if paragem is not None:
+        linhas, viagens = _elementos_da_paragem(paragem)
+        relacionados = {"linha": linhas, "viagem": viagens}
+        perturbacoes = [
+            p for p in perturbacoes if _no_filtro(p, "paragem", paragem, relacionados)
+        ]
+    return perturbacoes
+
+
+def obter_perturbacoes_publicas(
+    agora: datetime, linha: str | None = None, paragem: str | None = None
+):
+    """RF-12: perturbações ativas e planeadas em agora, com os filtros dados.
+
+    Devolve [(perturbação, "ativa" | "planeada")] por início e depois id. A linha inclui as
+    suas paragens e viagens; a paragem inclui as linhas que a servem e as viagens que lá
+    passam; o periodo (rede inteira) entra sempre, desde que a linha ou a paragem do filtro
+    exista: um ID inexistente dá lista vazia. Com os dois filtros, tem de cumprir ambos.
+    Na base de dados é uma só consulta; a decisão final é sempre a de situacao().
+    """
+    url = _url_base_dados()
+    if not url:
+        candidatas = _filtrar_em_memoria(linha, paragem)
+    else:
+        sql, parametros = _SQL_PERTURBACOES_PUBLICAS, [agora]
+        if linha is not None:
+            sql += _SQL_FILTRO_LINHA
+            parametros += [linha] * 4
+        if paragem is not None:
+            sql += _SQL_FILTRO_PARAGEM
+            parametros += [paragem] * 4
+        sql += "\n    GROUP BY p.id"
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            candidatas = ligacao.execute(sql, tuple(parametros)).fetchall()
+    resultado = [(p, situacao(p, agora)) for p in candidatas]
+    return sorted(
+        ((p, estado) for p, estado in resultado if estado is not None),
+        key=lambda par: (par[0]["inicio"], par[0]["id"]),
+    )
 
 
 def _afeta(perturbacao, viagem_id: str, linha_id: str, paragens) -> bool:

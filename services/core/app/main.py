@@ -230,6 +230,48 @@ def proximas_passagens(paragem_id: str, limite: str | None = None, a_partir_de: 
     return passagens
 
 
+_MENSAGEM_FILTRO = {
+    "linha": "Linha inválida: usar o ID de uma linha (até 20 caracteres)",
+    "paragem": "Paragem inválida: usar o ID de uma paragem (até 20 caracteres)",
+}
+
+
+def _ler_id_filtro(texto: str, nome: str) -> str:
+    """ID de um filtro da query string; fora do formato dá 422 sem repetir o valor."""
+    if not perturbacoes.id_valido(texto):
+        raise HTTPException(status_code=422, detail=_MENSAGEM_FILTRO[nome])
+    return texto
+
+
+@app.get("/perturbacoes")
+def consultar_perturbacoes(linha: str | None = None, paragem: str | None = None):
+    """RF-12: perturbações ativas e planeadas, com filtros opcionais por linha e paragem.
+
+    Consulta pública, sem conta (A-22). Ficam as não encerradas cujo fim efetivo ainda não
+    passou, com a regra de vigência do RF-08 em hora de Lisboa: "ativa" se início <= agora,
+    "planeada" se começa depois. Ordem: início e depois id. `linha` também devolve as
+    perturbações das paragens e viagens da linha; `paragem` também as das linhas que a servem
+    e das viagens que lá passam; as de âmbito periodo (rede inteira) entram sempre. Os dois
+    filtros juntos têm de se cumprir ambos. Sem resultados dá uma lista vazia, e um ID de
+    linha ou paragem inexistente também, mesmo com perturbações de âmbito periodo; ID fora do
+    formato dá 422.
+    """
+    linha_id = None if linha is None else _ler_id_filtro(linha, "linha")
+    paragem_id = None if paragem is None else _ler_id_filtro(paragem, "paragem")
+    encontradas = repositorio.obter_perturbacoes_publicas(_agora(), linha_id, paragem_id)
+    logger.info(
+        "perturbações consultadas",
+        extra={
+            "dados": {
+                "linha_id": linha_id,
+                "paragem_id": paragem_id,
+                "perturbacoes": len(encontradas),
+            }
+        },
+    )
+    return [perturbacoes.representacao_publica(p, estado) for p, estado in encontradas]
+
+
 def _ler_id_perturbacao(texto: str) -> int:
     """ID de perturbação do caminho; o que não for um ID possível dá 404 sem o repetir."""
     if _FORMATO_ID_PERTURBACAO.fullmatch(texto) and int(texto) <= _MAX_ID_PERTURBACAO:
