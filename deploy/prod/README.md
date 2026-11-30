@@ -195,6 +195,7 @@ Os scripts do Bilhetes aplicam-se da mesma forma, no `bilhetes-db` e a partir de
 cd ~/metroisjustabus-prod
 docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/02-tipos-ilimitados-so-passes.sql
 docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/03-primeira-validacao.sql
+docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/04-outbox.sql
 ```
 
 | Script | Issue | Sem ele |
@@ -202,6 +203,7 @@ docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES
 | `03-linhas-ativas.sql` | #9 (RF-03, A-15) | `GET /api/core/paragens/{id}` dá 500 |
 | `init-db-bilhetes/02-tipos-ilimitados-so-passes.sql` | #25 (RF-21, A-01) | Nada falha: a API recusa os tipos ilimitados que não são passes, mas a base deixa de ter a mesma regra como defesa |
 | `init-db-bilhetes/03-primeira-validacao.sql` | #27 (RF-25, A-01) | `POST /api/bilhetes/bilhetes` dá 500 (falta a coluna `primeira_validacao_em`): aplicar antes de promover o Bilhetes |
+| `init-db-bilhetes/04-outbox.sql` | #59 (RF-22, RNF-04) | `POST /api/bilhetes/bilhetes` dá 500 (falta a tabela `outbox`, e a compra é desfeita): aplicar antes de promover o Bilhetes. Só cria a tabela e o índice novos, por isso pode ser aplicado antes, com o Bilhetes atual a correr |
 
 ## Variáveis novas de um serviço
 

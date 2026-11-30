@@ -45,11 +45,14 @@ O `03-linhas-ativas.sql` (#9, A-15) acrescenta a coluna `ativa` às linhas e é 
 ```bash
 docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/02-tipos-ilimitados-so-passes.sql
 docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/03-primeira-validacao.sql
+docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/04-outbox.sql
 ```
 
 O `02-tipos-ilimitados-so-passes.sql` (#25, RF-21) acrescenta à tabela `tipos_bilhete` a regra "viagens ilimitadas só nos passes" (mês civil ou pelo menos 1440 minutos) e é idempotente. A API do Bilhetes já aplica a regra; sem o script, só falta a defesa na base, e nada dá erro. Aplica-se antes ou depois do deploy do Bilhetes que traz a RF-21.
 
 O `03-primeira-validacao.sql` (#27, RF-25) acrescenta à tabela `bilhetes` a coluna `primeira_validacao_em` e escreve a validade (`inicio_validade`, `fim_validade`) dos bilhetes com viagens comprados antes da #27, que começa na compra. É idempotente. Aplica-se **antes** do deploy do Bilhetes que traz a #27: sem a coluna, `POST /bilhetes` dá 500.
+
+O `04-outbox.sql` (#59, RF-22, RNF-04) cria a tabela `outbox` do Bilhetes, igual à do Core, onde a compra escreve o evento `BilheteEmitido`. Só cria a tabela e o índice se não existirem, e não toca nas outras tabelas, por isso pode ser aplicado a qualquer momento, também antes do merge da #59. Aplica-se **antes** do deploy do Bilhetes que traz a #59: sem a tabela, a escrita do evento falha, a transação da compra é desfeita e `POST /bilhetes` dá 500.
 
 ## RabbitMQ
 
