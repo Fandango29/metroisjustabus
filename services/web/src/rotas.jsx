@@ -1,0 +1,26 @@
+// Rotas da Web App, todas dentro do Layout comum. Uma página nova entra aqui (e, se for para
+// o menu, também na NAVEGACAO do Layout). Os links constroem-se com utils/caminhos.js.
+import { Route, Routes } from 'react-router'
+import Layout from './componentes/Layout.jsx'
+import Inicio from './paginas/Inicio.jsx'
+import Linha from './paginas/Linha.jsx'
+import Linhas from './paginas/Linhas.jsx'
+import NaoEncontrada from './paginas/NaoEncontrada.jsx'
+import Paragem from './paginas/Paragem.jsx'
+import Viagem from './paginas/Viagem.jsx'
+
+export default function RotasApp() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Inicio />} />
+        {/* Consultas públicas, sem conta (A-22) */}
+        <Route path="linhas" element={<Linhas />} />
+        <Route path="linhas/:linhaId" element={<Linha />} />
+        <Route path="paragens/:paragemId" element={<Paragem />} />
+        <Route path="viagens/:viagemId" element={<Viagem />} />
+        <Route path="*" element={<NaoEncontrada />} />
+      </Route>
+    </Routes>
+  )
+}
