@@ -28,7 +28,7 @@ Regras da arquitetura:
 - Todos os eventos seguem a convenção em `docs/convencao-eventos.md` (exchange, routing keys, envelope, correlation_id, idempotência e versões).
 - Publicação de eventos pelo padrão outbox; entrega pelo menos uma vez; consumidores idempotentes.
 - Pedidos de compra com chave de idempotência (RF-23).
-- Os serviços validam o token JWT emitido pelo Keycloak nos endpoints protegidos.
+- Os serviços validam o token JWT emitido pelo Keycloak nos endpoints protegidos (ver "Autenticação e autorização").
 - Todos os serviços expõem `GET /health` (RNF-12) e `GET /version` com o SHA do commit (RNF-17).
 
 ## Produção (`deploy/prod/`, VM `metro-prod`, 10.17.0.186)
@@ -69,6 +69,32 @@ Ambiente de dev completo:
 cd deploy/dev
 docker compose up -d --build
 ```
+
+## Autenticação e autorização (RNF-09)
+
+O Core valida os tokens em `app/autenticacao.py` (primeira rota protegida: #14). Um endpoint protegido declara o papel numa dependência:
+
+```python
+from typing import Annotated
+from fastapi import Depends
+from app.autenticacao import Utilizador, exigir_papel
+
+Staff = Annotated[Utilizador, Depends(exigir_papel("staff"))]
+
+@app.post("/perturbacoes", status_code=201)
+async def registar_perturbacao(pedido: Request, utilizador: Staff): ...
+```
+
+- Token no cabeçalho `Authorization: Bearer`. Só RS256, com a chave do JWKS do realm escolhida pelo `kid`. `alg` none e HS* são recusados antes de ir buscar chaves.
+- Chaves em cache durante 10 min. Um `kid` desconhecido renova o JWKS, no máximo uma vez a cada 30 s.
+- Valida-se `exp`, `iat` e `nbf` (30 s de tolerância), `iss`, `typ: "Bearer"` (recusa ID tokens) e `azp` (o cliente que pediu o token). O `aud` não se valida, porque o realm não tem mapper de audiência. Os papéis vêm de `realm_access.roles` (`passageiro`, `staff`, `administrador`).
+- Variáveis (só URLs e nomes): `KEYCLOAK_ISSUER` é o URL público do realm, igual ao `iss` dos tokens. `KEYCLOAK_JWKS_URL` é o URL interno de onde se leem as chaves. `KEYCLOAK_CLIENTE` tem `web` por omissão. Em produção, o issuer vem do `URL_PUBLICO`.
+- Respostas: sem token ou com token inválido, 401, sempre com a mesma mensagem, sem dizer o motivo. Sem o papel, 403. Sem configuração ou sem chaves, 503 (falha fechada). As rotas públicas não dependem do Keycloak.
+- Nunca se regista o token nem os cabeçalhos. Uma recusa regista só a classe do erro. Cada escrita do staff deixa um log de auditoria com `sub`, `acao` e o ID (o `correlation_id` entra pelo formatador).
+- Testes sem Keycloak: `tests/conftest.py` (fixtures `jwks`, `emissor`, `staff`) e `tests/tokens.py` (par RSA gerado nos testes, `Emissor.token(**campos)`, `SEM` para tirar um campo). Importar sempre como `tests.tokens`.
+- Para outro serviço Python proteger rotas, copia-se `app/autenticacao.py` (o build só vê a pasta do serviço) e acrescentam-se as mesmas variáveis no compose.
+
+Escrita das perturbações (RF-10, RF-11): cada escrita corre numa transação. `repositorio._depois_de_escrever(ligacao, acao, perturbacao)` é o ponto único, dentro dessa transação, onde a #16 (RF-13) vai escrever o `PerturbacaoAlterada` no outbox. As perturbações nunca se apagam.
 
 ## Logs e ID de correlação (RNF-12)
 

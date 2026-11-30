@@ -193,6 +193,16 @@ O ficheiro só chega a `~/metroisjustabus-prod/init-db/` num arranque. Antes dis
 | --- | --- | --- |
 | `03-linhas-ativas.sql` | #9 (RF-03, A-15) | `GET /api/core/paragens/{id}` dá 500 |
 
+## Variáveis novas de um serviço
+
+A promoção só troca a imagem: o `docker-compose.yml` da pasta fixa só muda num arranque. Quando um serviço passa a precisar de variáveis novas, primeiro corre-se o arranque com os SHAs em produção (traz o compose novo) e só depois se promove a versão nova.
+
+| Variáveis | Issue | Sem o compose novo |
+| --- | --- | --- |
+| `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_CLIENTE` no `core` | #14 (RF-10, RF-11, RNF-09) | As rotas do staff (`/api/core/perturbacoes…`) dão 503. As consultas e o smoke test continuam bem, por isso a promoção não falha. |
+
+O issuer do Core é `${URL_PUBLICO}/auth/realms/metroisjustabus`, o mesmo que o `arrancar.sh` verifica no fim. Ao mudar o `URL_PUBLICO` (HTTPS), o arranque atualiza o Keycloak e o Core juntos.
+
 ## Se a VM reiniciar
 
 Não é preciso fazer nada: todos os contentores têm `restart: unless-stopped` e voltam com o Docker. Os dados estão nos volumes `metroisjustabus-prod_*-dados`.
