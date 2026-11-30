@@ -195,6 +195,7 @@ Os scripts do Bilhetes aplicam-se da mesma forma, no `bilhetes-db` e a partir de
 cd ~/metroisjustabus-prod
 docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/02-tipos-ilimitados-so-passes.sql
 docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/03-primeira-validacao.sql
+docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/04-outbox.sql
 ```
 
 | Script | Issue | Sem ele |
@@ -202,6 +203,7 @@ docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES
 | `03-linhas-ativas.sql` | #9 (RF-03, A-15) | `GET /api/core/paragens/{id}` dá 500 |
 | `init-db-bilhetes/02-tipos-ilimitados-so-passes.sql` | #25 (RF-21, A-01) | Nada falha: a API recusa os tipos ilimitados que não são passes, mas a base deixa de ter a mesma regra como defesa |
 | `init-db-bilhetes/03-primeira-validacao.sql` | #27 (RF-25, A-01) | `POST /api/bilhetes/bilhetes` dá 500 (falta a coluna `primeira_validacao_em`): aplicar antes de promover o Bilhetes |
+| `init-db-bilhetes/04-outbox.sql` | #59 (RF-22, RNF-04) | `POST /api/bilhetes/bilhetes` dá 500 (falta a tabela `outbox`, e a compra é desfeita): aplicar antes de promover o Bilhetes. Só cria a tabela e o índice novos, por isso pode ser aplicado antes, com o Bilhetes atual a correr |
 
 ## Variáveis novas de um serviço
 
@@ -212,6 +214,9 @@ A promoção só troca a imagem: o `docker-compose.yml` da pasta fixa só muda n
 | `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_CLIENTE` no `core` | #14 (RF-10, RF-11, RNF-09) | As rotas do staff (`/api/core/perturbacoes…`) dão 503. As consultas e o smoke test continuam bem, por isso a promoção não falha. |
 | `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_CLIENTE` no `bilhetes` e nas `notificacoes` | #24 (RF-51, RNF-09) | Hoje nada, porque estes serviços ainda não têm rotas protegidas. As que vierem (#25 a #28) dão 503 até haver um arranque com o compose novo. As rotas públicas e o smoke test não dependem delas. |
 | `RABBITMQ_URL` no `core` | #16 (RF-13, RNF-04) | O Core responde e aceita as escritas, mas o relay não arranca (aviso `sem RABBITMQ_URL` nos logs). Os eventos `PerturbacaoAlterada` ficam na tabela `outbox` e só saem depois de um arranque com o compose novo. O smoke test passa, por isso a promoção não falha e a falta não se nota. |
+| `RABBITMQ_URL` no `bilhetes` | #59 (RF-22, RNF-04) | O Bilhetes vende bilhetes, mas o relay não arranca (aviso `sem RABBITMQ_URL` nos logs). Os eventos `BilheteEmitido` ficam na tabela `outbox` do `bilhetes-db` e só saem depois de um arranque com o compose novo. O smoke test passa, por isso a promoção não falha e a falta não se nota. |
+
+**Antes de promover o primeiro Bilhetes da #59**, correr o arranque com os SHAs que estão em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)), pela mesma razão do Core abaixo: é esse arranque que leva o `RABBITMQ_URL` do `bilhetes` ao compose da pasta fixa. Não há segredo novo. Aplicar também o `init-db-bilhetes/04-outbox.sql` antes de promover (ver acima). Para confirmar que a variável chegou, sem mostrar a password: `docker compose exec bilhetes printenv RABBITMQ_URL | sed 's/:[^:@]*@/:***@/'`.
 
 **Antes de promover o primeiro Core da #16**, correr o arranque com os SHAs que estão em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)). É esse arranque que leva o `RABBITMQ_URL` ao compose da pasta fixa. O valor monta-se a partir do `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` que o `.env` já tem; não há segredo novo. Para confirmar que chegou, sem mostrar a password: `docker compose exec core printenv RABBITMQ_URL | sed 's/:[^:@]*@/:***@/'`.
 

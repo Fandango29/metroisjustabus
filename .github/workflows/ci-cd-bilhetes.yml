@@ -29,4 +29,6 @@ jobs:
       # Testes de integração com o PostgreSQL real (#25): a mesma imagem do bilhetes-db do dev
       init_db_testes: deploy/dev/init-db-bilhetes
       imagem_postgres_testes: postgres:16.16
+      # Testes do relay do outbox com o RabbitMQ (#59): a mesma imagem do rabbitmq do dev
+      imagem_rabbitmq_testes: rabbitmq:4.1.8-management
     secrets: inherit

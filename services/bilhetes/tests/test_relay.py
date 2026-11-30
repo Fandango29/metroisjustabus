@@ -1,4 +1,9 @@
-"""RF-13, RNF-04, RNF-01: relay do outbox, sem broker real.
+"""RNF-04, RNF-01: relay do outbox, sem broker real.
+
+Cópia igual no Core e no Bilhetes, como o app/relay.py que testa (scripts/verificar-copias.sh):
+o tipo do evento e a routing key vêm do app/eventos.py de cada serviço, e cada serviço testa o
+seu ROUTING_KEYS à parte (test_rf13_outbox.py no Core, test_rf22_bilhete_emitido.py no
+Bilhetes).
 
 O outbox é o de memória (OutboxMemoria sobre dados.OUTBOX) e o broker é um publicador falso,
 exceto no teste dos logs, que usa o PublicadorRabbit contra uma porta fechada. O relay contra
@@ -15,25 +20,28 @@ import pytest
 from fastapi.testclient import TestClient
 from pika.exceptions import AMQPConnectionError, NackError
 
-from app import dados, relay
+from app import dados, eventos, relay
 from app.main import app
 from app.observabilidade import FormatadorJSON
 from app.relay import OutboxMemoria, PublicadorRabbit, Relay, publicar_lote
+
+# O primeiro tipo de evento do serviço (PerturbacaoAlterada no Core, BilheteEmitido no Bilhetes)
+TIPO = next(iter(eventos.ROUTING_KEYS))
 
 
 def _linha(numero):
     evento_id = f"00000000-0000-4000-8000-{numero:012d}"
     return {
         "evento_id": evento_id,
-        "tipo": "PerturbacaoAlterada",
+        "tipo": TIPO,
         "conteudo": {
             "id_evento": evento_id,
-            "tipo": "PerturbacaoAlterada",
+            "tipo": TIPO,
             "versao": 1,
             "ocorrido_em": "2026-12-02T08:00:00Z",
-            "origem": "core",
+            "origem": eventos.ORIGEM,
             "correlation_id": f"pedido-{numero}",
-            "dados": {"perturbacao_id": numero, "acao": "registada"},
+            "dados": {"numero": numero},
         },
         "publicado_em": None,
     }
@@ -89,7 +97,7 @@ def relay_memoria(publicador):
     return Relay(OutboxMemoria(), publicador, aleatorio=lambda: 0.0)
 
 
-def test_rf13_relay_publica_e_marca_depois_da_confirmacao(relay_memoria, publicador):
+def test_rnf04_relay_publica_e_marca_depois_da_confirmacao(relay_memoria, publicador):
     dados.OUTBOX.extend(_linha(n) for n in range(3))
     assert relay_memoria.passo() == relay.INTERVALO_S
     assert publicador.publicadas == [_linha(n)["evento_id"] for n in range(3)]
@@ -99,7 +107,7 @@ def test_rf13_relay_publica_e_marca_depois_da_confirmacao(relay_memoria, publica
     assert len(publicador.publicadas) == 3
 
 
-def test_rf13_relay_publica_por_ordem_e_em_lotes(publicador):
+def test_rnf04_relay_publica_por_ordem_e_em_lotes(publicador):
     dados.OUTBOX.extend(_linha(n) for n in range(5))
     relay_lotes = Relay(OutboxMemoria(), publicador, limite=2)
     assert relay_lotes.passo() == 0.0  # lote cheio: segue logo
@@ -109,7 +117,7 @@ def test_rf13_relay_publica_por_ordem_e_em_lotes(publicador):
     assert publicador.publicadas == [_linha(n)["evento_id"] for n in range(5)]
 
 
-def test_rf13_relay_com_nack_a_meio_marca_so_as_confirmadas(relay_memoria, publicador):
+def test_rnf04_relay_com_nack_a_meio_marca_so_as_confirmadas(relay_memoria, publicador):
     dados.OUTBOX.extend(_linha(n) for n in range(3))
     publicador.recusar = {_linha(1)["evento_id"]}
     assert relay_memoria.passo() == relay.ESPERA_INICIAL_S
@@ -120,7 +128,7 @@ def test_rf13_relay_com_nack_a_meio_marca_so_as_confirmadas(relay_memoria, publi
     assert publicador.publicadas == [_linha(n)["evento_id"] for n in range(3)]
 
 
-def test_rf13_publicar_lote_relanca_o_erro_depois_de_marcar(publicador):
+def test_rnf04_publicar_lote_relanca_o_erro_depois_de_marcar(publicador):
     dados.OUTBOX.extend(_linha(n) for n in range(2))
     publicador.ligado = True
     publicador.recusar = {_linha(1)["evento_id"]}
@@ -181,7 +189,7 @@ def test_rnf01_erro_da_base_tambem_espera_e_nao_mata_o_relay(publicador):
 def _capturar_logs():
     fluxo = io.StringIO()
     tratador = logging.StreamHandler(fluxo)
-    tratador.setFormatter(FormatadorJSON("core"))
+    tratador.setFormatter(FormatadorJSON("relay-testes"))
     raiz = logging.getLogger()
     raiz.addHandler(tratador)
     nivel = raiz.level
@@ -191,7 +199,7 @@ def _capturar_logs():
 
 def test_rnf11_logs_do_broker_em_baixo_sem_url_nem_password():
     # Porta 1 do loopback: ligação recusada logo, com o pika verdadeiro
-    url = "amqp://utilizador-rf13:password-que-nao-aparece@127.0.0.1:1/"
+    url = "amqp://utilizador-relay:password-que-nao-aparece@127.0.0.1:1/"
     dados.OUTBOX.append(_linha(1))
     fluxo, repor = _capturar_logs()
     try:
@@ -205,7 +213,7 @@ def test_rnf11_logs_do_broker_em_baixo_sem_url_nem_password():
     assert [aviso["nivel"] for aviso in avisos] == ["WARNING"]
     assert avisos[0]["componente"] == "broker"
     assert avisos[0]["erro"] == "AMQPConnectionError"
-    for proibido in ("password-que-nao-aparece", "utilizador-rf13", "amqp://", "127.0.0.1"):
+    for proibido in ("password-que-nao-aparece", "utilizador-relay", "amqp://", "127.0.0.1"):
         assert proibido not in texto
     assert _por_publicar() == [_linha(1)["evento_id"]]
 
@@ -270,7 +278,7 @@ def ligacoes(monkeypatch):
     return criadas
 
 
-def test_rf13_publicador_declara_a_exchange_com_confirms_e_sem_filas(ligacoes):
+def test_rnf04_publicador_declara_a_exchange_com_confirms_e_sem_filas(ligacoes):
     publicador = PublicadorRabbit("amqp://u:p@rabbitmq:5672/")
     assert publicador.ligado is False
     publicador.ligar()
@@ -290,7 +298,7 @@ def test_rf13_publicador_declara_a_exchange_com_confirms_e_sem_filas(ligacoes):
     publicador.fechar()  # fechar duas vezes não dá erro
 
 
-def test_rf13_publicador_mensagem_persistente_com_as_propriedades_da_convencao(ligacoes):
+def test_rnf04_publicador_mensagem_persistente_com_as_propriedades_da_convencao(ligacoes):
     publicador = PublicadorRabbit("amqp://u:p@rabbitmq:5672/")
     publicador.ligar()
     linha = _linha(7)
@@ -298,14 +306,15 @@ def test_rf13_publicador_mensagem_persistente_com_as_propriedades_da_convencao(l
     publicador.publicar(linha)
     _, (exchange, routing_key, corpo, propriedades), _ = ligacoes[0].canal.chamadas[-1]
     assert exchange == "metro.eventos"
-    assert routing_key == "core.perturbacao.alterada"
+    # O valor literal de cada serviço é testado à parte (ver o docstring do módulo)
+    assert routing_key == eventos.ROUTING_KEYS[TIPO]
     assert json.loads(corpo.decode("utf-8")) == linha["conteudo"]
     assert "Obras na Estação".encode() in corpo
     assert propriedades.delivery_mode == pika.DeliveryMode.Persistent.value
     assert propriedades.content_type == "application/json"
     assert propriedades.message_id == linha["evento_id"]
     assert propriedades.correlation_id == "pedido-7"
-    assert propriedades.type == "PerturbacaoAlterada"
+    assert propriedades.type == TIPO
 
 
 # Arranque do relay (lifespan) e a thread
@@ -319,20 +328,20 @@ def test_rnf01_sem_rabbitmq_url_o_relay_nao_arranca_e_avisa(monkeypatch, caplog)
     assert "sem RABBITMQ_URL" in caplog.text
 
 
-def test_rf13_sem_base_de_dados_o_relay_nao_arranca(monkeypatch):
+def test_rnf04_sem_base_de_dados_o_relay_nao_arranca(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("RABBITMQ_URL", "amqp://u:p@rabbitmq:5672/")
     assert relay.arrancar() is None
 
 
-def test_rnf01_core_arranca_e_responde_sem_broker(monkeypatch):
+def test_rnf01_servico_arranca_e_responde_sem_broker(monkeypatch):
     """O lifespan corre (TestClient como context manager) e o /health não depende do broker."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with TestClient(app) as cliente:
         assert cliente.get("/health").json() == {"status": "ok"}
 
 
-def test_rf13_arrancar_inicia_a_thread_e_parar_termina(monkeypatch):
+def test_rnf04_arrancar_inicia_a_thread_e_parar_termina(monkeypatch):
     criados = []
 
     class RelayFalso:
@@ -354,7 +363,7 @@ def test_rf13_arrancar_inicia_a_thread_e_parar_termina(monkeypatch):
     assert isinstance(instancia.publicador, PublicadorRabbit)
 
 
-def test_rf13_thread_do_relay_publica_e_para(publicador):
+def test_rnf04_thread_do_relay_publica_e_para(publicador):
     dados.OUTBOX.extend(_linha(n) for n in range(3))
     relay_thread = Relay(OutboxMemoria(), publicador)
     relay_thread.iniciar()
@@ -382,7 +391,7 @@ def test_rnf01_thread_com_broker_em_baixo_para_sem_esperar_o_fim_da_espera(publi
     assert time.monotonic() - inicio < relay.ESPERA_INICIAL_S + 0.5
 
 
-def test_rf13_ligacao_perdida_durante_a_espera_fecha_e_volta_a_ligar(publicador):
+def test_rnf04_ligacao_perdida_durante_a_espera_fecha_e_volta_a_ligar(publicador):
     relay_espera = Relay(OutboxMemoria(), publicador)
     publicador.ligado = True
 

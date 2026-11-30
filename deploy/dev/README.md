@@ -45,11 +45,14 @@ O `03-linhas-ativas.sql` (#9, A-15) acrescenta a coluna `ativa` às linhas e é 
 ```bash
 docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/02-tipos-ilimitados-so-passes.sql
 docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/03-primeira-validacao.sql
+docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/04-outbox.sql
 ```
 
 O `02-tipos-ilimitados-so-passes.sql` (#25, RF-21) acrescenta à tabela `tipos_bilhete` a regra "viagens ilimitadas só nos passes" (mês civil ou pelo menos 1440 minutos) e é idempotente. A API do Bilhetes já aplica a regra; sem o script, só falta a defesa na base, e nada dá erro. Aplica-se antes ou depois do deploy do Bilhetes que traz a RF-21.
 
 O `03-primeira-validacao.sql` (#27, RF-25) acrescenta à tabela `bilhetes` a coluna `primeira_validacao_em` e escreve a validade (`inicio_validade`, `fim_validade`) dos bilhetes com viagens comprados antes da #27, que começa na compra. É idempotente. Aplica-se **antes** do deploy do Bilhetes que traz a #27: sem a coluna, `POST /bilhetes` dá 500.
+
+O `04-outbox.sql` (#59, RF-22, RNF-04) cria a tabela `outbox` do Bilhetes, igual à do Core, onde a compra escreve o evento `BilheteEmitido`. Só cria a tabela e o índice se não existirem, e não toca nas outras tabelas, por isso pode ser aplicado a qualquer momento, também antes do merge da #59. Aplica-se **antes** do deploy do Bilhetes que traz a #59: sem a tabela, a escrita do evento falha, a transação da compra é desfeita e `POST /bilhetes` dá 500.
 
 ## RabbitMQ
 
@@ -57,8 +60,8 @@ O `03-primeira-validacao.sql` (#27, RF-25) acrescenta à tabela `bilhetes` a col
 - **Portas:**
   - `15672` (interface de gestão) está publicada: `http://10.17.0.206:15672`, utilizador `metro`.
   - `5672` (AMQP) está publicada só em `127.0.0.1`. Os serviços chegam ao broker pela rede do compose (`rabbitmq:5672`) e ninguém precisa de AMQP do portátil para a metro-dev. No portátil, o loopback deixa correr um serviço fora do Docker contra o broker local.
-- **`RABBITMQ_URL`:** o compose monta-o no Core, no Bilhetes e nas Notificações a partir de `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` (`amqp://metro:<password>@rabbitmq:5672/`, vhost `/`). O Core usa-o desde a #16: o relay do outbox publica o `PerturbacaoAlterada` na exchange `metro.eventos`. O Bilhetes e as Notificações ainda não o usam. Nenhum serviço o escreve nos logs, porque tem a password (RNF-11).
-- **Broker em baixo (RNF-01):** o Core não depende do `rabbitmq` para arrancar nem para responder. Os eventos ficam na tabela `outbox` e saem quando o broker volta. Nos logs do Core aparece `relay do outbox sem conseguir publicar`, com a classe do erro e a espera até à tentativa seguinte. Para ver o que falta publicar: `docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM outbox WHERE publicado_em IS NULL"'`.
+- **`RABBITMQ_URL`:** o compose monta-o no Core, no Bilhetes e nas Notificações a partir de `RABBITMQ_DEFAULT_USER`/`RABBITMQ_DEFAULT_PASS` (`amqp://metro:<password>@rabbitmq:5672/`, vhost `/`). O Core usa-o desde a #16: o relay do outbox publica o `PerturbacaoAlterada` na exchange `metro.eventos`. O Bilhetes usa-o desde a #59, com o mesmo relay, para o `BilheteEmitido`. As Notificações ainda não o usam. Nenhum serviço o escreve nos logs, porque tem a password (RNF-11).
+- **Broker em baixo (RNF-01):** o Core e o Bilhetes não dependem do `rabbitmq` para arrancar nem para responder: o Core aceita as escritas do staff e o Bilhetes vende bilhetes. Os eventos ficam na tabela `outbox` de cada serviço e saem quando o broker volta. Nos logs aparece `relay do outbox sem conseguir publicar`, com a classe do erro e a espera até à tentativa seguinte. Para ver o que falta publicar (no Bilhetes, trocar `core-db` por `bilhetes-db`): `docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM outbox WHERE publicado_em IS NULL"'`.
 - O exchange, as filas e as dead-letter queues seguem a [convenção de eventos](../../docs/convencao-eventos.md) e são declarados pelos serviços (a declaração é idempotente), não pelo deploy.
 
 ### Volume criado com outra password

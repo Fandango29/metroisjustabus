@@ -295,7 +295,7 @@ Setas cheias: pedidos HTTP síncronos. Tracejadas: chaves do Keycloak e eventos.
 - **Nenhuma base partilhada.** Cada serviço só lê a sua base; o que outro serviço precisa chega por REST ou por evento.
 - **Falhas isoladas (RNF-01).** Os upstreams do nginx de produção usam `resolve`: o nginx arranca e responde mesmo com um serviço em baixo, e só as rotas desse serviço dão erro. O Core responde e aceita escritas com o RabbitMQ em baixo (os eventos ficam no outbox), e as rotas públicas não dependem do Keycloak.
 
-O que ainda não existe: `HorárioAlterado` e `ViagemCancelada` (Core), `BilheteEmitido` e `BilheteValidado` (Bilhetes), os consumidores das Notificações e as chamadas REST entre serviços.
+O que ainda não existe: `HorárioAlterado` e `ViagemCancelada` (Core), `BilheteValidado` (Bilhetes), os consumidores das Notificações e as chamadas REST entre serviços.
 
 ### 2.3.3 Ambientes
 
@@ -381,7 +381,7 @@ Fonte: `services/core/app/autenticacao.py`.
 
 ## 2.5 Comunicação por eventos (RabbitMQ, outbox, idempotência)
 
-Todos os eventos seguem `docs/convencao-eventos.md`, acordada pelo grupo (#42). O único evento já publicado é o `PerturbacaoAlterada` do Core (RF-13, #16).
+Todos os eventos seguem `docs/convencao-eventos.md`, acordada pelo grupo (#42). Há dois eventos publicados: o `PerturbacaoAlterada` do Core (RF-13, #16) e o `BilheteEmitido` do Bilhetes (RF-22, #59), com o mesmo mecanismo.
 
 ### 2.5.1 O evento `PerturbacaoAlterada`
 
@@ -392,7 +392,7 @@ Todos os eventos seguem `docs/convencao-eventos.md`, acordada pelo grupo (#42). 
 | Quando | Em cada escrita de uma perturbação: `registada`, `alterada`, `encerrada`. Encerrar uma perturbação já encerrada não gera evento |
 | Mensagem | Persistente, `content_type: application/json`; propriedades AMQP `message_id` = `id_evento`, `correlation_id`, `type` = `tipo` |
 
-Envelope (igual em todos os eventos; fonte: `services/core/app/eventos.py`):
+Envelope (igual em todos os eventos; fonte: `app/envelope.py`, igual no Core e no Bilhetes, e os dados em `services/core/app/eventos.py`):
 
 | Campo | Conteúdo |
 | --- | --- |
@@ -406,7 +406,18 @@ Envelope (igual em todos os eventos; fonte: `services/core/app/eventos.py`):
 
 **Versões.** Acrescentar campos não muda a versão; remover um campo ou mudar o seu significado aumenta a `versao`.
 
-### 2.5.2 Outbox e relay
+### 2.5.2 O evento `BilheteEmitido`
+
+| Campo | Valor |
+| --- | --- |
+| Routing key | `bilhetes.bilhete.emitido`, na exchange `metro.eventos` |
+| Quando | Em cada compra nova (`repositorio._depois_de_emitir`), na transação da compra. Uma compra repetida com a mesma chave (RF-23), a chave reutilizada, o pagamento recusado e o tipo inexistente ou desativado não geram evento |
+| Envelope | O da 2.5.1, com `tipo` `BilheteEmitido`, `origem` `bilhetes` e `ocorrido_em` = `comprado_em` do bilhete; fonte: `services/bilhetes/app/eventos.py` |
+| `dados` | `bilhete_id`, `tipo_bilhete_id`, `preco_pago_centimos` |
+
+Os dados são os mínimos (RNF-11, A-19): nunca o código do bilhete, que é a credencial lida no QR (RF-26), nem a chave de idempotência, nem o `passageiro_id`. Com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Se um consumidor vier a precisar dele, acrescenta-se o campo sem mudar a versão. Ainda não há consumidor.
+
+### 2.5.3 Outbox e relay
 
 ```mermaid
 sequenceDiagram
@@ -429,11 +440,11 @@ sequenceDiagram
 ```
 
 - **Escrita** (`repositorio._depois_de_escrever`): o evento entra no outbox na mesma transação da perturbação. Se a transação falhar, não fica nem a perturbação nem o evento. Em memória, vai para `dados.OUTBOX`.
-- **Relay** (`services/core/app/relay.py`): uma thread do Core que arranca no `lifespan`. Publica com publisher confirms e marca só as linhas confirmadas. Não declara filas (cada consumidor declara a sua) e publica sem `mandatory` (2.6.8).
+- **Relay** (`app/relay.py`, o mesmo ficheiro no Core e no Bilhetes, verificado pelo `scripts/verificar-copias.sh`): uma thread de cada serviço que arranca no `lifespan`. No Bilhetes, a escrita é a da compra (2.5.2), e o diagrama é igual, com a compra no lugar da perturbação. Publica com publisher confirms e marca só as linhas confirmadas. Não declara filas (cada consumidor declara a sua) e publica sem `mandatory` (2.6.8).
 - **Falhas (RNF-01, RNF-04).** Sem `DATABASE_URL` o relay não arranca; sem `RABBITMQ_URL` avisa e não arranca. Com o broker ou a base em baixo, o Core continua a responder e a aceitar escritas, e os eventos esperam no outbox. O relay tenta de novo com uma espera crescente (1, 2, 4… até 60 s, mais até 20% ao acaso) e volta a 1 s depois de um sucesso. O `/health` não depende do broker.
 - **Registos.** Só a classe do erro, a tentativa e a espera; nunca o URL nem o texto do erro. O logger do `pika` fica em CRITICAL, porque regista os parâmetros da ligação.
 
-### 2.5.3 Garantias para os consumidores
+### 2.5.4 Garantias para os consumidores
 
 - **Pelo menos uma vez.** Se o commit que marca a linha falhar depois da confirmação do broker, a linha volta a ser publicada (`relay.py`). Os consumidores têm de ser idempotentes pelo `id_evento` (tabela de eventos já processados).
 - **Ordem.** Não é garantida entre perturbações diferentes. Para a mesma perturbação, o consumidor usa o `ocorrido_em` para descartar versões antigas.
@@ -529,6 +540,10 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Limitação.** Se o realm passar a ter outros clientes a pedir tokens para o Core, será preciso acrescentar um mapper de audiência e validar o `aud`.
 
-### 2.6.12 Outras decisões em aberto
+### 2.6.12 O `BilheteEmitido` sem o identificador do passageiro
 
-- **`BilheteEmitido`** (issue #26, "A decidir no grupo"): "nenhum requisito o pede nem há consumidor na onda 1". Em aberto: a decisão é do grupo, e vai ser tomada com o Tomás na onda 2, quando as Notificações definirem que eventos consomem.
+**Decisão.** O `BilheteEmitido` (issue #59) leva só `bilhete_id`, `tipo_bilhete_id` e `preco_pago_centimos` (2.5.2), sem o `passageiro_id`. A especificação atribui o evento ao Bilhetes ("Publica BilheteEmitido e BilheteValidado"), e a #59 publicou-o pelo outbox, com o mesmo envelope e o mesmo relay do Core.
+
+**Porquê.** Dados pessoais mínimos (RNF-11, A-19): com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Ainda não há consumidor que precise dele. Se vier a haver, acrescenta-se o campo sem mudar a `versao` (acrescentar campos não muda a versão, 2.5.1 e `docs/convencao-eventos.md`).
+
+**Limitação.** Ainda não há consumidor: os eventos de antes de um consumidor declarar a sua fila não lhe chegam (2.6.8).

@@ -47,7 +47,9 @@ services:
       # A-10: no dev, a compra aceita "simular_falha_pagamento": true (402, sem bilhete).
       # A produção não a define: lá o campo dá 422. Não é um segredo.
       PAGAMENTO_PERMITIR_FALHA_SIMULADA: "1"
-      # Ainda não usado pelo código: fica pronto para os eventos BilheteEmitido e BilheteValidado.
+      # Relay do outbox (RF-22, #59): publica o BilheteEmitido no RabbitMQ, como o do Core.
+      # Sem depends_on do rabbitmq: um broker em baixo não impede o serviço de arrancar nem de
+      # vender bilhetes; os eventos ficam no outbox até ele voltar (RNF-01).
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-}:${RABBITMQ_DEFAULT_PASS:-}@rabbitmq:5672/
     depends_on:
       bilhetes-db:

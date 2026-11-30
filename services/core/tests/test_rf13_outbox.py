@@ -147,6 +147,11 @@ def test_rf13_ocorrido_em_e_o_instante_da_escrita_em_utc():
     assert evento["ocorrido_em"] == eventos.instante_utc(perturbacao["alterada_em"])
 
 
+def test_rf13_routing_key_do_perturbacao_alterada():
+    """O relay (cópia partilhada) publica com eventos.ROUTING_KEYS: este é o valor do Core."""
+    assert eventos.ROUTING_KEYS == {"PerturbacaoAlterada": "core.perturbacao.alterada"}
+
+
 def test_rf13_acao_desconhecida_e_recusada():
     with pytest.raises(ValueError):
         eventos.perturbacao_alterada("apagada", {})

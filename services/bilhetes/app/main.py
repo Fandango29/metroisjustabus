@@ -2,20 +2,34 @@
 
 import logging
 import os
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import bilhetes, compra, pagamento, repositorio, tipos_bilhete
+from app import bilhetes, compra, pagamento, relay, repositorio, tipos_bilhete
 from app.autenticacao import Utilizador, exigir_papel
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
 
 configurar_logs("bilhetes")
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="MetroIsJustABus - Bilhetes", version="0.1.0")
+
+@asynccontextmanager
+async def _ciclo_de_vida(_app):
+    """RF-22: o relay do outbox corre numa thread enquanto o Bilhetes está ligado (#59).
+
+    Um broker em baixo ou sem configuração não impede o arranque nem as compras (RNF-01).
+    """
+    instancia = relay.arrancar()
+    yield
+    if instancia is not None:
+        instancia.parar()
+
+
+app = FastAPI(title="MetroIsJustABus - Bilhetes", version="0.1.0", lifespan=_ciclo_de_vida)
 app.add_middleware(MiddlewareCorrelacao)
 
 # RNF-09: rotas do backoffice só para o papel staff do realm
