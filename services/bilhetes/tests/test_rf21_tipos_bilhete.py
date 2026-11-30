@@ -396,7 +396,7 @@ def test_rf21_get_publico_nao_mostra_os_inativos_ao_staff(staff):
     assert "SIMPLES" not in {tipo["id"] for tipo in resposta.json()}
 
 
-# Auditoria e logs (RNF-09, RNF-10, RNF-12)
+# Auditoria e logs (RNF-09, RNF-12)
 
 
 def test_rf21_auditoria_com_sub_acao_id_e_correlation_id(staff):

@@ -4,7 +4,7 @@ Aqui só se valida o formato de cada campo, sem base de dados. As regras que jun
 (validade_minutos só com validade_tipo minutos, viagens ilimitadas só nos passes) estão no
 repositório, porque no PATCH só se aplicam ao tipo já junto com o guardado.
 
-As mensagens de erro nunca repetem o valor recebido (RNF-10).
+As mensagens de erro nunca repetem o valor recebido.
 """
 
 import re
