@@ -132,6 +132,12 @@ Estado e validade do bilhete (RF-25, RF-26, A-01, #27):
 - O código (RF-26, A-11) tem 22 caracteres `[A-Za-z0-9_-]` (16 bytes do `secrets`), é UNIQUE na base e nunca vai para os logs.
 - Auditoria `bilhete emitido`/`compra repetida` com `sub`, `acao`, `bilhete_id` e `tipo_bilhete_id`; nunca o token, a chave ou o código.
 
+Consulta dos bilhetes (RF-24, #28): `GET /bilhetes/meus` (do mais recente para o mais antigo, por `comprado_em` e depois `id`) e `GET /bilhetes/{id}`, só para o `passageiro` e sempre filtrados pelo `sub` do token. O bilhete de outro passageiro dá 404, igual ao inexistente e a um ID inválido (só algarismos, até 2147483647), para não revelar que existe. Sem filtros nem paginação (a issue não os pede).
+
+- Cada bilhete é `bilhetes.representacao` (também a resposta da compra: `inicio_validade` e `fim_validade` em ISO 8601 com o offset de Lisboa, `null` num passe por validar) mais o `tipo_nome`. Nunca o `passageiro_id`, a chave de idempotência nem a coluna `estado`.
+- `repositorio.listar_bilhetes_do_passageiro`/`obter_bilhete_do_passageiro`: só leitura, numa consulta com parâmetros e o nome do tipo por JOIN (sem N+1). O estado é calculado na resposta e nunca escrito (um bilhete que expirou não é reescrito). Não há índice próprio: o do UNIQUE `(passageiro_id, chave_idempotencia)` começa pelo `passageiro_id`.
+- Log `bilhetes consultados` só com o `sub` e a `contagem`; o código nunca vai para os logs.
+
 Vigência das perturbações (RF-08, RF-12): a regra é uma só (início ≤ instante < fim efetivo, e o fim efetivo é o menor entre o fim previsto e o encerramento). Está em `repositorio._termina_depois` e, em SQL, no `_SQL_TERMINA_DEPOIS`. A consulta pública `GET /perturbacoes` (RF-12) usa `repositorio.situacao` (`ativa`/`planeada`, e as encerradas nunca aparecem) e devolve `perturbacoes.representacao_publica`, sem os campos internos. Não se copia a regra noutro sítio.
 
 Próximas passagens (RF-05): cada passagem traz `data_servico` (AAAA-MM-DD), a data com que se consulta a viagem no RF-06. Depois da meia-noite não é a data da `hora_prevista`: a passagem das 00:40 de sábado é da viagem das 24:40 de sexta (A-17).
