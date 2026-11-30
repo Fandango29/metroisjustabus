@@ -96,6 +96,8 @@ async def registar_perturbacao(pedido: Request, utilizador: Staff): ...
 
 Escrita das perturbações (RF-10, RF-11): cada escrita corre numa transação. `repositorio._depois_de_escrever(ligacao, acao, perturbacao)` é o ponto único, dentro dessa transação, onde a #16 (RF-13) vai escrever o `PerturbacaoAlterada` no outbox. As perturbações nunca se apagam.
 
+Vigência das perturbações (RF-08, RF-12): a regra é uma só (início ≤ instante < fim efetivo, e o fim efetivo é o menor entre o fim previsto e o encerramento). Está em `repositorio._termina_depois` e, em SQL, no `_SQL_TERMINA_DEPOIS`. A consulta pública `GET /perturbacoes` (RF-12) usa `repositorio.situacao` (`ativa`/`planeada`, e as encerradas nunca aparecem) e devolve `perturbacoes.representacao_publica`, sem os campos internos. Não se copia a regra noutro sítio.
+
 ## Logs e ID de correlação (RNF-12)
 
 Cada serviço Python chama `configurar_logs("<serviço>")` e `app.add_middleware(MiddlewareCorrelacao)` no `main.py` (módulo `app/observabilidade.py`). Todas as linhas de log saem no stdout em JSON numa só linha, com `timestamp` (UTC), `nivel`, `servico`, `logger`, `mensagem` e `correlation_id`. Cada pedido HTTP lê o cabeçalho `X-Correlation-ID` (ou gera um UUID), devolve-o na resposta e gera uma linha de acesso (`metodo`, `caminho`, `estado`, `duracao_ms`). Os logs de acesso em texto do uvicorn estão desligados.
