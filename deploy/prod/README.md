@@ -189,9 +189,17 @@ docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 
 O ficheiro só chega a `~/metroisjustabus-prod/init-db/` num arranque. Antes disso, usa-se a cópia do repositório (`deploy/dev/init-db/03-linhas-ativas.sql`, por exemplo do checkout do runner).
 
+Os scripts do Bilhetes aplicam-se da mesma forma, no `bilhetes-db` e a partir de `init-db-bilhetes/` (no arranque, vêm de `deploy/dev/init-db-bilhetes/`):
+
+```bash
+cd ~/metroisjustabus-prod
+docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/02-tipos-ilimitados-so-passes.sql
+```
+
 | Script | Issue | Sem ele |
 | --- | --- | --- |
 | `03-linhas-ativas.sql` | #9 (RF-03, A-15) | `GET /api/core/paragens/{id}` dá 500 |
+| `init-db-bilhetes/02-tipos-ilimitados-so-passes.sql` | #25 (RF-21, A-01) | Nada falha: a API recusa os tipos ilimitados que não são passes, mas a base deixa de ter a mesma regra como defesa |
 
 ## Variáveis novas de um serviço
 
