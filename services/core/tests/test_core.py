@@ -12,6 +12,16 @@ from app.main import app
 cliente = TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def sem_perturbacoes(monkeypatch):
+    """Os testes das #9 a #12 veem a rede sem perturbações.
+
+    As perturbações de exemplo estão ativas desde 20/11 sem fim e afetariam as datas usadas
+    aqui. O efeito das perturbações (RF-08) é testado em test_rf08_perturbacoes.py.
+    """
+    monkeypatch.setattr(dados, "PERTURBACOES", [])
+
+
 def test_rnf12_health_responde_ok():
     resposta = cliente.get("/health")
     assert resposta.status_code == 200
