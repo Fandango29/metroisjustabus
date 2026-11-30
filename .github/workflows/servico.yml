@@ -20,11 +20,22 @@ on:
       comando_testes:
         type: string
         default: pytest -v --cov=app --cov-report=term-missing --cov-fail-under=70
+      # Testes de integração com um PostgreSQL descartável: pasta (no repositório) dos scripts
+      # que criam a base. Vazia por omissão: sem PostgreSQL de testes, como até aqui.
+      init_db_testes:
+        type: string
+        default: ""
+      # Imagem do PostgreSQL de testes, com etiqueta exata (a mesma do dev)
+      imagem_postgres_testes:
+        type: string
+        default: ""
 
 env:
   IMAGEM: ghcr.io/fandango29/metroisjustabus-${{ inputs.servico }}
   IMAGEM_TESTES: metroisjustabus-${{ inputs.servico }}-testes:${{ github.sha }}
   PASTA: services/${{ inputs.servico }}
+  # Nome do contentor e da rede do PostgreSQL de testes (só usados com init_db_testes)
+  PG_TESTES: metro-${{ inputs.servico }}-testes-pg-${{ github.run_id }}-${{ github.run_attempt }}
 
 defaults:
   run:
@@ -44,13 +55,58 @@ jobs:
       - name: Lint (${{ inputs.comando_lint }})
         run: docker run --rm ${{ env.IMAGEM_TESTES }} ${{ inputs.comando_lint }}
 
+      # Só com init_db_testes. O PostgreSQL fica numa rede própria e sem porta publicada (não
+      # colide com as bases do dev na mesma VM); a password é gerada aqui e só vai para
+      # ficheiros 600 no RUNNER_TEMP. O contentor de testes entra na mesma rede pelo ARGS_TESTES.
+      - name: Arrancar PostgreSQL de testes
+        if: inputs.init_db_testes != ''
+        env:
+          IMAGEM_PG: ${{ inputs.imagem_postgres_testes }}
+          INIT_DB: ${{ inputs.init_db_testes }}
+          LABEL: metro.testes=${{ inputs.servico }}
+        run: |
+          # Restos de execuções que morreram a meio: só os contentores e redes com esta label
+          docker ps -aq --filter "label=$LABEL" | xargs -r docker rm -fv
+          docker network ls -q --filter "label=$LABEL" | xargs -r docker network rm
+          if [ -z "$IMAGEM_PG" ]; then
+            echo "::error::Falta o input imagem_postgres_testes"
+            exit 1
+          fi
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          umask 077
+          printf 'POSTGRES_USER=metro_testes\nPOSTGRES_DB=metro_testes\nPOSTGRES_PASSWORD=%s\n' \
+            "$password" > "$RUNNER_TEMP/pg-testes.env"
+          printf 'TESTES_DATABASE_URL=postgresql://metro_testes:%s@%s:5432/metro_testes\n' \
+            "$password" "$PG_TESTES" > "$RUNNER_TEMP/testes.env"
+          echo "TESTES_INIT_DB=/init-db" >> "$RUNNER_TEMP/testes.env"
+          docker network create --label "$LABEL" "$PG_TESTES"
+          docker run -d --name "$PG_TESTES" --label "$LABEL" --network "$PG_TESTES" \
+            --tmpfs /var/lib/postgresql/data --env-file "$RUNNER_TEMP/pg-testes.env" "$IMAGEM_PG"
+          # Pela rede (127.0.0.1): o servidor temporário do arranque só ouve no socket local
+          pronto=false
+          for _ in $(seq 60); do
+            if docker exec "$PG_TESTES" pg_isready -q -h 127.0.0.1 -U metro_testes -d metro_testes; then
+              pronto=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$pronto" != true ]; then
+            echo "::error::O PostgreSQL de testes não ficou pronto em 60 s"
+            exit 1
+          fi
+          echo "ARGS_TESTES=--network $PG_TESTES --env-file $RUNNER_TEMP/testes.env -v $GITHUB_WORKSPACE/$INIT_DB:/init-db:ro" >> "$GITHUB_ENV"
+
       # A saída também fica num ficheiro, para o passo seguinte ler a cobertura
-      # (o bash do Actions corre com pipefail: o tee não esconde a falha dos testes)
+      # (o bash do Actions corre com pipefail: o tee não esconde a falha dos testes).
+      # Sem init_db_testes, ARGS_TESTES está vazio e o comando é o de sempre.
       - name: Testes (${{ inputs.comando_testes }})
         id: testes
-        run: >-
-          docker run --rm ${{ env.IMAGEM_TESTES }} ${{ inputs.comando_testes }}
-          | tee "$RUNNER_TEMP/testes-${{ inputs.servico }}.log"
+        run: |
+          read -ra argumentos <<< "${ARGS_TESTES:-}"
+          docker run --rm "${argumentos[@]}" ${{ env.IMAGEM_TESTES }} ${{ inputs.comando_testes }} \
+            | tee "$RUNNER_TEMP/testes-${{ inputs.servico }}.log"
 
       # Corre também quando a cobertura fica abaixo do limite, para a percentagem aparecer
       - name: Cobertura no resumo do job
@@ -67,6 +123,14 @@ jobs:
           fi
           echo "Cobertura de testes (${{ inputs.servico }}): $cobertura"
           echo "### Cobertura de testes (${{ inputs.servico }}): $cobertura (mínimo 70%)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remover PostgreSQL de testes
+        if: always() && inputs.init_db_testes != ''
+        continue-on-error: true
+        run: |
+          docker rm -fv "$PG_TESTES" || true
+          docker network rm "$PG_TESTES" || true
+          rm -f "$RUNNER_TEMP/pg-testes.env" "$RUNNER_TEMP/testes.env"
 
       - name: Remover imagem de testes
         if: always()

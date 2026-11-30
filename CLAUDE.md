@@ -44,12 +44,13 @@ Regras da arquitetura:
 
 ## Stack
 
-- Python 3.13, FastAPI, pytest, ruff, psycopg 3, PostgreSQL 16.
+- Python 3.13, FastAPI, pytest, ruff, psycopg 3, PostgreSQL 16 (`postgres:16.16` em dev, prod e nos testes de integração; etiqueta exata, mudada nos três sítios ao mesmo tempo).
 - Web App: React com Vite, ESLint, Playwright.
 - Docker com Dockerfile em três etapas (`base`, `teste`, `final`) e Docker Compose.
 - GitHub Actions com runners self-hosted; imagens no GHCR (`ghcr.io/fandango29/metroisjustabus-<serviço>`).
 - Web App: imagem final com nginx (`/health` e `/version` servidos pelo nginx); a pipeline usa os inputs `comando_lint` e `comando_testes` do `servico.yml` (`npm run lint`, `npm run test:cobertura`); os serviços Python usam os valores por omissão (`ruff check .`, `pytest -v --cov=app --cov-report=term-missing --cov-fail-under=70`).
 - Cobertura de testes (RNF-18): mínimo de 70% por serviço, medido pelo pytest-cov (pasta `app/`) e pelo Vitest (`@vitest/coverage-v8`, todo o `src/`, limites em `vite.config.js`). A pipeline falha abaixo do limite e põe a percentagem no resumo do job. Abaixo do limite acrescentam-se testes; não se baixa o limite nem se excluem ficheiros.
+- Testes de integração do Core (#52): `services/core/tests/integracao/`, marcador `integracao`. Só correm com `TESTES_DATABASE_URL` (base `metro_testes`; a fixture recusa apagar o esquema noutra base) e são saltados sem ela; o `DATABASE_URL` só é definido pela fixture, por isso os unitários continuam em memória. Antes de cada teste, o esquema é recriado com os scripts de `deploy/dev/init-db` por ordem (`TESTES_INIT_DB` aponta para a pasta). A fixture `dois_modos` corre a mesma função em memória e na base, para comparar os resultados. Na pipeline, só o `ci-cd-core.yml` passa os inputs `init_db_testes` e `imagem_postgres_testes` ao `servico.yml`: PostgreSQL descartável numa rede própria (label `metro.testes=core`, sem porta publicada, password gerada no job), sempre removido no fim. A cobertura do Core inclui a integração.
 - A pipeline (`servico.yml`) corre na VM Linux `metro-dev` (runner `[self-hosted, dev]`, `shell: bash`); o deploy de dev usa `deploy/dev/deploy.sh`. O `deploy/dev/deploy.ps1` mantém-se para uso em Windows (não garante o RabbitMQ).
 - Antes de cada serviço, o `deploy.sh` garante o RabbitMQ (`up -d --no-build --wait rabbitmq`, sem o recriar se a configuração não mudou) e confirma que o utilizador `metro` entra com o segredo `RABBITMQ_PASSWORD` (obrigatório em todos os deploys, só letras e números). O compose de dev monta o `RABBITMQ_URL` (`amqp://metro:…@rabbitmq:5672/`) no Core, no Bilhetes e nas Notificações; o código ainda não o usa e nunca o escreve nos logs. Ver `deploy/dev/README.md`.
 
@@ -61,6 +62,13 @@ Testes e lint de um serviço Python (exemplo para o Core), tal como a pipeline o
 docker build --target teste -t core-testes services/core
 docker run --rm core-testes ruff check .
 docker run --rm core-testes pytest -v --cov=app --cov-report=term-missing --cov-fail-under=70
+```
+
+Testes do Core com os de integração, contra um PostgreSQL descartável (Linux ou Git Bash). Cria um contentor e uma rede com nome próprio e label `metro.testes=core-local`, gera a password, não publica portas, não lê nenhum `.env` e remove tudo no fim, também quando os testes falham. Os argumentos extra vão para o pytest:
+
+```bash
+bash services/core/scripts/testes-integracao.sh
+bash services/core/scripts/testes-integracao.sh tests/integracao -k rf11
 ```
 
 Ambiente de dev completo:

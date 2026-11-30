@@ -25,4 +25,7 @@ jobs:
       servico: core
       porta: 8000
       simular_falha: ${{ inputs.simular_falha_smoke_test == true }}
+      # Testes de integração com o PostgreSQL (#52): a mesma imagem do core-db do dev
+      init_db_testes: deploy/dev/init-db
+      imagem_postgres_testes: postgres:16.16
     secrets: inherit
