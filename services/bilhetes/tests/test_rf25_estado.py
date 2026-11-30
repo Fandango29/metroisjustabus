@@ -266,5 +266,7 @@ def test_rf25_representacao_usa_o_estado_calculado_e_nao_o_guardado():
         "tipo_id",
         "estado",
         "viagens_restantes",
+        "inicio_validade",
+        "fim_validade",
         "preco_pago_centimos",
     }

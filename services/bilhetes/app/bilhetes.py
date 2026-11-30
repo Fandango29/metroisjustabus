@@ -105,14 +105,22 @@ def calcular_estado(bilhete, instante: datetime) -> str:
     return ATIVO
 
 
+def _em_lisboa(instante):
+    """A-17: instante em ISO 8601 em hora de Lisboa, com o offset; None fica None."""
+    return None if instante is None else instante.astimezone(FUSO).isoformat()
+
+
 def representacao(bilhete, instante: datetime) -> dict:
-    """RF-22, RF-25: o bilhete como a API o devolve ao passageiro (sem a chave nem o
-    passageiro_id), com o estado calculado no instante dado."""
+    """RF-22, RF-24, RF-25: o bilhete como a API o devolve ao passageiro (sem a chave nem o
+    passageiro_id), com o estado calculado no instante dado e a validade em hora de Lisboa
+    (vazia nos passes ainda não validados)."""
     return {
         "id": bilhete["id"],
         "codigo": bilhete["codigo"],
         "tipo_id": bilhete["tipo_id"],
         "estado": calcular_estado(bilhete, instante),
         "viagens_restantes": bilhete["viagens_restantes"],
+        "inicio_validade": _em_lisboa(bilhete["inicio_validade"]),
+        "fim_validade": _em_lisboa(bilhete["fim_validade"]),
         "preco_pago_centimos": bilhete["preco_pago_centimos"],
     }
