@@ -77,7 +77,8 @@ services:
     restart: unless-stopped
 
   core-db:
-    image: postgres:16
+    # Etiqueta exata, igual à de produção e à dos testes de integração do Core (ci-cd-core.yml)
+    image: postgres:16.16
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -94,7 +95,7 @@ services:
 
   bilhetes-db:
     # Base de dados só do Bilhetes: nenhum outro serviço a lê.
-    image: postgres:16
+    image: postgres:16.16
     environment:
       # Valor vazio por omissão: nos deploys do Core e das Notificações estas variáveis podem
       # faltar no .env e o compose não pode falhar por isso.
@@ -113,7 +114,7 @@ services:
 
   notificacoes-db:
     # Base de dados só das Notificações: nenhum outro serviço a lê.
-    image: postgres:16
+    image: postgres:16.16
     environment:
       # Valor vazio por omissão: nos deploys do Core e do Bilhetes estas variáveis podem faltar
       # no .env e o compose não pode falhar por isso.
