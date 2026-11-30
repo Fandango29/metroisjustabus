@@ -440,3 +440,92 @@ sequenceDiagram
 - **Filas.** Cada consumidor tem a sua fila durável, com uma dead-letter queue (p. ex. `notificacoes.perturbacoes`, ligada a `core.perturbacao.*`). Ainda não há consumidores: chegam com as Notificações, na onda 2.
 
 ## 2.6 Decisões de arquitetura e compromissos
+
+As decisões e os pressupostos tomados durante a implementação, cada um com a razão e a fonte. As issues e os pull requests citados não têm comentários: as razões vêm das suas descrições, dos docstrings e do `CLAUDE.md`. Onde há uma limitação que resulta da própria decisão, fica no fim.
+
+### 2.6.1 Dia de serviço e viagens depois da meia-noite (A-17)
+
+**Decisão.** As horas dos horários são minutos desde o início do dia de serviço, e as viagens depois da meia-noite pertencem ao dia de serviço anterior, com horas acima de 24:00 (24:30 = 1470; até 48:00). A viagem das 24:30 de sexta consulta-se com a data de sexta, e com a de sábado dá 404. As horas são de Lisboa.
+
+**Porquê.** Para "aceitar viagens depois da meia-noite no mesmo dia de serviço, por exemplo 24:30 (A-17): minutos desde o início do dia de serviço ou `INTERVAL`, não `TIME`" (issue #8). As viagens da noite aparecem "no dia de serviço anterior […] e não no dia civil seguinte" (PR #46), e as próximas passagens juntam "o fim do dia de serviço anterior com o dia atual" (issue #11).
+
+**Consequências.** Cada consulta converte as horas do dia de serviço em instantes de Lisboa (`repositorio.py`), as passagens trazem a `data_servico` (2.6.10) e a Web App mostra as horas depois da meia-noite como "00:30 (+1)" (`services/web/src/componentes/Hora.jsx`).
+
+### 2.6.2 O âmbito `periodo` é a rede inteira (A-23)
+
+**Decisão.** Uma perturbação de âmbito `periodo` não tem `elemento_id` e afeta todas as linhas, paragens e viagens durante a sua vigência. Qualquer âmbito afeta a viagem inteira.
+
+**Porquê.** O âmbito `periodo` foi "interpretado como "toda a rede durante esse período" (a greve de exemplo). A confirmar no grupo, e a registar como pressuposto novo na parte 1 do relatório" (PR #18). O PR #49 chama-lhe A-23.
+
+**Estado.** [a confirmar pelo grupo] O A-23 só aparece no PR #49: a especificação da M1 e a parte 1 têm 22 pressupostos (A-01 a A-22). Falta registá-lo na secção 1.7.
+
+### 2.6.3 A perturbação conta no instante de partida da viagem
+
+**Decisão.** Uma perturbação afeta uma viagem se a partida planeada da viagem, em hora de Lisboa, estiver dentro da vigência: início ≤ partida < fim efetivo, em que o fim efetivo é o menor entre o fim previsto e o encerramento. A regra está num só sítio (`repositorio._termina_depois` e, em SQL, `_SQL_TERMINA_DEPOIS`) e é a mesma no RF-04, RF-05, RF-06 e RF-12.
+
+**Porquê.** O PR #49 fixa a regra: "se a partida planeada da viagem, em hora de Lisboa, estiver entre o início e o fim efetivo da perturbação. O início conta e o fim não. […] A viagem das 24:30 de sexta é avaliada no sábado às 00:30 (A-17)." A issue #13 dizia só "se estiver ativa à hora da viagem". [a completar pelo Bernardo: porquê a partida, e não cada passagem.]
+
+**Compromisso.** Uma perturbação que começa a meio de uma viagem não a afeta. [a confirmar]
+
+### 2.6.4 Várias perturbações na mesma viagem
+
+**Decisão.** O estado é o mais grave: cancelada > desviada > atrasada. Os efeitos combinam-se: conta o maior atraso, e as paragens não servidas são a união das dos desvios (A-08).
+
+**Porquê.** A prioridade vem da issue #13 ("a prioridade é cancelada > desviada > atrasada"); a combinação dos efeitos, do PR #49 ("conta o maior atraso e a união das paragens não servidas"). Os atrasos não se somam: [a completar pelo Bernardo: porquê o maior e não a soma.]
+
+### 2.6.5 Viagem cancelada sem atraso nem paragens não servidas
+
+**Decisão.** Uma viagem cancelada continua a aparecer no horário e nas próximas passagens, com o estado `cancelada`, mas com as horas planeadas, sem atraso e sem nenhuma passagem com `servida: false`, mesmo que haja também um atraso ou um desvio.
+
+**Porquê.** "Uma viagem cancelada não se realiza: não tem atraso nem paragens não servidas" (`repositorio._efeito`, `repositorio.py:511`). O PR #49 diz o mesmo do atraso: "cancelamento → `cancelada`, e a viagem continua a aparecer, sem atraso nem horas ajustadas".
+
+### 2.6.6 Os filtros do RF-12 incluem os outros âmbitos
+
+**Decisão.** Em `GET /perturbacoes`, o filtro `linha` devolve as perturbações da linha, das suas paragens e das suas viagens; `paragem` devolve as da paragem, das linhas que a servem e das viagens que lá passam. As de âmbito `periodo` aparecem com qualquer filtro. Os dois filtros juntos têm de se cumprir ambos.
+
+**Porquê.** As de âmbito `periodo` aparecem "com qualquer filtro, porque afetam todas as linhas e paragens" (PR #51). A issue #15 já pedia que o filtro por linha devolvesse "as perturbações das paragens e viagens dessa linha".
+
+### 2.6.7 ID inexistente num filtro dá lista vazia
+
+**Decisão.** No RF-12, um ID de linha ou paragem que não existe dá `[]`, sem as perturbações de âmbito `periodo`; um ID mal formado dá 422. É diferente do RF-05, em que uma paragem inexistente dá 404.
+
+**Porquê.** "Sem resultados devolve uma lista vazia, não 404" (issue #15); "um ID que não existe dá `[]` (sem mostrar as perturbações da rede); um ID mal formado dá 422" (PR #51). No RF-05, a paragem inexistente dá 404 e a paragem sem mais passagens nesse dia dá `[]` (issue #11, PR #47). [a completar pelo Bernardo: porquê a diferença entre os dois casos.]
+
+### 2.6.8 Relay dentro do Core, com `SKIP LOCKED` e sem `mandatory`
+
+**Decisão.** O relay do outbox é uma thread do próprio Core, que arranca no `lifespan`, e não um processo à parte. Reserva as linhas com `FOR UPDATE SKIP LOCKED`, não declara filas e publica sem `mandatory`.
+
+**Porquê.**
+- Sem processo à parte, "a promoção e o rollback do Core levam o relay junto" (`CLAUDE.md`): a versão do relay é sempre a do Core que escreveu os eventos.
+- Com `SKIP LOCKED`, "duas instâncias do Core (o blue-green) não publicam a mesma linha" (PR #54).
+- As filas são dos consumidores (`docs/convencao-eventos.md`), por isso o relay "não declara filas […] e publica sem `mandatory`" (PR #54).
+
+**Limitações.**
+- Sem nenhuma fila ligada, o broker confirma e descarta a mensagem, e a linha fica marcada como publicada: os eventos de antes de as Notificações declararem a sua fila não lhes chegam (PR #54).
+- As linhas publicadas ficam no outbox. A limpeza periódica ficou para trabalho futuro (PR #54).
+- Com duas instâncias do Core, a ordem entre perturbações não é garantida, e os consumidores usam o `ocorrido_em` (`deploy/prod/README.md`, "Um serviço em baixo").
+- O relay usa o `BlockingConnection` do `pika` 1.5.0, marcado como obsoleto. Só sai no pika 2.0, e muda quando se atualizar (`CLAUDE.md`).
+
+### 2.6.9 Web App sem CORS
+
+**Decisão.** A Web App só chama caminhos relativos `/api/<serviço>/...`, no mesmo endereço do site. Encaminham-nos o nginx da frente em produção, o nginx do contentor da Web App na metro-dev e o proxy do Vite no portátil.
+
+**Porquê.** "A Web App chama o Core sempre pelo mesmo endereço do site (/api/core), sem CORS" (issue #55; PR #56; `services/web/README.md`, "Como os pedidos chegam ao Core"). Sem pedidos de outra origem, os serviços não precisam de configuração CORS. [a completar pelo Bernardo, se houver outra razão do grupo.]
+
+### 2.6.10 `data_servico` nas próximas passagens
+
+**Decisão.** Cada próxima passagem (RF-05) traz `data_servico`, a data com que se consulta a viagem no RF-06.
+
+**Porquê.** Depois da meia-noite, a data da `hora_prevista` não é a da viagem: a passagem das 00:40 de sábado é da viagem das 24:40 de sexta (A-17). O campo serve "para ligar ao detalhe da viagem também depois da meia-noite" (PR #56). É um campo novo, e nada foi removido.
+
+### 2.6.11 O `aud` do token não é validado
+
+**Decisão.** O Core valida `iss`, `typ` e `azp`, mas não o `aud`.
+
+**Porquê.** "O realm não tem mapper de audiência" (`CLAUDE.md`; PR #50). O `azp` garante que o token foi pedido pelo cliente `web`.
+
+**Limitação.** Se o realm passar a ter outros clientes, falta acrescentar um mapper de audiência e validar o `aud`. [a confirmar]
+
+### 2.6.12 Outras decisões em aberto
+
+- **`BilheteEmitido`** (issue #26, "A decidir no grupo"): "nenhum requisito o pede nem há consumidor na onda 1". [a completar pelo Bernardo/Tomás]
