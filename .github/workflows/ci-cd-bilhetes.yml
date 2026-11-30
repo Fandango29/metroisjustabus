@@ -26,4 +26,7 @@ jobs:
       servico: bilhetes
       porta: 8001
       simular_falha: ${{ inputs.simular_falha_smoke_test == true }}
+      # Testes de integração com o PostgreSQL real (#25): a mesma imagem do bilhetes-db do dev
+      init_db_testes: deploy/dev/init-db-bilhetes
+      imagem_postgres_testes: postgres:16.16
     secrets: inherit
