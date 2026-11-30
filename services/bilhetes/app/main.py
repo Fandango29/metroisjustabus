@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import repositorio, tipos_bilhete
+from app import bilhetes, compra, pagamento, repositorio, tipos_bilhete
 from app.autenticacao import Utilizador, exigir_papel
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
 
@@ -20,6 +20,8 @@ app.add_middleware(MiddlewareCorrelacao)
 
 # RNF-09: rotas do backoffice só para o papel staff do realm
 Staff = Annotated[Utilizador, Depends(exigir_papel("staff"))]
+# RNF-09: a compra só para o papel passageiro; o passageiro_id é o sub do token
+Passageiro = Annotated[Utilizador, Depends(exigir_papel("passageiro"))]
 
 
 @app.exception_handler(repositorio.DadosInvalidos)
@@ -36,6 +38,37 @@ async def _tipo_nao_encontrado(_pedido, _erro):
 async def _tipo_ja_existe(_pedido, _erro):
     return JSONResponse(
         status_code=409, content={"detail": "Já existe um tipo de bilhete com esse ID"}
+    )
+
+
+@app.exception_handler(compra.ChaveInvalida)
+async def _chave_invalida(_pedido, _erro):
+    return JSONResponse(status_code=400, content={"detail": compra.ChaveInvalida.mensagem})
+
+
+@app.exception_handler(repositorio.TipoInativo)
+async def _tipo_inativo(_pedido, _erro):
+    return JSONResponse(
+        status_code=409, content={"detail": "Este tipo de bilhete já não está à venda"}
+    )
+
+
+@app.exception_handler(repositorio.ChaveReutilizada)
+async def _chave_reutilizada(_pedido, _erro):
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": "Esta chave de idempotência já foi usada num pedido de compra diferente: "
+            "usar uma chave nova para cada compra"
+        },
+    )
+
+
+@app.exception_handler(pagamento.PagamentoRecusado)
+async def _pagamento_recusado(_pedido, _erro):
+    return JSONResponse(
+        status_code=402,
+        content={"detail": "Pagamento recusado: o bilhete não foi emitido"},
     )
 
 
@@ -121,3 +154,44 @@ async def desativar_tipo_bilhete(tipo_id: str, utilizador: Staff):
     tipo, mudou = await run_in_threadpool(repositorio.desativar_tipo_bilhete, tipo_id)
     _auditoria(utilizador, "desativado", tipo_id, ja_estava_desativado=not mudou)
     return tipos_bilhete.representacao(tipo)
+
+
+def _auditoria_compra(utilizador: Utilizador, acao: str, bilhete) -> None:
+    """RNF-09: quem comprou o quê; o correlation_id entra pelo formatador (RNF-12).
+
+    Só o sub do Keycloak e IDs: nem o token, nem a chave de idempotência, nem o código.
+    """
+    logger.info(
+        "bilhete emitido" if acao == "emitido" else "compra repetida",
+        extra={
+            "dados": {
+                "sub": utilizador.sub,
+                "acao": acao,
+                "bilhete_id": bilhete["id"],
+                "tipo_bilhete_id": bilhete["tipo_id"],
+            }
+        },
+    )
+
+
+@app.post("/bilhetes", status_code=201)
+async def comprar_bilhete(pedido: Request, utilizador: Passageiro):
+    """RF-22, RF-23: o passageiro compra um bilhete, com pagamento simulado (A-10).
+
+    Só com o papel passageiro (RNF-09): sem token 401, sem o papel 403. O bilhete fica com o
+    sub do token, nunca com um valor do pedido (RNF-11). Corpo {"tipo_id": "..."} e cabeçalho
+    Idempotency-Key (1 a 100 letras, algarismos, - ou _), sem ele ou inválido 400. Devolve 201
+    com o bilhete (id, código, tipo, estado emitido, viagens restantes e preço pago, que é o
+    preço do tipo nesta compra). A mesma chave do mesmo passageiro com o mesmo tipo devolve 200
+    com o mesmo bilhete, sem criar outro, também com pedidos ao mesmo tempo (RNF-03); com outro
+    tipo 409. Tipo inexistente 404, desativado 409, corpo inválido 422. Nos ambientes de teste,
+    "simular_falha_pagamento": true força a falha do pagamento: 402 e nenhum bilhete.
+    """
+    chave = compra.ler_chave(pedido.headers.get(compra.CABECALHO_CHAVE))
+    lido = compra.ler_pedido(await tipos_bilhete.ler_corpo(pedido))
+    bilhete, criado = await run_in_threadpool(
+        repositorio.comprar_bilhete, utilizador.sub, chave, lido["tipo_id"], lido["simular_falha"]
+    )
+    _auditoria_compra(utilizador, "emitido" if criado else "compra_repetida", bilhete)
+    corpo = bilhetes.representacao(bilhete)
+    return corpo if criado else JSONResponse(status_code=200, content=corpo)
