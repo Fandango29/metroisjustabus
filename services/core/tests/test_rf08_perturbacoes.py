@@ -465,6 +465,7 @@ def test_rf08_rf05_atraso_muda_a_hora_e_o_estado(perturbacoes):
         "viagem_id": "L1-U-0700",
         "linha_id": "L1",
         "hora_prevista": "2026-12-02T07:20:00+00:00",
+        "data_servico": "2026-12-02",
         "estado": "atrasada",
         "atraso_minutos": 10,
     }
@@ -472,6 +473,7 @@ def test_rf08_rf05_atraso_muda_a_hora_e_o_estado(perturbacoes):
         "viagem_id": "L2-U-0730",
         "linha_id": "L2",
         "hora_prevista": "2026-12-02T07:42:00+00:00",
+        "data_servico": "2026-12-02",
         "estado": "prevista",
     }
 
@@ -512,6 +514,7 @@ def test_rf08_rf05_cancelada_com_atraso_fica_a_hora_planeada_sem_atraso(perturba
         "viagem_id": "L1-U-0700",
         "linha_id": "L1",
         "hora_prevista": "2026-12-02T07:10:00+00:00",
+        "data_servico": "2026-12-02",
         "estado": "cancelada",
     }
 
@@ -526,6 +529,7 @@ def test_rf08_rf05_cancelada_com_desvio_fica_sem_servida_false(perturbacoes):
         "viagem_id": "L2-U-0730",
         "linha_id": "L2",
         "hora_prevista": "2026-12-02T07:42:00+00:00",
+        "data_servico": "2026-12-02",
         "estado": "cancelada",
     }
 
@@ -537,6 +541,7 @@ def test_rf08_rf05_desvio_marca_a_paragem_nao_servida(perturbacoes):
         "viagem_id": "L2-U-0730",
         "linha_id": "L2",
         "hora_prevista": "2026-12-02T07:42:00+00:00",
+        "data_servico": "2026-12-02",
         "estado": "desviada",
         "servida": False,
     }
@@ -623,6 +628,7 @@ def test_rf08_rf05_depois_da_meia_noite_com_atraso(perturbacoes):
         "viagem_id": "L1-U-2430",
         "linha_id": "L1",
         "hora_prevista": "2026-12-05T00:50:00+00:00",
+        "data_servico": "2026-12-04",
         "estado": "atrasada",
         "atraso_minutos": 10,
     }
