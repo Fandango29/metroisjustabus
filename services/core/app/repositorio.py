@@ -339,7 +339,8 @@ def _efeito(perturbacoes, viagem_id: str, linha_id: str, paragens, partida: date
     Conta uma perturbação se o âmbito incluir a viagem e se estiver em vigor na partida
     planeada (hora de Lisboa, A-17): início <= partida < fim efetivo (_fim_efetivo). O estado
     segue a prioridade cancelada > desviada > atrasada; os efeitos somam-se: o atraso é o
-    maior dos atrasos e as paragens não servidas são a união das dos desvios (A-08).
+    maior dos atrasos e as paragens não servidas são a união das dos desvios (A-08). Uma
+    viagem cancelada não se realiza: não tem atraso (as horas ficam as planeadas).
     Devolve (estado, atraso em minutos, paragens não servidas).
     """
     aplicaveis = [
@@ -350,7 +351,8 @@ def _efeito(perturbacoes, viagem_id: str, linha_id: str, paragens, partida: date
     ]
     tipos = {p["tipo"] for p in aplicaveis}
     estado = next((_ESTADOS[tipo] for tipo in _ESTADOS if tipo in tipos), "normal")
-    atraso = max((p["atraso_min"] for p in aplicaveis if p["tipo"] == "atraso"), default=0)
+    atrasos = [p["atraso_min"] for p in aplicaveis if p["tipo"] == "atraso"]
+    atraso = 0 if estado == "cancelada" else max(atrasos, default=0)
     nao_servidas = {
         paragem_id
         for p in aplicaveis

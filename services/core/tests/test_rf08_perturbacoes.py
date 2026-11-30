@@ -155,6 +155,15 @@ def test_rf08_cancelamento_tem_prioridade_sobre_desvio_e_atraso():
     assert estado == "cancelada"
 
 
+def test_rf08_cancelada_com_atraso_nao_tem_atraso():
+    # A viagem não se realiza: o atraso não se aplica
+    assert _efeito(_perturbacao("atraso", atraso_min=15), _perturbacao("cancelamento")) == (
+        "cancelada",
+        0,
+        set(),
+    )
+
+
 def test_rf08_desvio_tem_prioridade_sobre_atraso_e_os_efeitos_combinam():
     assert _efeito(_perturbacao("atraso", atraso_min=5), _perturbacao("desvio")) == (
         "desviada",
@@ -322,6 +331,14 @@ def test_rf08_rf06_cancelamento_mantem_a_viagem_marcada_como_cancelada(perturbac
     assert _horas(viagem["passagens"]) == ["12:30", "12:40", "12:55"]
 
 
+def test_rf08_rf06_cancelada_com_atraso_fica_sem_atraso_e_com_horas_planeadas(perturbacoes):
+    perturbacoes(_perturbacao("atraso", "linha", "L1", atraso_min=10), _perturbacao("cancelamento"))
+    viagem = _viagem()
+    assert viagem["estado"] == "cancelada"
+    assert "atraso_minutos" not in viagem
+    assert _horas(viagem["passagens"]) == ["12:30", "12:40", "12:55"]
+
+
 def test_rf08_rf06_desvio_marca_as_paragens_nao_servidas(perturbacoes):
     perturbacoes(_perturbacao("desvio", paragens_nao_servidas=["P02"]))
     viagem = _viagem()
@@ -465,6 +482,20 @@ def test_rf08_rf05_cancelada_continua_a_aparecer(perturbacoes):
         ("L1-U-0700", "07:10", "cancelada"),
         ("L2-U-0730", "07:42", "prevista"),
     ]
+
+
+def test_rf08_rf05_cancelada_com_atraso_fica_a_hora_planeada_sem_atraso(perturbacoes):
+    perturbacoes(
+        _perturbacao("atraso", elemento_id="L1-U-0700", atraso_min=10),
+        _perturbacao("cancelamento", "linha", "L1"),
+    )
+    # Com o atraso estaria às 07:20; cancelada, fica às 07:10 e sem atraso_minutos
+    assert _proximas(a_partir_de=f"{QUARTA}T07:00", limite="1")[0] == {
+        "viagem_id": "L1-U-0700",
+        "linha_id": "L1",
+        "hora_prevista": "2026-12-02T07:10:00+00:00",
+        "estado": "cancelada",
+    }
 
 
 def test_rf08_rf05_desvio_marca_a_paragem_nao_servida(perturbacoes):
@@ -621,6 +652,21 @@ def test_rf08_rf04_cancelada_continua_no_horario(perturbacoes):
         ("L1-U-1230", "cancelada"),
         ("L1-U-2430", "normal"),
     ]
+
+
+def test_rf08_rf04_cancelada_com_atraso_fica_sem_atraso_e_com_horas_planeadas(perturbacoes):
+    perturbacoes(
+        _perturbacao("atraso", "linha", "L1", atraso_min=10),
+        _perturbacao("cancelamento"),
+    )
+    cancelada = _viagem_do_horario("L1-U-1230")
+    assert cancelada["estado"] == "cancelada"
+    assert "atraso_minutos" not in cancelada
+    assert _horas(cancelada["passagens"]) == ["12:30", "12:40", "12:55"]
+    # As outras viagens da linha continuam atrasadas
+    atrasada = _viagem_do_horario("L1-U-0700")
+    assert atrasada["estado"] == "atrasada"
+    assert atrasada["atraso_minutos"] == 10
 
 
 def test_rf08_rf04_desvio_marca_as_paragens_nao_servidas(perturbacoes):
