@@ -82,6 +82,9 @@ services:
     environment:
       <<: *keycloak
       DATABASE_URL: postgresql://${BILHETES_DB_USER:?}:${BILHETES_DB_PASSWORD:?}@bilhetes-db:5432/${BILHETES_DB_NAME:?}
+      # Relay do outbox (RF-22, #59), como no Core. Sem depends_on do rabbitmq (RNF-01): com o
+      # broker em baixo, a compra continua e os eventos ficam no outbox até ele voltar.
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:?}:${RABBITMQ_DEFAULT_PASS:?}@rabbitmq:5672/
     depends_on:
       bilhetes-db:
         condition: service_healthy
