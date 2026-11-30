@@ -334,6 +334,109 @@ flowchart LR
 
 ## 2.4 Interfaces (APIs REST e contratos OpenAPI)
 
+Em produção, cada API está em `/api/<serviço>/` e o nginx tira o prefixo: `/api/core/linhas` chega ao Core como `/linhas`. Os erros vêm em JSON (`{"detail": "..."}`), e um valor inválido recebido nunca é repetido na mensagem. Cada endpoint tem um docstring que começa pelo ID do requisito.
+
+O FastAPI gera o contrato OpenAPI de cada serviço a partir do código. [a confirmar: se o contrato é exportado ou versionado no repositório, como pede a RNF-14; não há nenhum ficheiro OpenAPI no repositório.]
+
+### 2.4.1 Endpoints do Core
+
+Fonte: `services/core/app/main.py`.
+
+| Método | Caminho | Acesso | Requisito | Sucesso | Erros |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/health` | público | RNF-12 | 200 `{"status": "ok"}` | — |
+| GET | `/version` | público | RNF-17 | 200 com o SHA do commit | — |
+| GET | `/linhas` | público | RF-01 | 200, lista das linhas | — |
+| GET | `/linhas/{linha_id}/paragens` | público | RF-02 | 200, paragens pela ordem do percurso | 404 linha não encontrada |
+| GET | `/paragens/{paragem_id}` | público | RF-03 | 200, paragem e linhas ativas que a servem | 404 paragem não encontrada |
+| GET | `/linhas/{linha_id}/horario?data=` | público | RF-04, RF-08 | 200, tipo de dia e viagens, cada uma com o estado | 404 linha inexistente ou inativa; 422 data fora de `AAAA-MM-DD` |
+| GET | `/paragens/{paragem_id}/proximas-passagens?limite=&a_partir_de=` | público | RF-05, RF-08 | 200, até `limite` passagens (5 por omissão, 20 no máximo), cada uma com `data_servico`; lista vazia se não houver mais nesse dia | 404 paragem não encontrada; 422 limite ou data e hora inválidos |
+| GET | `/viagens/{viagem_id}?data=` | público | RF-06, RF-08 | 200, linha, partida, passagens e estado | 404 viagem inexistente ou inativa, ou que não circula nessa data (diz o tipo de dia em que circula); 422 data inválida |
+| GET | `/perturbacoes?linha=&paragem=` | público | RF-12 | 200, perturbações ativas e planeadas, sem os campos internos | 422 ID com formato inválido |
+| POST | `/perturbacoes` | staff | RF-10, RF-13 | 201, perturbação criada com o `id` | 401, 403, 503; 422 dados inválidos |
+| PATCH | `/perturbacoes/{id}` | staff | RF-11, RF-13 | 200, perturbação alterada (só os campos enviados; `null` limpa um campo opcional) | 401, 403, 503; 404 inexistente; 409 encerrada; 422 dados inválidos |
+| POST | `/perturbacoes/{id}/encerrar` | staff | RF-11, RF-13 | 200, perturbação encerrada; repetir não dá erro nem muda a data (RNF-03) | 401, 403, 503; 404 inexistente |
+
+Sem `data`, as consultas usam o dia de hoje em Lisboa (A-17). Os estados das viagens são `normal`, `atrasada`, `cancelada` e `desviada` (RF-08); as passagens trazem `servida: false` nas paragens não servidas de um desvio.
+
+O registo (RF-10) recusa com 422: tipo ou âmbito fora dos valores, elemento do âmbito inexistente (exceto `periodo`), fim previsto que não é depois do início, `atraso_minutos` fora de um atraso ou em falta num atraso, e paragens não servidas fora de um desvio ou fora do âmbito.
+
+### 2.4.2 Autenticação e autorização (RNF-09)
+
+Fonte: `services/core/app/autenticacao.py`.
+
+- **Token.** JWT emitido pelo Keycloak, no cabeçalho `Authorization: Bearer`. Cada rota protegida declara o papel numa dependência (`exigir_papel("staff")`). As rotas públicas não dependem do Keycloak.
+- **Assinatura.** Só RS256, com a chave do JWKS do realm escolhida pelo `kid`. `alg: none` e HS* são recusados antes de se irem buscar chaves. As chaves ficam em cache 10 minutos; um `kid` desconhecido renova o JWKS, no máximo uma vez a cada 30 s.
+- **Claims.** `exp`, `iat` e `nbf` (30 s de tolerância), `iss` (o URL público do realm), `typ: "Bearer"` (recusa ID tokens) e `azp` (o cliente `web`). Os papéis vêm de `realm_access.roles`. O `aud` não é validado (2.6.11).
+- **Respostas.** Sem token ou com token inválido: 401, sempre com a mesma mensagem, sem dizer o motivo. Sem o papel: 403. Sem configuração ou sem chaves: 503, ou seja, falha fechada.
+- **Registos.** Nunca se regista o token nem os cabeçalhos; uma recusa regista só a classe do erro. Cada escrita do staff deixa uma linha de auditoria com o `sub`, a ação e o ID da perturbação (com o `correlation_id` do pedido).
+- **Configuração.** `KEYCLOAK_ISSUER` (URL público do realm), `KEYCLOAK_JWKS_URL` (URL interno das chaves) e `KEYCLOAK_CLIENTE` (`web` por omissão). Só URLs e nomes, nenhum segredo.
+
+### 2.4.3 Bilhetes e Notificações
+
+| Serviço | Endpoints existentes |
+| --- | --- |
+| Bilhetes (Tomás) | `GET /health`, `GET /version`, `GET /tipos-bilhete` (RF-20, público: os tipos ativos com preço, validade, condições e n.º de viagens) |
+| Notificações | `GET /health`, `GET /version` |
+
 ## 2.5 Comunicação por eventos (RabbitMQ, outbox, idempotência)
+
+Todos os eventos seguem `docs/convencao-eventos.md`, acordada pelo grupo (#42). O único evento já publicado é o `PerturbacaoAlterada` do Core (RF-13, #16).
+
+### 2.5.1 O evento `PerturbacaoAlterada`
+
+| Campo | Valor |
+| --- | --- |
+| Exchange | `metro.eventos`, topic, durável |
+| Routing key | `core.perturbacao.alterada` (formato `<serviço>.<entidade>.<ação>`), para as três ações; a ação vai em `dados.acao` |
+| Quando | Em cada escrita de uma perturbação: `registada`, `alterada`, `encerrada`. Encerrar uma perturbação já encerrada não gera evento |
+| Mensagem | Persistente, `content_type: application/json`; propriedades AMQP `message_id` = `id_evento`, `correlation_id`, `type` = `tipo` |
+
+Envelope (igual em todos os eventos; fonte: `services/core/app/eventos.py`):
+
+| Campo | Conteúdo |
+| --- | --- |
+| `id_evento` | uuid4; é também o `evento_id` da linha do outbox |
+| `tipo` | `PerturbacaoAlterada` |
+| `versao` | `1` |
+| `ocorrido_em` | O `alterada_em` da perturbação, em UTC com `Z` |
+| `origem` | `core` |
+| `correlation_id` | O `X-Correlation-ID` do pedido do staff; fora de um pedido, um uuid4 novo (RNF-12) |
+| `dados` | `perturbacao_id`, `acao`, `tipo`, `ambito`, `elemento_id`, `descricao`, `inicio`, `fim_previsto`, `encerrada_em`, `atraso_minutos`, `paragens_nao_servidas` (ordenadas) |
+
+**Versões.** Acrescentar campos não muda a versão; remover um campo ou mudar o seu significado aumenta a `versao`.
+
+### 2.5.2 Outbox e relay
+
+```mermaid
+sequenceDiagram
+    participant S as Staff (Web App)
+    participant C as Core (pedido)
+    participant DB as core-db
+    participant R as Relay (thread do Core)
+    participant MQ as RabbitMQ
+    S->>C: POST/PATCH /perturbacoes
+    C->>DB: BEGIN; escreve a perturbação
+    C->>DB: INSERT INTO outbox (mesma transação)
+    C->>DB: COMMIT
+    C-->>S: 201 / 200
+    loop em cada passo
+        R->>DB: reserva até 100 linhas por publicar (FOR UPDATE SKIP LOCKED)
+        R->>MQ: publica em metro.eventos (publisher confirms)
+        MQ-->>R: confirma
+        R->>DB: marca publicado_em só nas confirmadas
+    end
+```
+
+- **Escrita** (`repositorio._depois_de_escrever`): o evento entra no outbox na mesma transação da perturbação. Se a transação falhar, não fica nem a perturbação nem o evento. Em memória, vai para `dados.OUTBOX`.
+- **Relay** (`services/core/app/relay.py`): uma thread do Core que arranca no `lifespan`. Publica com publisher confirms e marca só as linhas confirmadas. Não declara filas (cada consumidor declara a sua) e publica sem `mandatory` (2.6.8).
+- **Falhas (RNF-01, RNF-04).** Sem `DATABASE_URL` o relay não arranca; sem `RABBITMQ_URL` avisa e não arranca. Com o broker ou a base em baixo, o Core continua a responder e a aceitar escritas, e os eventos esperam no outbox. O relay tenta de novo com uma espera crescente (1, 2, 4… até 60 s, mais até 20% ao acaso) e volta a 1 s depois de um sucesso. O `/health` não depende do broker.
+- **Registos.** Só a classe do erro, a tentativa e a espera; nunca o URL nem o texto do erro. O logger do `pika` fica em CRITICAL, porque regista os parâmetros da ligação.
+
+### 2.5.3 Garantias para os consumidores
+
+- **Pelo menos uma vez.** Se o commit que marca a linha falhar depois da confirmação do broker, a linha volta a ser publicada (`relay.py`). Os consumidores têm de ser idempotentes pelo `id_evento` (tabela de eventos já processados).
+- **Ordem.** Não é garantida entre perturbações diferentes. Para a mesma perturbação, o consumidor usa o `ocorrido_em` para descartar versões antigas.
+- **Filas.** Cada consumidor tem a sua fila durável, com uma dead-letter queue (p. ex. `notificacoes.perturbacoes`, ligada a `core.perturbacao.*`). Ainda não há consumidores: chegam com as Notificações, na onda 2.
 
 ## 2.6 Decisões de arquitetura e compromissos
