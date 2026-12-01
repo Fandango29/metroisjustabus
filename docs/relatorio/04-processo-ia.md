@@ -2,7 +2,7 @@
 
 > Responsável: Tomás. O enunciado pede: ferramentas e modelos usados, como os agentes foram configurados e que contexto receberam, que tipos de tarefas lhes foram delegadas, e como o uso dos agentes evoluiu ao longo do projeto.
 
-Na M1, na M2 e no planeamento da entrega final, a equipa usou o Claude Opus 5.5 numa conversa no claude.ai. Na entrega final, a partir de 26/11, o código, os testes, a infraestrutura e a documentação foram feitos com o Claude Code, uma tarefa por issue, por branch e por pull request. O agente recebeu o contexto por três vias: o `CLAUDE.md`, que passou de 83 para 219 linhas em 24 commits; as issues, escritas com um modelo próprio; e regras guardadas na memória do Claude Code depois de cada correção. Os PRs registam quatro pontos de controlo humano: o plano do agente, revisto e corrigido antes de ser executado; a aprovação manual de cada edição e de cada comando; os testes manuais, feitos fora da sessão do agente quando precisavam de credenciais; e a aprovação de cada pull request por outro membro. 153 dos 157 commits dos 34 pull requests fundidos têm o trailer `Co-Authored-By: Claude Opus 5.5`. Há duas falhas de registo: o registo verbatim dos prompts e o `metricas/tarefas.csv` param na issue #2, e as revisões dos PRs não deixaram comentários escritos.
+Na M1, na M2 e no planeamento da entrega final, a equipa usou o Claude Opus 5.5 numa conversa no claude.ai. Na entrega final, a partir de 26/11, o código, os testes, a infraestrutura e a documentação foram feitos com o Claude Code, uma tarefa por issue, por branch e por pull request. O agente recebeu o contexto por três vias: o `CLAUDE.md`, que passou de 83 para 219 linhas em 24 commits; as issues, escritas com um modelo próprio; e regras guardadas na memória do Claude Code depois de cada correção. Os PRs registam quatro pontos de controlo humano: o plano do agente, revisto e corrigido antes de ser executado; a aprovação manual de cada edição e de cada comando; os testes manuais, feitos fora da sessão do agente quando precisavam de credenciais; e a aprovação de cada pull request por outro membro. 158 dos 162 commits dos 35 pull requests fundidos têm o trailer `Co-Authored-By: Claude Opus 5.5`. Há duas falhas de registo: o registo verbatim dos prompts e o `metricas/tarefas.csv` param na issue #2, e as revisões dos PRs não deixaram comentários escritos.
 
 ## 4.1 Ferramentas e modelos
 
@@ -56,7 +56,7 @@ Esta última regra deixou de depender só do agente a ler o `CLAUDE.md`. O `scri
 
 Os dois modelos entraram no mesmo commit do `CLAUDE.md` (`354d1aa`). O modelo de issue (`.github/ISSUE_TEMPLATE/tarefa.md`) tem duas secções pensadas para o agente: "Fora do âmbito" ("O que esta tarefa NÃO deve fazer, para o agente não se espalhar") e "Notas para o agente" ("Ficheiros relevantes, decisões já tomadas, armadilhas conhecidas"). O modelo de PR (`.github/pull_request_template.md`) pede "Como foi feito" (com o agente ou à mão), uma lista de verificação (testes novos, pipeline verde, nenhum segredo, linha no `tarefas.csv`, prompts registados) e "O que o revisor deve olhar com atenção" ("Partes geradas pelo agente de que não temos a certeza").
 
-O modelo de PR só foi seguido nos primeiros PRs: 11 dos 34 PRs fundidos têm a secção "Como foi feito": os 11 primeiros, do PR #1 ao PR #39. Os seguintes descrevem o que muda e a verificação, mas não dizem como o agente foi usado (anexo).
+O modelo de PR só foi seguido nos primeiros PRs: 11 dos 35 PRs fundidos têm a secção "Como foi feito": os 11 primeiros, do PR #1 ao PR #39. Os seguintes descrevem o que muda e a verificação, mas não dizem como o agente foi usado (anexo).
 
 ### 4.2.3 Memórias do Claude Code
 
@@ -93,11 +93,11 @@ Seis issues, duas de cada membro, uma de cada área. Os dados vêm só do corpo 
 | #22 / PR #31 | Tomás, identidade | Realm do Keycloak no repositório, import no arranque, script dos utilizadores de teste, README | Decisões no plano: realm escrito à mão e não exportado (a exportação inclui chaves privadas, RNF-10), sem volume, arranque manual na metro-dev; "O plano inicial propunha correr a verificação com as passwords dentro da sessão do agente; foi recusado". Verificação "por nós, à parte e com as credenciais fora da sessão do agente" (`kcadm`, script duas vezes, registo pelo browser) | Fandango29 | 3/3 |
 | #26 / PR #64 | Tomás, Bilhetes | `POST /bilhetes` com `Idempotency-Key`, `ON CONFLICT` e `FOR SHARE`, pagamento simulado, ponto único do `BilheteEmitido` | "Prova de que os testes não passam sempre: sem o `ON CONFLICT` falham 3 testes, e sem o `FOR SHARE` falham 2". Plano: não registado no PR | Fandango29 | 5/5 |
 
-As outras 28 tarefas estão no [`anexo-tarefas-delegadas.md`](anexo-tarefas-delegadas.md), uma linha por PR, com o mesmo critério.
+As outras 29 tarefas estão no [`anexo-tarefas-delegadas.md`](anexo-tarefas-delegadas.md), uma linha por PR, com o mesmo critério.
 
 ### 4.3.2 Que tipos de tarefas foram delegados
 
-Todas as áreas do projeto tiveram tarefas feitas com o agente: infraestrutura de dev e produção (PR #3, PR #7, PR #40, PR #41, PR #44), modelo de dados (PR #18, PR #30), endpoints do Core e do Bilhetes (PR #45 a PR #51, PR #63 a PR #66), segurança (PR #31, PR #50, PR #62), eventos (PR #54, PR #67), testes de integração (PR #53), pipeline (PR #38), observabilidade (PR #39), Web App (PR #33, PR #56, PR #68, PR #69) e o próprio relatório (PR #57, parte 2, com 5 dos 6 commits com o trailer). Só dois PRs dizem "Feito à mão", sem o agente: o registo dos prompts (PR #1) e a estrutura do relatório (PR #5).
+Todas as áreas do projeto tiveram tarefas feitas com o agente: infraestrutura de dev e produção (PR #3, PR #7, PR #40, PR #41, PR #44), modelo de dados (PR #18, PR #30), endpoints do Core e do Bilhetes (PR #45 a PR #51, PR #63 a PR #66), segurança (PR #31, PR #50, PR #62), eventos (PR #54, PR #67), testes de integração (PR #53), pipeline (PR #38), observabilidade (PR #39), Web App (PR #33, PR #56, PR #68, PR #69, PR #71) e o próprio relatório (PR #57, parte 2, com 5 dos 6 commits com o trailer). Só dois PRs dizem "Feito à mão", sem o agente: o registo dos prompts (PR #1) e a estrutura do relatório (PR #5).
 
 As decisões ficaram com os humanos. Os PRs registam várias decisões tomadas no plano, e não pelo agente: o passe mensal a 40,00 € (PR #30, "Decisões tomadas pelo grupo durante o plano"), o realm escrito à mão (PR #31), o script SQL das Notificações "tomada por nós, a pedido do agente" (PR #20), a convenção de eventos "acordada pelo grupo" (PR #42).
 
@@ -124,7 +124,7 @@ Nenhum resultado do agente foi aceite só porque o agente o dava como certo. A e
 - **Medir antes de confiar num número.** No PR #38, "o agente mediu a cobertura antes de mudar nada e descobriu que, por omissão, o Vitest só conta os ficheiros importados pelos testes: a Web App aparecia com 100% mas tinha 50%". A medição passou a incluir todo o `src/`, "sem baixar o limite nem excluir ficheiros". A prova foi feita na pipeline, num ramo descartável que falhou a 50%.
 - **Testes manuais pelos humanos.** Os passos com credenciais e com o browser foram feitos pelos membros, fora da sessão do agente: o Keycloak com `kcadm` e o registo pelo browser (PR #31); o login com o Keycloak real, o PKCE, o storage e o RF-51 com tokens reais (PR #68); a compra, a repetição com a mesma chave, o QR e os 360 px (PR #69).
 - **Verificação automática do que o `CLAUDE.md` pede.** As cópias partilhadas entre serviços são comparadas pela pipeline (`scripts/verificar-copias.sh`, PR #62), em vez de se confiar que o agente as altera todas.
-- **Aprovação cruzada.** Desde o planeamento da entrega final, cada PR precisa de 1 aprovação ("Pull requests com 1 aprovação, ao contrário da M2", `prompts/prompts-m3.md`, P-07). Os 34 PRs do anexo têm a aprovação de outro membro. Nenhum tem comentários de revisão nem texto na aprovação (`gh pr view <n> --json comments,reviews`; `gh api repos/…/pulls/<n>/comments`). Por isso, não há registo do que cada revisor viu ou pediu para mudar.
+- **Aprovação cruzada.** Desde o planeamento da entrega final, cada PR precisa de 1 aprovação ("Pull requests com 1 aprovação, ao contrário da M2", `prompts/prompts-m3.md`, P-07). Os 35 PRs do anexo têm a aprovação de outro membro. Nenhum tem comentários de revisão nem texto na aprovação (`gh pr view <n> --json comments,reviews`; `gh api repos/…/pulls/<n>/comments`). Por isso, não há registo do que cada revisor viu ou pediu para mudar.
 
 [a completar pelo Tomás: como foram feitas as revisões dos PRs, se não ficaram comentários (por exemplo, conversa presencial ou noutro canal)? Algum revisor pediu alterações antes de aprovar?]
 
@@ -197,7 +197,7 @@ O uso da IA passou de uma conversa, com o contexto copiado à mão, para um agen
 
 **Prova de falha.** A "prova de que os testes não passam sempre", com o código da aplicação partido de propósito e reposto no fim, aparece pela primeira vez no PR #53 (issue #52, 30/11) e repete-se nos PR #63 a PR #67. Antes, o PR #18 regista um teste recusado porque "passava quando devia falhar", e o PR #38 prova o limite de cobertura num ramo descartável.
 
-**Menos registo do processo.** Ao mesmo tempo, o registo do processo diminuiu. A primeira tarefa tem o prompt registado e uma linha no `tarefas.csv`; as seguintes não têm. Os 11 primeiros PRs dizem como o agente foi usado; os 23 seguintes não (4.2.2 e 4.2.4).
+**Menos registo do processo.** Ao mesmo tempo, o registo do processo diminuiu. A primeira tarefa tem o prompt registado e uma linha no `tarefas.csv`; as seguintes não têm. Os 11 primeiros PRs dizem como o agente foi usado; os 24 seguintes não (4.2.2 e 4.2.4).
 
 **Volume.** Na semana 48, os três membros fizeram 59 commits com o trailer; na semana 49 (até 01/12), 99 (4.3.3).
 

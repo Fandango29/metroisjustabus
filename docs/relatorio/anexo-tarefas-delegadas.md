@@ -1,6 +1,6 @@
 # Anexo da parte 4: tarefas delegadas ao agente, PR a PR
 
-> Anexo da secção 4.3. Uma linha por pull request fundido na `main` entre 26/11 e 01/12 (PR #1 a PR #69). O PR #71 (issue #70) fica fora por agora. [a completar pelo Tomás: o PR #71 entra neste anexo?]
+> Anexo da secção 4.3. Uma linha por pull request fundido na `main` entre 26/11 e 01/12 (PR #1 a PR #71).
 
 Os dados vêm só do GitHub: o corpo de cada PR, os seus commits e as reviews. Nada é deduzido. Quando o PR não diz uma coisa, a célula diz "não registado no PR".
 
@@ -47,16 +47,17 @@ Os dados vêm só do GitHub: o corpo de cada PR, os seus commits e as reviews. N
 | #67 | #59 | tomascn24-hue | Fandango29 | 30/11 | 8/8 | Não registado no PR | Não registado no PR | "Prova de falha": com o `_depois_de_emitir` vazio falham 11 dos 13 testes novos |
 | #68 | #29 | tomascn24-hue | Fandango29 | 01/12 | 7/7 | Não registado no PR | Não registado no PR | "Teste manual no portátil, com o Keycloak real" (conta, login, PKCE, storage, RF-51 com tokens reais) |
 | #69 | #61 | tomascn24-hue | Fandango29 | 01/12 | 8/8 | Não registado no PR | Não registado no PR | "Teste manual no portátil, com Keycloak local" (compra, repetição com a mesma chave, QR, 360 px) |
+| #71 | #70 | Fandango29 | tomascn24-hue | 01/12 | 5/5 | Não registado no PR | Não registado no PR | "Teste manual" no portátil, "com Keycloak local" (menu e foco, pastilhas, compra, QR lido com o telemóvel, compra offline, só staff, 360 px) |
 
 ## Totais
 
 | | Valor | Fonte |
 | --- | --- | --- |
-| PRs neste anexo | 34 | `gh pr list --state merged`, sem o #71 |
-| PRs com uma aprovação de outro membro | 34 | `gh pr view <n> --json reviews` |
+| PRs neste anexo | 35 | `gh pr list --state merged` |
+| PRs com uma aprovação de outro membro | 35 | `gh pr view <n> --json reviews` |
 | PRs com comentários de revisão | 0 | `gh api repos/…/pulls/<n>/comments` e `--json comments,reviews` |
 | PRs que dizem que foram feitos com o agente | 9 (caixa marcada: #3, #18, #20, #30, #31, #33, #38, #39; em texto: #7) | corpo do PR |
 | PRs que dizem "Feito à mão" sem o agente | 2 (#1, #5) | corpo do PR |
-| PRs sem a secção "Como foi feito" | 23 | corpo do PR |
+| PRs sem a secção "Como foi feito" | 24 | corpo do PR |
 | PRs que registam correções ao plano, desvios durante a execução ou propostas do agente recusadas | 7 (#7, #18, #20, #30, #31, #33, #39) | corpo do PR |
-| Commits com o trailer / commits nos 34 PRs | 153/157 | `gh pr view <n> --json commits` |
+| Commits com o trailer / commits nos 35 PRs | 158/162 | `gh pr view <n> --json commits` |
