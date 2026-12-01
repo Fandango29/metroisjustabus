@@ -189,8 +189,10 @@ function ErroDaCompra({ erro, zona }) {
       </div>
     )
   }
+  // Sem resposta, a compra pode ter sido feita: é um aviso (tentar de novo é seguro), não um erro
+  const classe = tipo === 'sem_resposta' ? 'estado estado-aviso' : 'estado estado-erro'
   return (
-    <div ref={zona} tabIndex={-1} className="estado estado-erro" role="alert">
+    <div ref={zona} tabIndex={-1} className={classe} role="alert">
       <p>{MENSAGENS_DE_ERRO[tipo]}</p>
     </div>
   )
