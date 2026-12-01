@@ -84,6 +84,11 @@ services:
       context: ../../services/web
       args:
         APP_COMMIT_SHA: ${APP_COMMIT_SHA:-local}
+    environment:
+      # Keycloak do login (RF-50, /config.json). ":8080" é o host por onde o browser abriu a
+      # Web App, na porta 8080: serve na metro-dev sem fixar o IP. Outro valor no .env ou na
+      # shell (p. ex. http://localhost:8080). Ver services/web/README.md.
+      WEB_KEYCLOAK_URL: ${WEB_KEYCLOAK_URL:-:8080}
     ports:
       - "8003:8080"
     restart: unless-stopped

@@ -4,9 +4,26 @@ import react from '@vitejs/plugin-react'
 
 // Core para onde o npm run dev encaminha /api/core/ (o Core local, por omissão)
 const CORE_URL = env.CORE_URL ?? 'http://localhost:8000'
+// Keycloak do login (RF-50) em npm run dev: o local, por omissão
+const KEYCLOAK_URL = env.KEYCLOAK_URL ?? 'http://localhost:8080'
+
+// Em npm run dev (e vite preview), o /config.json que no contentor vem do nginx.conf. Não é um
+// ficheiro de public/, para não ir parar ao dist/ e esconder o do nginx.
+function configuracaoDoLogin() {
+  const servir = (servidor) => {
+    servidor.middlewares.use('/config.json', (_pedido, resposta) => {
+      resposta.setHeader('Content-Type', 'application/json')
+      resposta.setHeader('Cache-Control', 'no-store')
+      resposta.end(
+        JSON.stringify({ keycloak: { url: KEYCLOAK_URL, realm: 'metroisjustabus', cliente: 'web' } }),
+      )
+    })
+  }
+  return { name: 'configuracao-do-login', configureServer: servir, configurePreviewServer: servir }
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), configuracaoDoLogin()],
   // Em npm run dev, a Web App chama /api/core/... no próprio endereço (sem CORS) e o Vite
   // encaminha para o Core sem o prefixo: /api/core/linhas chega como /linhas. Na metro-dev
   // faz o mesmo o nginx do contentor, e na produção o nginx da frente.
