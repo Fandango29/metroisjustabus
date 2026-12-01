@@ -19,6 +19,8 @@ MetroIsJustABus: sistema distribuído para uma rede urbana de autocarros (consul
 | Web App | `services/web/` | 8003 (nginx no contentor; 5173 com `npm run dev`) | React (SPA). Sem lógica de negócio: só chama as APIs |
 | Identidade | Keycloak | 8080 | Contas, login, papéis `passageiro`, `staff` e `administrador`. Realm em `deploy/dev/keycloak/` |
 | Broker | RabbitMQ | 5672 (só `127.0.0.1` no dev) / 15672 | Eventos entre serviços |
+| Métricas | Prometheus | 9090 (só `127.0.0.1`, túnel SSH) | Recolhe os serviços (porta interna 9000) e o RabbitMQ (15692); regra de alerta. Em `deploy/dev/prometheus/` |
+| Painéis | Grafana | 3000 (só `127.0.0.1`, túnel SSH) | Fonte de dados e painel em provisioning. Em `deploy/dev/grafana/` |
 
 Regras da arquitetura:
 
@@ -107,7 +109,7 @@ async def registar_perturbacao(pedido: Request, utilizador: Staff): ...
 - Respostas: sem token ou com token inválido, 401, sempre com a mesma mensagem, sem dizer o motivo. Sem o papel, 403. Sem configuração ou sem chaves, 503 (falha fechada). As rotas públicas não dependem do Keycloak.
 - Nunca se regista o token nem os cabeçalhos. Uma recusa regista só a classe do erro. Cada escrita do staff deixa um log de auditoria com `sub`, `acao` e o ID (o `correlation_id` entra pelo formatador).
 - Testes sem Keycloak: `tests/conftest.py` (fixtures `jwks`, `emissor`, `staff`) e `tests/tokens.py` (par RSA gerado nos testes, `Emissor.token(**campos)`, `SEM` para tirar um campo). Importar sempre como `tests.tokens`.
-- **Cópias iguais nos três serviços** (o build de cada um só vê a sua pasta): `app/autenticacao.py`, `tests/tokens.py` e `tests/test_autenticacao.py`. Quem alterar um destes ficheiros altera os três ao mesmo tempo. O `scripts/verificar-copias.sh` compara-os com os do Core (também o `observabilidade.py` e os seus testes) e corre no início do job de testes do `servico.yml`: uma cópia diferente faz falhar a pipeline. Corre-se à mão com `bash scripts/verificar-copias.sh`. O `tests/conftest.py` e os testes dos papéis (`tests/test_rf51_papeis.py` no Bilhetes e nas Notificações) são de cada serviço. As cópias do outbox, só no Core e no Bilhetes, estão em "Eventos e outbox".
+- **Cópias iguais nos três serviços** (o build de cada um só vê a sua pasta): `app/autenticacao.py`, `tests/tokens.py` e `tests/test_autenticacao.py`. Quem alterar um destes ficheiros altera os três ao mesmo tempo. O `scripts/verificar-copias.sh` compara-os com os do Core (também o `observabilidade.py`, o `metricas.py` e os seus testes) e corre no início do job de testes do `servico.yml`: uma cópia diferente faz falhar a pipeline. Corre-se à mão com `bash scripts/verificar-copias.sh`. O `tests/conftest.py` e os testes dos papéis (`tests/test_rf51_papeis.py` no Bilhetes e nas Notificações) são de cada serviço. As cópias do outbox, só no Core e no Bilhetes, estão em "Eventos e outbox".
 - As variáveis `KEYCLOAK_*` são as mesmas nos três serviços: âncora `x-keycloak` nos compose de dev e de produção.
 - Papéis por serviço (números da especificação). As rotas novas usam `exigir_papel` como acima (já existem as do Core e as dos tipos de bilhete, RF-21):
   - Core: `staff` nas escritas da rede, dos horários e das perturbações.
@@ -189,6 +191,16 @@ Nunca registar dados pessoais nem segredos (RNF-10, RNF-11): tokens, passwords, 
 As APIs nunca põem dados sensíveis na query string (tokens, passwords, emails, dados pessoais): vão no corpo ou nos cabeçalhos. O log de erros do nginx de produção é a exceção conhecida ao "sem query string" da RNF-12: em erros como `no live upstreams`, regista o pedido completo no stderr. O formato do `error_log` não se muda e o nível não se baixa (ver `deploy/prod/README.md`, "Logs e diagnóstico").
 
 O `app/observabilidade.py` é uma cópia idêntica nos três serviços (o build de cada serviço só vê a sua pasta). Quem o alterar altera as três cópias, e os testes `tests/test_observabilidade.py`, iguais salvo `SERVICO`. O `scripts/verificar-copias.sh` confirma-o (e corre na pipeline, ver "Autenticação e autorização").
+
+## Métricas (RNF-12, #74)
+
+Cada serviço Python tem `app.add_middleware(MiddlewareMetricas, servico="<serviço>")` **depois** do `MiddlewareCorrelacao` (fica por fora e conta os 500 que ele devolve) e arranca o servidor de métricas no `lifespan` com `metricas.arrancar_servidor(os.getenv("METRICAS_PORTA"))` (e `parar_servidor` no fim). Módulo `app/metricas.py`, `prometheus-client==0.26.0`.
+
+- **Porta própria:** o `/metrics` é servido na porta interna `9000` (`ENV METRICAS_PORTA=9000` na etapa `final` dos Dockerfiles), nunca na porta da API: lá dá 404. A 9000 nunca se publica nem se encaminha no nginx; só o Prometheus a lê, pela rede do compose. Sem `METRICAS_PORTA` (testes) não arranca; uma porta inválida ou ocupada só dá um aviso (RNF-01).
+- **Pressuposto: um só processo uvicorn por contentor** (os Dockerfiles correm `uvicorn` sem `--workers`, e nenhum compose muda o `command` dos serviços nem define `WEB_CONCURRENCY`). O `start_http_server` só serve os contadores do seu processo: com mais workers era preciso o modo multiprocesso do `prometheus_client`. Não acrescentar `--workers` sem mudar isto.
+- **Métricas:** `metro_http_pedidos_total`, `metro_http_erros_total` (`classe` `4xx`/`5xx`) e o histograma `metro_http_duracao_segundos`, por `servico`, `metodo`, `rota` e `codigo`. A `rota` é o modelo que o router escolheu (`scope["route"].path`, p. ex. `/bilhetes/{bilhete_id}`), nunca o caminho real; sem rota, `sem_rota`; métodos fora da lista, `OUTRO`. Nunca entram nas etiquetas o caminho real, a query string ou cabeçalhos (sem IDs, códigos de bilhete nem tokens; RNF-10, RNF-11). Não acrescentar etiquetas com valores vindos do pedido.
+- **Cópias:** `app/metricas.py` é igual nos três serviços e `tests/test_metricas.py` igual salvo `SERVICO`; o `scripts/verificar-copias.sh` compara-os.
+- **Prometheus e Grafana (dev):** `prom/prometheus:v3.16.0` e `grafana/grafana:13.3.2` (etiquetas exatas), no perfil `observabilidade` do compose de dev, com as portas só em `127.0.0.1` (túnel SSH). Configuração em `deploy/dev/prometheus/` (regra `TaxaDeErros5xxAlta`: >5% de 5xx durante 5 min, com pelo menos 1 pedido/min; testada com `promtool test rules` no `servico.yml`) e `deploy/dev/grafana/` (provisioning). O Grafana não tem acesso anónimo e recusa arrancar sem `GRAFANA_ADMIN_PASSWORD`. O `deploy.sh` garante-os só com o segredo `GRAFANA_ADMIN_PASSWORD` e nunca falha o deploy do serviço por causa deles. A produção fica para a #76 (reutiliza estes ficheiros, como o realm do Keycloak). Ver `deploy/dev/README.md`, "Prometheus e Grafana".
 
 ## Convenções
 
