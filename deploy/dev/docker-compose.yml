@@ -165,8 +165,12 @@ services:
       - "127.0.0.1:5672:5672"
       # Interface de gestão (na metro-dev, só acessível pela VPN)
       - "15672:15672"
+      # A 15692 (métricas do rabbitmq_prometheus) não é publicada: só o Prometheus a lê
     volumes:
       - rabbitmq-dados:/var/lib/rabbitmq
+      # Plugins ativos, explícitos (#74): a gestão e o rabbitmq_prometheus (já vêm na imagem,
+      # mas assim não dependem dela)
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -191,8 +195,64 @@ services:
       - ./keycloak:/opt/keycloak/data/import:ro
     restart: unless-stopped
 
+  # Observabilidade (RNF-12, #74). Perfil próprio: um "docker compose up -d" sem o perfil não
+  # os arranca (no portátil, sem GRAFANA_ADMIN_PASSWORD, o Grafana recusaria arrancar). Na
+  # metro-dev, o deploy.sh arranca-os quando existe o segredo GRAFANA_ADMIN_PASSWORD.
+  # Portas só no loopback da VM: o acesso é por túnel SSH (ver README.md).
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [observabilidade]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      # Configuração e regras do repositório; o deploy.sh recarrega-as com SIGHUP
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-dados:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    profiles: [observabilidade]
+    # Falha fechada: sem password, o Grafana usaria admin/admin. Recusa arrancar.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'if [ -z "$${GF_SECURITY_ADMIN_PASSWORD}" ]; then echo "Falta GRAFANA_ADMIN_PASSWORD: o Grafana não arranca sem password de administrador." >&2; exit 1; fi; exec /run.sh'
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Só no .env (na metro-dev, escrita pelo deploy.sh a partir do segredo). Sem volume: é
+      # aplicada sempre que o contentor é recriado, e o resto vem do provisioning.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/paineis:/etc/grafana/paineis:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
 volumes:
   core-db-dados:
   bilhetes-db-dados:
   notificacoes-db-dados:
   rabbitmq-dados:
+  prometheus-dados:

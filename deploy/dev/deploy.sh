@@ -2,7 +2,8 @@
 # Deploy de um serviço no ambiente de desenvolvimento, com smoke test e rollback automático.
 # Usado pela pipeline (job "Deploy em desenvolvimento") no runner Linux da VM metro-dev.
 # Cada serviço é implantado sozinho, sem mexer nos outros (RNF-15). Antes do serviço,
-# garante que o RabbitMQ partilhado está a correr e saudável (issue #43).
+# garante que o RabbitMQ partilhado está a correr e saudável (issue #43) e, com o segredo
+# GRAFANA_ADMIN_PASSWORD, o Prometheus e o Grafana (issue #74, sem bloquear o deploy).
 # Mesmo comportamento do deploy.ps1 (versão para Windows), exceto o RabbitMQ, que só este
 # script garante (ver README.md).
 #
@@ -135,6 +136,18 @@ if [[ ! "$RABBITMQ_PASSWORD" =~ ^[A-Za-z0-9]+$ ]]; then
 fi
 RABBITMQ_UTILIZADOR="metro"
 
+# Observabilidade (#74): o segredo GRAFANA_ADMIN_PASSWORD é opcional para o deploy. Sem ele, ou
+# com um valor inválido, só um aviso: o Prometheus e o Grafana não são garantidos neste deploy e
+# o serviço é implantado na mesma. Só se mostra o nome do segredo, nunca o valor.
+OBSERVABILIDADE=true
+if [[ -z "${GRAFANA_ADMIN_PASSWORD:-}" ]]; then
+    echo "::warning::O segredo GRAFANA_ADMIN_PASSWORD não está definido: o Prometheus e o Grafana não são garantidos neste deploy."
+    OBSERVABILIDADE=false
+elif [[ ! "$GRAFANA_ADMIN_PASSWORD" =~ ^[A-Za-z0-9]+$ ]]; then
+    echo "::warning::O segredo GRAFANA_ADMIN_PASSWORD só pode ter letras e números: o Prometheus e o Grafana não são garantidos neste deploy."
+    OBSERVABILIDADE=false
+fi
+
 # O .env nasce com permissões 600 (umask) e só substitui o anterior quando está completo
 (
     umask 077
@@ -159,6 +172,10 @@ RABBITMQ_UTILIZADOR="metro"
             "NOTIFICACOES_DB_USER=notificacoes" \
             "NOTIFICACOES_DB_PASSWORD=${NOTIFICACOES_DB_PASSWORD}" \
             "NOTIFICACOES_DB_NAME=notificacoes" >>.env.novo
+    fi
+    # A password do Grafana só é escrita quando o segredo é válido
+    if [[ "$OBSERVABILIDADE" == true ]]; then
+        printf '%s\n' "GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}" >>.env.novo
     fi
     mv -f .env.novo .env
 )
@@ -193,6 +210,25 @@ if [[ "$CREDENCIAIS_OK" != true ]]; then
     erro "O RabbitMQ não aceita o utilizador ${RABBITMQ_UTILIZADOR} com o segredo RABBITMQ_PASSWORD. O volume foi provavelmente criado com outra password (ver deploy/dev/README.md)."
 fi
 echo "RabbitMQ saudável e com as credenciais do segredo RABBITMQ_PASSWORD"
+
+# 3b. Garantir o Prometheus e o Grafana (#74). A monitorização não está no caminho crítico: se
+# não ficarem saudáveis, só um aviso, e o deploy do serviço continua.
+if [[ "$OBSERVABILIDADE" == true ]]; then
+    echo "A garantir o Prometheus e o Grafana (à espera do healthcheck)"
+    if docker compose --profile observabilidade up -d --no-build --wait --wait-timeout 120 prometheus grafana; then
+        # A configuração e as regras vêm montadas do checkout: quando só o conteúdo muda, o
+        # contentor não é recriado. O SIGHUP recarrega-as (uma configuração inválida é recusada
+        # pelo Prometheus, que fica com a anterior; a pipeline já a validou com o promtool).
+        if docker compose --profile observabilidade kill -s SIGHUP prometheus >/dev/null; then
+            echo "Prometheus e Grafana saudáveis; configuração do Prometheus recarregada"
+        else
+            echo "::warning::Não foi possível recarregar a configuração do Prometheus."
+        fi
+    else
+        docker compose --profile observabilidade ps -a prometheus grafana || true
+        echo "::warning::O Prometheus ou o Grafana não ficaram saudáveis. Ver: docker compose logs prometheus grafana (em deploy/dev). O deploy de ${SERVICO} continua."
+    fi
+fi
 
 # 4. Implantar só este serviço, com a imagem publicada no GHCR (sem a reconstruir)
 IMAGEM_NOVA="${IMAGEM}:${SHA}"
