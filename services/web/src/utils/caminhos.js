@@ -18,4 +18,9 @@ export const caminhos = {
   paragem: (paragemId) => `/paragens/${segmento(paragemId)}`,
   viagem: (viagemId, data) => comQuery(`/viagens/${segmento(viagemId)}`, { data }),
   perturbacoes: ({ linha, paragem } = {}) => comQuery('/perturbacoes', { linha, paragem }),
+  // #61. O detalhe de um bilhete usa o ID numérico: o código (RF-26) nunca entra num caminho
+  tiposBilhete: () => '/bilhetes',
+  comprar: (tipoId) => comQuery('/bilhetes/comprar', { tipo: tipoId }),
+  meusBilhetes: () => '/meus-bilhetes',
+  bilhete: (bilheteId) => `/meus-bilhetes/${segmento(bilheteId)}`,
 }
