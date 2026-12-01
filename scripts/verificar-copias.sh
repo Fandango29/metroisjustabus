@@ -3,7 +3,7 @@
 # os têm.
 #
 # O build de cada serviço só vê a sua pasta, por isso o código comum é copiado:
-# - nos três serviços: logs e ID de correlação (RNF-12) e validação dos tokens (RNF-09);
+# - nos três serviços: logs, ID de correlação e métricas (RNF-12) e validação dos tokens (RNF-09);
 # - só nos serviços que publicam eventos (Core e Bilhetes): o envelope, a escrita no outbox e o
 #   relay (RNF-04), com os seus testes.
 # Quem alterar uma cópia altera todas; este script, corrido pela pipeline (servico.yml), falha se
@@ -21,6 +21,7 @@ copias_com_eventos=(bilhetes)
 # Iguais byte a byte nos três
 iguais=(
     app/observabilidade.py
+    app/metricas.py
     app/autenticacao.py
     tests/tokens.py
     tests/test_autenticacao.py
@@ -35,6 +36,7 @@ iguais_com_eventos=(
 # Iguais salvo a linha "SERVICO = ..." (o nome do serviço que os logs devem trazer)
 iguais_salvo_servico=(
     tests/test_observabilidade.py
+    tests/test_metricas.py
 )
 
 diferentes=0

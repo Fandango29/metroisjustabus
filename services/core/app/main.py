@@ -11,8 +11,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import perturbacoes, relay, repositorio
+from app import metricas, perturbacoes, relay, repositorio
 from app.autenticacao import Utilizador, exigir_papel
+from app.metricas import MiddlewareMetricas
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
 from app.repositorio import FUSO
 
@@ -30,16 +31,22 @@ LIMITE_MAXIMO = 20
 async def _ciclo_de_vida(_app):
     """RF-13: o relay do outbox corre numa thread enquanto o Core está ligado.
 
-    Um broker em baixo ou sem configuração não impede o arranque (RNF-01).
+    RNF-12: o /metrics é servido noutra thread, na porta interna METRICAS_PORTA.
+    Um broker em baixo, sem configuração ou uma porta de métricas ocupada não impedem o
+    arranque (RNF-01).
     """
     instancia = relay.arrancar()
+    servidor_metricas = metricas.arrancar_servidor(os.getenv("METRICAS_PORTA"))
     yield
+    metricas.parar_servidor(servidor_metricas)
     if instancia is not None:
         instancia.parar()
 
 
 app = FastAPI(title="MetroIsJustABus - Core", version="0.1.1", lifespan=_ciclo_de_vida)
 app.add_middleware(MiddlewareCorrelacao)
+# Depois do MiddlewareCorrelacao, para ficar por fora dele e contar os 500 que ele devolve
+app.add_middleware(MiddlewareMetricas, servico="core")
 
 # RNF-09: rotas do backoffice só para o papel staff do realm
 Staff = Annotated[Utilizador, Depends(exigir_papel("staff"))]

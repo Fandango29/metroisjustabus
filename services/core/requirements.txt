@@ -6,3 +6,6 @@ PyJWT[crypto]==2.15.1
 cryptography==50.0.2
 # Publicação dos eventos no RabbitMQ (RF-13): versão fixa, como o resto do caminho dos eventos
 pika==1.5.0
+# Métricas para o Prometheus (RNF-12, #74): versão fixa, a mesma nos três serviços (o
+# app/metricas.py é o mesmo nos três)
+prometheus-client==0.26.0

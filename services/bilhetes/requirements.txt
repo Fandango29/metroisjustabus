@@ -8,3 +8,6 @@ cryptography==50.0.2
 # Publicação dos eventos no RabbitMQ (RF-22, #59): versão fixa, a mesma do Core (o
 # app/relay.py é o mesmo nos dois serviços)
 pika==1.5.0
+# Métricas para o Prometheus (RNF-12, #74): versão fixa, a mesma nos três serviços (o
+# app/metricas.py é o mesmo nos três)
+prometheus-client==0.26.0
