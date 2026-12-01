@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { precoEmEuros, textoValidade, textoViagens, validadeDoBilhete } from './bilhetes.js'
 
-// O Intl separa o valor do "€" (e os milhares) com espaços não separáveis
-const normalizar = (texto) => texto.replace(/[  ]/g, ' ')
+// O Intl separa o valor do "€" (e os milhares) com espaços não separáveis (o \s do
+// JavaScript inclui-os)
+const normalizar = (texto) => texto.replace(/\s/g, ' ')
 
 describe('RF-20: preços em euros a partir dos cêntimos', () => {
   it.each([

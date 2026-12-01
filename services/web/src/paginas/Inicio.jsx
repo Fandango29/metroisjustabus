@@ -15,6 +15,9 @@ export default function Inicio() {
         <li>
           <Link to={caminhos.perturbacoes()}>Perturbações ativas e planeadas</Link>
         </li>
+        <li>
+          <Link to={caminhos.tiposBilhete()}>Bilhetes e preços</Link>
+        </li>
       </ul>
     </section>
   )

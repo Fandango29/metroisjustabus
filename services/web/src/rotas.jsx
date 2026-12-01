@@ -8,6 +8,7 @@ import Linhas from './paginas/Linhas.jsx'
 import NaoEncontrada from './paginas/NaoEncontrada.jsx'
 import Paragem from './paginas/Paragem.jsx'
 import Perturbacoes from './paginas/Perturbacoes.jsx'
+import TiposBilhete from './paginas/TiposBilhete.jsx'
 import Viagem from './paginas/Viagem.jsx'
 
 export default function RotasApp() {
@@ -21,6 +22,7 @@ export default function RotasApp() {
         <Route path="paragens/:paragemId" element={<Paragem />} />
         <Route path="viagens/:viagemId" element={<Viagem />} />
         <Route path="perturbacoes" element={<Perturbacoes />} />
+        <Route path="bilhetes" element={<TiposBilhete />} />
         <Route path="*" element={<NaoEncontrada />} />
       </Route>
     </Routes>

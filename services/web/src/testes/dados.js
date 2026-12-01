@@ -1,4 +1,105 @@
-// Respostas do Core usadas nos testes das páginas, com a forma que o Core devolve.
+// Respostas do Core e do Bilhetes usadas nos testes das páginas, com a forma que os serviços
+// devolvem.
+
+// RF-20: os quatro tipos iniciais (A-01), como em deploy/dev/init-db-bilhetes
+export const TIPOS_BILHETE = [
+  {
+    id: 'SIMPLES',
+    nome: 'Bilhete simples',
+    preco_centimos: 150,
+    validade_tipo: 'minutos',
+    validade_minutos: 60,
+    viagens: 1,
+    condicoes: 'Válido para uma viagem numa linha, até 60 minutos após a compra.',
+  },
+  {
+    id: 'DIARIO',
+    nome: 'Passe diário',
+    preco_centimos: 450,
+    validade_tipo: 'minutos',
+    validade_minutos: 1440,
+    viagens: null,
+    condicoes: 'Viagens ilimitadas durante 24 horas após a primeira validação.',
+  },
+  {
+    id: 'DEZ_VIAGENS',
+    nome: 'Cartão de 10 viagens',
+    preco_centimos: 1200,
+    validade_tipo: 'minutos',
+    validade_minutos: 43200,
+    viagens: 10,
+    condicoes: 'Dez viagens a usar no prazo de 30 dias após a compra.',
+  },
+  {
+    id: 'MENSAL',
+    nome: 'Passe mensal',
+    preco_centimos: 4000,
+    validade_tipo: 'mes_civil',
+    validade_minutos: null,
+    viagens: null,
+    condicoes: 'Viagens ilimitadas até ao fim do mês civil da primeira validação.',
+  },
+]
+
+// RF-22, RF-26: o bilhete devolvido pela compra (o código é o de um bilhete de teste)
+export const BILHETE_COMPRADO = {
+  id: 7,
+  codigo: 'Qm9sZXRvLWRlLXRlc3RlMQ',
+  tipo_id: 'SIMPLES',
+  estado: 'emitido',
+  viagens_restantes: 1,
+  inicio_validade: '2026-12-04T12:00:00+00:00',
+  fim_validade: '2026-12-04T13:00:00+00:00',
+  preco_pago_centimos: 150,
+}
+
+// RF-24, RF-25: os meus bilhetes, um de cada estado, do mais recente para o mais antigo
+export const MEUS_BILHETES = [
+  {
+    id: 12,
+    codigo: 'cGFzc2UtbWVuc2FsLWVtaXQ',
+    tipo_id: 'MENSAL',
+    tipo_nome: 'Passe mensal',
+    estado: 'emitido',
+    viagens_restantes: null,
+    inicio_validade: null,
+    fim_validade: null,
+    preco_pago_centimos: 4000,
+  },
+  {
+    id: 11,
+    codigo: 'ZGV6LXZpYWdlbnMtYXRpdm8',
+    tipo_id: 'DEZ_VIAGENS',
+    tipo_nome: 'Cartão de 10 viagens',
+    estado: 'ativo',
+    viagens_restantes: 7,
+    inicio_validade: '2026-07-01T08:05:00+01:00',
+    fim_validade: '2026-07-31T08:05:00+01:00',
+    preco_pago_centimos: 1200,
+  },
+  {
+    id: 10,
+    codigo: 'c2ltcGxlcy1lc2dvdGFkb18',
+    tipo_id: 'SIMPLES',
+    tipo_nome: 'Bilhete simples',
+    estado: 'esgotado',
+    viagens_restantes: 0,
+    inicio_validade: '2026-12-01T23:30:00+00:00',
+    fim_validade: '2026-12-02T00:30:00+00:00',
+    preco_pago_centimos: 150,
+  },
+  {
+    id: 9,
+    codigo: 'cGFzc2UtZGlhcmlvLWV4cGly',
+    tipo_id: 'DIARIO',
+    tipo_nome: 'Passe diário',
+    estado: 'expirado',
+    viagens_restantes: null,
+    inicio_validade: '2026-11-20T09:00:00+00:00',
+    fim_validade: '2026-11-21T09:00:00+00:00',
+    preco_pago_centimos: 450,
+  },
+]
 
 export const LINHAS = [
   { id: 'L1', nome: 'Hospital - Universidade' },
