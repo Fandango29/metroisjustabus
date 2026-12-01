@@ -1,0 +1,3 @@
+# Testes de sistema (#75): versões exatas, confirmadas no PyPI
+pytest==9.2.0
+httpx==0.29.0
