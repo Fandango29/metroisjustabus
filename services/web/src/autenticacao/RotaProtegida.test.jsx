@@ -5,7 +5,8 @@ import RotaProtegida from './RotaProtegida.jsx'
 import { renderNaRota } from '../testes/render.jsx'
 import { passageiro, sessaoFalsa, staff } from '../testes/sessao.js'
 
-// Rotas de teste: a app ainda não tem páginas protegidas (vêm na #61 e no backoffice)
+// Rotas de teste, independentes das da app (as do passageiro, da #61, testam-se nas suas
+// páginas; as do staff vêm com o backoffice)
 const rotas = (
   <Routes>
     <Route path="/" element={<h1>Início</h1>} />
