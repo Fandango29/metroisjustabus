@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react'
 
 // Core para onde o npm run dev encaminha /api/core/ (o Core local, por omissão)
 const CORE_URL = env.CORE_URL ?? 'http://localhost:8000'
+// Bilhetes para onde o npm run dev encaminha /api/bilhetes/ (o Bilhetes local, por omissão)
+const BILHETES_URL = env.BILHETES_URL ?? 'http://localhost:8001'
 // Keycloak do login (RF-50) em npm run dev: o local, por omissão
 const KEYCLOAK_URL = env.KEYCLOAK_URL ?? 'http://localhost:8080'
 
@@ -24,15 +26,21 @@ function configuracaoDoLogin() {
 
 export default defineConfig({
   plugins: [react(), configuracaoDoLogin()],
-  // Em npm run dev, a Web App chama /api/core/... no próprio endereço (sem CORS) e o Vite
-  // encaminha para o Core sem o prefixo: /api/core/linhas chega como /linhas. Na metro-dev
-  // faz o mesmo o nginx do contentor, e na produção o nginx da frente.
+  // Em npm run dev, a Web App chama /api/<serviço>/... no próprio endereço (sem CORS) e o
+  // Vite encaminha para o serviço sem o prefixo: /api/core/linhas chega ao Core como /linhas e
+  // /api/bilhetes/tipos-bilhete chega ao Bilhetes como /tipos-bilhete. Na metro-dev faz o
+  // mesmo o nginx do contentor, e na produção o nginx da frente.
   server: {
     proxy: {
       '/api/core/': {
         target: CORE_URL,
         changeOrigin: true,
         rewrite: (caminho) => caminho.replace(/^\/api\/core/, ''),
+      },
+      '/api/bilhetes/': {
+        target: BILHETES_URL,
+        changeOrigin: true,
+        rewrite: (caminho) => caminho.replace(/^\/api\/bilhetes/, ''),
       },
     },
   },

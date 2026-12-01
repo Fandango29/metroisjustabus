@@ -398,6 +398,130 @@ details summary {
   border-left: 4px solid #8a1c1c;
 }
 
+/* ---- Bilhetes (#61) ---- */
+
+.lista-cartoes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cartao {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--borda);
+}
+
+.cartao h2 {
+  margin-top: 0;
+}
+
+.preco {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Uma ligação com o aspeto de um botão (p. ex. "Comprar") */
+a.botao {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.botao:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+/* Escolha do tipo na compra: alvos de 44 px e nomes compridos partidos */
+.escolha-tipo {
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--borda);
+  border-radius: 0.25rem;
+  min-width: 0;
+}
+
+.escolha-tipo legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+
+.opcao {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.opcao input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+.resultado-compra {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #1e5631;
+  background: #e7f5ec;
+}
+
+.resultado-compra h2 {
+  margin-top: 0;
+}
+
+.resultado-compra:focus {
+  outline: none;
+}
+
+.acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+/* Código do bilhete (RF-26): monoespaçado e partido em qualquer sítio num ecrã estreito */
+.codigo-bilhete {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 1.125rem;
+  letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
+  background: var(--fundo-suave);
+  border-radius: 0.25rem;
+  user-select: all;
+}
+
+/* QR: fundo branco e margem, do tamanho do ecrã até 16rem */
+.qr {
+  display: block;
+  width: 100%;
+  max-width: 16rem;
+  height: auto;
+  margin: 1rem 0;
+  background: #ffffff;
+}
+
+.etiqueta-bilhete-emitido {
+  color: #1d3f91;
+  background: #e8eefc;
+}
+
+.etiqueta-bilhete-ativo {
+  color: #1e5631;
+  background: #e7f5ec;
+}
+
+.etiqueta-bilhete-esgotado,
+.etiqueta-bilhete-expirado {
+  color: #3d3d3d;
+  background: #f1f1f1;
+}
+
 @media (min-width: 768px) {
   .cabecalho-interior,
   .conteudo,

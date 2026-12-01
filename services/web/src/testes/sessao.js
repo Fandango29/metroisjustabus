@@ -45,6 +45,10 @@ export function sessaoFalsa(inicial = { estado: 'visitante' }, token = 'token-de
 export const passageiro = (nome = 'Ana Passageira') =>
   sessaoFalsa({ estado: 'autenticado', nome, papeis: ['passageiro'] }, 'token-da-ana')
 
+/** Conta só com o papel staff, sem passageiro (#61: não compra nem tem bilhetes). */
+export const soStaff = () =>
+  sessaoFalsa({ estado: 'autenticado', nome: 'Sara Staff', papeis: ['staff'] }, 'token-da-sara')
+
 /** Staff com sessão iniciada (o staff de teste do realm também é passageiro). */
 export const staff = () =>
   sessaoFalsa({ estado: 'autenticado', nome: 'Rui Staff', papeis: ['passageiro', 'staff'] }, 'token-do-rui')

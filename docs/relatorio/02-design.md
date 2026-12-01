@@ -522,7 +522,7 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Decisão.** A Web App só chama caminhos relativos `/api/<serviço>/...`, no mesmo endereço do site. Encaminham-nos o nginx da frente em produção, o nginx do contentor da Web App na metro-dev e o proxy do Vite no portátil.
 
-**Porquê.** "A Web App chama o Core sempre pelo mesmo endereço do site (/api/core), sem CORS" (issue #55; PR #56; `services/web/README.md`, "Como os pedidos chegam ao Core"). Sem pedidos de outra origem, os serviços não precisam de configuração CORS. Além disso, o código da Web App é igual nos três ambientes (portátil, metro-dev e produção), não há uma configuração de CORS que possa ficar demasiado permissiva, e o cabeçalho `Authorization` do login vai sempre para a mesma origem, sem pedidos *preflight*.
+**Porquê.** "A Web App chama o Core sempre pelo mesmo endereço do site (/api/core), sem CORS" (issue #55; PR #56; `services/web/README.md`, "Como os pedidos chegam aos serviços (sem CORS)"). Sem pedidos de outra origem, os serviços não precisam de configuração CORS. Além disso, o código da Web App é igual nos três ambientes (portátil, metro-dev e produção), não há uma configuração de CORS que possa ficar demasiado permissiva, e o cabeçalho `Authorization` do login vai sempre para a mesma origem, sem pedidos *preflight*.
 
 **Compromisso.** Cada ambiente precisa de um proxy: o Vite no portátil, o nginx do contentor da Web App na metro-dev e o nginx da frente na produção.
 

@@ -2,7 +2,9 @@
 
 SPA em React (Vite) com as páginas públicas da rede (#55): linhas, paragens, horários,
 próximas passagens, viagens e perturbações. Também tem o login com o Keycloak (#29, RF-50):
-entrar, criar conta e sair. Não tem lógica de negócio: só chama as APIs dos serviços.
+entrar, criar conta e sair. E os bilhetes (#61): os tipos à venda (público), a compra e os
+meus bilhetes (só para o passageiro). Não tem lógica de negócio: só chama as APIs dos
+serviços.
 
 ## Correr localmente (`npm run dev` com o Core local)
 
@@ -33,26 +35,28 @@ entrar, criar conta e sair. Não tem lógica de negócio: só chama as APIs dos 
 
 Para experimentar o login, é preciso também o Keycloak local: ver
 [Testar o login no portátil](../../deploy/dev/keycloak/README.md#testar-o-login-da-web-app-no-portátil).
-Sem ele, as páginas públicas funcionam e o cabeçalho mostra "Entrar indisponível".
+Sem ele, as páginas públicas funcionam e o cabeçalho mostra "Entrar indisponível". Para os
+bilhetes, ver [Testar a compra e os meus bilhetes no portátil](#testar-a-compra-e-os-meus-bilhetes-no-portátil).
 
 Outros comandos: `npm run lint`, `npm test` e `npm run test:cobertura`. A pipeline corre os
 dois últimos no contentor de testes (`docker build --target teste`). Dependências novas entram
 com a versão exata, e o `package-lock.json` gera-se no contentor `node:24.22.3-alpine`.
 
-## Como os pedidos chegam ao Core (sem CORS)
+## Como os pedidos chegam aos serviços (sem CORS)
 
 A Web App chama sempre caminhos relativos, no mesmo endereço do site
-(`/api/core/linhas`, ...). O Core não tem CORS. Quem encaminha depende do ambiente, e o
-prefixo é sempre tirado (`/api/core/linhas` chega ao Core como `/linhas`):
+(`/api/core/linhas`, `/api/bilhetes/tipos-bilhete`, ...). Os serviços não têm CORS. Quem
+encaminha depende do ambiente, e o prefixo é sempre tirado (`/api/core/linhas` chega ao Core
+como `/linhas`, `/api/bilhetes/bilhetes/meus` chega ao Bilhetes como `/bilhetes/meus`):
 
-| Ambiente | Quem encaminha `/api/core/` | Onde |
+| Ambiente | Quem encaminha `/api/core/` e `/api/bilhetes/` | Onde |
 | --- | --- | --- |
-| Portátil (`npm run dev`) | proxy do Vite → `CORE_URL` (por omissão `http://localhost:8000`) | `vite.config.js` |
-| metro-dev (contentor, porta 8003) | nginx do contentor → `core:8000` na rede do compose | `nginx.conf` |
-| Produção | nginx da frente → `core` (o contentor da Web App só recebe o resto) | `deploy/prod/nginx/rotas.conf` |
+| Portátil (`npm run dev`) | proxy do Vite → `CORE_URL` (por omissão `http://localhost:8000`) e `BILHETES_URL` (por omissão `http://localhost:8001`) | `vite.config.js` |
+| metro-dev (contentor, porta 8003) | nginx do contentor → `core:8000` e `bilhetes:8000` na rede do compose | `nginx.conf` |
+| Produção | nginx da frente → `core` e `bilhetes` (o contentor da Web App só recebe o resto) | `deploy/prod/nginx/rotas.conf` |
 
-O nginx do contentor resolve o `core` em cada pedido pelo DNS do Docker: arranca sem o Core,
-e um Core em baixo dá 502 só em `/api/core/`.
+O nginx do contentor resolve o `core` e o `bilhetes` em cada pedido pelo DNS do Docker:
+arranca sem eles, e um serviço em baixo dá 502 só nas suas rotas.
 
 ## Login (RF-50)
 
@@ -106,8 +110,10 @@ substitui os do `server`: quem acrescentar um repete-os lá.
 ### Páginas que exigem sessão ou papel
 
 ```jsx
-// rotas.jsx
-<Route path="bilhetes" element={<RotaProtegida papel="passageiro"><MeusBilhetes /></RotaProtegida>} />
+// rotas.jsx (as do passageiro já existem, #61; a do staff é um exemplo)
+<Route element={<RotaProtegida papel="passageiro" />}>
+  <Route path="meus-bilhetes" element={<MeusBilhetes />} />
+</Route>
 <Route element={<RotaProtegida papel="staff" />}>
   <Route path="backoffice/perturbacoes" element={<GerirPerturbacoes />} />
 </Route>
@@ -117,7 +123,113 @@ Sem sessão, a `RotaProtegida` leva ao login e volta à mesma página. Sem o pap
 permissão". Dentro de um componente, `useSessao()` (de `autenticacao/contexto.js`) dá
 `estado`, `nome`, `papeis`, `temPapel(papel)`, `entrar()`, `criarConta()` e `sair()`. Nos
 testes, `renderNaRota(caminho, { sessao: passageiro() })`, com as sessões simuladas de
-`testes/sessao.js` (por omissão, um visitante).
+`testes/sessao.js` (por omissão, um visitante; `soStaff()` é uma conta sem o papel
+`passageiro`).
+
+## Bilhetes (#61)
+
+| Caminho | Acesso | O quê |
+| --- | --- | --- |
+| `/bilhetes` | público | RF-20: tipos à venda, com o preço em euros, as viagens, a validade e as condições |
+| `/bilhetes/comprar?tipo=<id>` | passageiro | RF-22, RF-23: escolher o tipo e confirmar (pagamento simulado, A-10) |
+| `/meus-bilhetes` | passageiro | RF-24, RF-25: lista com o estado, as viagens restantes, a validade e o preço pago |
+| `/meus-bilhetes/<id>` | passageiro | RF-26: o mesmo, com o código em texto e em QR |
+
+No menu, "Bilhetes" aparece sempre e "Os meus bilhetes" só com o papel `passageiro`. Os
+pedidos estão em `src/api/bilhetes.js`.
+
+- **Preços:** em cêntimos inteiros, até ao ecrã. O `utils/bilhetes.js` monta o valor em texto
+  (`"1.50"`) e formata-o em pt-PT (`1,50 €`): nunca passa por um `float`.
+- **Horas:** a validade vem do Bilhetes em hora de Lisboa (`+00:00`/`+01:00`) e lê-se do texto,
+  sem converter para o fuso do browser. Um passe ainda não validado mostra "A partir da 1.ª
+  validação". O estado vem calculado pelo Bilhetes e mostra-se com texto e símbolo.
+- **Chave de idempotência (RF-23):** uma por tentativa de compra, gerada no primeiro clique com
+  o `crypto.randomUUID` (a compra só existe com sessão, e a sessão só em contexto seguro) e
+  guardada só num `ref` (nunca no storage nem no URL). Depois de uma falha de rede, do tempo
+  limite ou de um 5xx, a compra pode ter sido feita: "Tentar de novo" repete com a **mesma**
+  chave, e o Bilhetes devolve o mesmo bilhete (200) em vez de comprar outro. Depois de uma
+  resposta certa (201, 200, 402, 404, 409) ou ao mudar de tipo, a próxima compra usa uma chave
+  nova (`chaveContinuaDepoisDe` em `api/bilhetes.js`). O botão fica desativado enquanto o
+  pedido corre, com uma guarda síncrona contra o duplo clique. A repetição automática depois de
+  um 401 (token renovado) leva a mesma chave.
+- **Respostas da compra:** 201 "Bilhete comprado"; 200 "Esta compra já tinha sido feita" (o
+  mesmo bilhete, sem cobrar outra vez); 402 pagamento recusado, pode tentar de novo; 409 tipo
+  desativado ou pedido já usado (recarrega os tipos); 404 tipo inexistente. Os outros erros
+  pelas mensagens comuns, sem detalhes técnicos. A Web App nunca manda o
+  `simular_falha_pagamento`.
+- **Código (RF-26):** é a credencial do bilhete (A-11). Só aparece no corpo do detalhe, em
+  texto e num QR gerado no browser pelo `qrcode-generator` (versão exata, sem dependências nem
+  rede) e desenhado pelo React em SVG (`componentes/CodigoQR.jsx`, sem `innerHTML` nem data
+  URLs). Nunca na lista, no título, num caminho ou query (o detalhe abre-se pelo ID), no `state`
+  do router (o browser guarda-o no histórico), no `localStorage`/`sessionStorage` nem em logs.
+  Com sessão, os pedidos usam `cache: 'no-store'`, para as respostas não ficarem na cache HTTP.
+
+### Testar a compra e os meus bilhetes no portátil
+
+O login só funciona em contexto seguro (`localhost` ou HTTPS), por isso este teste faz-se no
+portátil, como o do login (#29), e não na metro-dev. Precisa do Keycloak local, do Core e do
+Bilhetes locais em memória e do `npm run dev`. Tudo em `127.0.0.1`/`localhost`.
+
+1. **Keycloak local**, como em
+   [Testar o login no portátil](../../deploy/dev/keycloak/README.md#testar-o-login-da-web-app-no-portátil)
+   (passo 1). A conta de passageiro cria-se pelo "Criar conta" (ou `passageiro@teste.local`,
+   com o script de utilizadores de teste).
+2. **Core** em memória na porta 8000, como em
+   [Correr localmente](#correr-localmente-npm-run-dev-com-o-core-local).
+3. **Bilhetes** em memória (sem `DATABASE_URL`: os quatro tipos de `app/dados.py`, sem relay
+   nem broker), na raiz do repositório:
+
+   ```bash
+   docker build --target final -t bilhetes-local services/bilhetes
+   docker run --rm -p 127.0.0.1:8001:8000 \
+     --add-host=host.docker.internal:host-gateway \
+     -e KEYCLOAK_ISSUER=http://localhost:8080/realms/metroisjustabus \
+     -e KEYCLOAK_JWKS_URL=http://host.docker.internal:8080/realms/metroisjustabus/protocol/openid-connect/certs \
+     bilhetes-local
+   ```
+
+   - `KEYCLOAK_ISSUER` tem de ser igual ao `iss` dos tokens. O Keycloak de dev (`start-dev`,
+     sem hostname fixo) põe no `iss` o host por onde o browser entrou, `localhost:8080`.
+   - `KEYCLOAK_JWKS_URL` é de onde o Bilhetes lê as chaves, de dentro do contentor (onde
+     `localhost` é o próprio contentor). O Keycloak do compose de dev publica a porta 8080 no
+     host, e o contentor chega ao host por `host.docker.internal`: o Docker Desktop já tem
+     esse nome, e o `--add-host=…:host-gateway` dá-o também no Docker Engine em Linux.
+   - O `app/autenticacao.py` não tem valores por omissão: sem estas duas variáveis, as rotas do
+     passageiro dão 503 (as públicas funcionam).
+   - Sem `PAGAMENTO_PERMITIR_FALHA_SIMULADA`: a Web App nunca pede a falha simulada.
+   - Se a porta 8001 estiver ocupada (p. ex. pelo Bilhetes do ambiente de dev completo),
+     publicar noutra (`-p 127.0.0.1:18001:8000`) e arrancar a Web App com
+     `BILHETES_URL=http://localhost:18001 npm run dev`.
+4. **Web App:** em `services/web`, `npm ci` e `npm run dev`; abrir **`http://localhost:5173`**.
+5. Verificar, com as ferramentas do browser abertas:
+   - **Tipos sem sessão:** "Bilhetes" mostra os quatro tipos, com os preços em euros (`1,50 €`,
+     `4,50 €`, `12,00 €`, `40,00 €`), as viagens, a validade e as condições. Não há
+     "Os meus bilhetes" no menu.
+   - **Comprar sem sessão:** "Comprar" num tipo leva ao login do Keycloak e volta à compra desse
+     tipo, já com sessão.
+   - **Compra:** "Confirmar compra" mostra "Bilhete comprado". No separador Rede, o
+     `POST /api/bilhetes/bilhetes` leva `Authorization: Bearer …` e `Idempotency-Key: <UUID>`, e
+     o corpo é só `{"tipo_id": "…"}`.
+   - **Repetição com a mesma chave:** em Rede, pôr "Offline" e confirmar uma compra: aparece
+     "Não foi possível confirmar a compra" e o botão "Tentar de novo". Voltar a "Sem limitação"
+     e carregar em "Tentar de novo": "Bilhete comprado". Os dois `POST` têm o **mesmo**
+     `Idempotency-Key` e só há um bilhete novo em "Os meus bilhetes". (Offline, o pedido nem sai
+     do browser, por isso aqui a resposta é um 201. O caso em que o primeiro pedido chegou e a
+     repetição dá 200, "Esta compra já tinha sido feita", está coberto pelos testes do
+     `Comprar.test.jsx`.)
+   - **Compra nova:** "Comprar outro bilhete" e confirmar: o `Idempotency-Key` é outro.
+   - **Os meus bilhetes:** cada bilhete com o estado em texto e símbolo, as viagens restantes, a
+     validade em hora de Lisboa ("A partir da 1.ª validação" num passe) e o preço pago, sem o
+     código.
+   - **Detalhe:** "Ver o bilhete e o código" mostra o código em texto e o QR (pode ler-se com a
+     câmara de um telemóvel: dá o mesmo texto).
+   - **O código não sai da página:** a barra de endereço tem só `/meus-bilhetes/<id>`; nenhum URL
+     do separador Rede tem o código (só o corpo das respostas); em Application/Storage, o
+     `localStorage` e o `sessionStorage` não o têm (nem tokens).
+   - **360 px:** no modo de dispositivo, com 360 px de largura, as páginas não têm deslocamento
+     horizontal e o código parte-se em linhas.
+   - **Staff sem passageiro** (uma conta só com o papel `staff`): sem "Os meus bilhetes" no menu,
+     sem "Comprar" nos tipos, e `/meus-bilhetes` mostra "Sem permissão".
 
 ## Estrutura
 
@@ -125,14 +237,19 @@ testes, `renderNaRota(caminho, { sessao: passageiro() })`, com as sessões simul
 src/
   main.jsx                cria a sessão do Keycloak e liga-a ao cliente da API
   App.jsx, rotas.jsx      sessão, router (react-router) e a lista de rotas: uma página nova entra em rotas.jsx
-  api/cliente.js          o único sítio que chama o fetch: erros, tempo limite, X-Correlation-ID, Authorization
+  api/cliente.js          o único sítio que chama o fetch (pedirJson e enviarJson): erros, tempo limite,
+                          X-Correlation-ID, Authorization
   api/core.js             consultas ao Core; os IDs entram no caminho só por segmento()
+  api/bilhetes.js         tipos, compra (Idempotency-Key), os meus bilhetes e um bilhete (#61)
   autenticacao/           login (RF-50): /config.json, sessão do Keycloak (o único sítio com o
                           keycloak-js), ProvedorSessao/useSessao e RotaProtegida
   utils/caminhos.js       links das páginas (IDs com encodeURIComponent)
   utils/horas.js          datas e horas em hora de Lisboa (sem converter para o fuso do browser)
+  utils/bilhetes.js       preços em euros (sem float), viagens e validade dos bilhetes
+  utils/qr.js             módulos do QR do código (qrcode-generator)
   hooks/usePedido.js      faz um pedido, cancela-o quando a página muda e dá "tentar de novo"
-  componentes/            Layout (navegação e Conta), Estados (a carregar, vazio, erro), etiquetas de estado
+  componentes/            Layout (navegação e Conta), Estados (a carregar, vazio, erro), etiquetas de estado,
+                          ResumoBilhete e CodigoQR
   paginas/                uma página por rota, cada uma com o seu teste
   testes/                 API e sessão simuladas (sem rede), render numa rota e dados de exemplo
 public/silent-check-sso.* fim do check-sso silencioso (iframe), sem scripts inline
@@ -147,13 +264,17 @@ public/silent-check-sso.* fim do check-sso silencioso (iframe), sem scripts inli
 3. Fazer os pedidos com `usePedido` e mostrá-los com `ResultadoPedido`, que trata do "a
    carregar", do vazio e dos erros.
 
-### Chamar outro serviço (p. ex. Bilhetes)
+### Chamar outro serviço (p. ex. Notificações)
 
-1. Criar `src/api/bilhetes.js` com `pedirJson('/api/bilhetes/...')`. Com sessão, o
-   `Authorization` já vai sozinho (não se passa no parâmetro `cabecalhos`). As páginas que
-   precisam dele ficam dentro de uma `RotaProtegida`.
-2. Acrescentar o proxy de `/api/bilhetes/` no `vite.config.js` e no `nginx.conf`, como o do
-   Core. Na produção, o nginx da frente já o encaminha.
+Como o Bilhetes (#61):
+
+1. Criar `src/api/<serviço>.js` com `pedirJson('/api/<serviço>/...')` (GET) ou
+   `enviarJson(...)` (POST, devolve `{estado, dados}`). Com sessão, o `Authorization` já vai
+   sozinho (não se passa no parâmetro `cabecalhos`). As páginas que precisam dele ficam dentro
+   de uma `RotaProtegida`.
+2. Acrescentar o proxy de `/api/<serviço>/` no `vite.config.js` (com uma variável
+   `<SERVIÇO>_URL`) e no `nginx.conf` (um `map` e um `location` com o destino numa variável),
+   como os do Core e do Bilhetes. Na produção, o nginx da frente já encaminha os três.
 
 ### Regras
 

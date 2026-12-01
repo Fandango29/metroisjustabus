@@ -1,4 +1,4 @@
-// Etiquetas de estado (RF-06, RF-08, RF-12). O estado lê-se sempre pelo texto; o símbolo e a
+// Etiquetas de estado (RF-06, RF-08, RF-12, RF-25). O estado lê-se sempre pelo texto; o símbolo e a
 // cor são só reforço (o símbolo fica escondido dos leitores de ecrã).
 
 const ESTADOS_VIAGEM = {
@@ -12,6 +12,14 @@ const ESTADOS_VIAGEM = {
 const ESTADOS_PERTURBACAO = {
   ativa: { simbolo: '●', texto: 'Ativa' },
   planeada: { simbolo: '◷', texto: 'Planeada' },
+}
+
+// RF-25: o estado vem sempre calculado pelo Bilhetes no momento da resposta
+const ESTADOS_BILHETE = {
+  emitido: { simbolo: '○', texto: 'Emitido (ainda não usado)' },
+  ativo: { simbolo: '✓', texto: 'Ativo' },
+  esgotado: { simbolo: '⊘', texto: 'Esgotado' },
+  expirado: { simbolo: '✕', texto: 'Expirado' },
 }
 
 function Etiqueta({ classe, simbolo, children }) {
@@ -42,6 +50,19 @@ export function ParagemNaoServida() {
   return (
     <Etiqueta classe="nao-servida" simbolo="⊘">
       Paragem não servida
+    </Etiqueta>
+  )
+}
+
+/** Estado de um bilhete (RF-25): emitido, ativo, esgotado ou expirado. */
+export function EstadoBilhete({ estado }) {
+  const conhecido = Object.hasOwn(ESTADOS_BILHETE, estado)
+  const { simbolo, texto } = conhecido
+    ? ESTADOS_BILHETE[estado]
+    : { simbolo: '?', texto: 'Estado desconhecido' }
+  return (
+    <Etiqueta classe={conhecido ? `bilhete-${estado}` : 'desconhecido'} simbolo={simbolo}>
+      {texto}
     </Etiqueta>
   )
 }
