@@ -13,7 +13,7 @@ O `docker-compose.yml` monta esta pasta em `/opt/keycloak/data/import` (só leit
 
 - Papéis do realm: `passageiro`, `staff` e `administrador`. O `administrador` inclui `view-users`, `query-users` e `manage-users` do `realm-management`, para gerir as contas de staff (A-18).
 - Registo de contas ativo (RF-50). O formulário só pede nome, email e password (A-19), e o email é o nome de utilizador. Toda a conta nova recebe `passageiro` pelo papel por omissão `default-roles-metroisjustabus`.
-- Cliente `web`: público, Authorization Code com PKCE obrigatório (`S256`). Redirect URIs `http://localhost:5173/*` (Vite) e `http://10.17.0.189:8003/*` (nginx na metro-dev).
+- Cliente `web`: público, Authorization Code com PKCE obrigatório (`S256`). Redirect URIs `http://localhost:5173/*` (Vite) e `http://10.17.0.189:8003/*` (nginx na metro-dev). O IP da metro-dev está desatualizado (a VM mudou de IP e ainda vai mudar quando o DEI o fixar). Quando estiver fixo, atualiza-se aqui. O login por esse endereço também precisa de HTTPS (ver abaixo).
 - Os papéis do realm vão no access token em `realm_access.roles` (client scope `roles`).
 
 ## Como os serviços validam os tokens (RNF-09)
@@ -100,3 +100,35 @@ kc get "clients/$CID/evaluate-scopes/generate-example-access-token" -r metroisju
 ```
 
 Registo manual: em `http://localhost:8080/realms/metroisjustabus/account` → "Register". A conta nova aparece com o papel `passageiro`.
+
+## Testar o login da Web App no portátil
+
+Login da Web App (#29, RF-50): Authorization Code com PKCE S256 pelo cliente `web`. Detalhes em `services/web/README.md`, "Login". Para testar no portátil só é preciso o Keycloak local, o Core e o `npm run dev`. Criar uma conta pelo "Criar conta" não precisa das credenciais de admin.
+
+1. **Keycloak local**, em `deploy/dev`. Arranca-se à mão. As credenciais de admin só são precisas para os utilizadores de teste ou para a consola, e leem-se em separado, como na metro-dev:
+
+   ```bash
+   read -rp  "Utilizador admin: " KEYCLOAK_ADMIN_USER
+   read -rsp "Password admin: "   KEYCLOAK_ADMIN_PASSWORD; echo
+   export KEYCLOAK_ADMIN_USER KEYCLOAK_ADMIN_PASSWORD
+   docker compose up -d keycloak
+   unset KEYCLOAK_ADMIN_PASSWORD
+   docker compose logs keycloak | grep "Realm 'metroisjustabus' imported"
+   ```
+
+   Opcional: criar `passageiro@teste.local` e `staff@teste.local` com o `criar-utilizadores-teste.sh` ([Utilizadores de teste](#utilizadores-de-teste)).
+2. **Core** em `http://localhost:8000`, como em `services/web/README.md` (p. ex. a imagem em memória).
+3. **Web App**, em `services/web`: `npm ci` e `npm run dev`. O `/config.json` do Vite aponta para `http://localhost:8080`. Para outro Keycloak, usar `KEYCLOAK_URL=... npm run dev`.
+4. Abrir **`http://localhost:5173`**, com `localhost` e não `127.0.0.1`. É o redirect URI do realm, e o browser só dá o Web Crypto (preciso para o PKCE) em `localhost` ou HTTPS.
+5. Verificar:
+   - Sem sessão, o cabeçalho mostra "Entrar" e "Criar conta", e as linhas e as perturbações abrem como antes.
+   - **Criar conta** leva ao registo do Keycloak (nome, email, password). Depois de o submeter, volta-se à mesma página da Web App, já com o nome e "Sair". Na consola de admin, a conta nova tem o papel `passageiro`.
+   - **Entrar** leva ao login do Keycloak e volta à mesma página. No pedido de autorização (separador Rede das ferramentas do browser) aparecem `response_type=code` e `code_challenge_method=S256`.
+   - **Recarregar** a página mantém a sessão sem pedir a password (check-sso silencioso).
+   - Os pedidos a `/api/core/...` levam `Authorization: Bearer …`. Em Application/Storage, o `localStorage` e o `sessionStorage` não têm tokens.
+   - **Sair** termina a sessão no Keycloak (um novo "Entrar" pede de novo a password) e volta à página inicial como visitante.
+   - Com o Keycloak parado, a Web App abre na mesma: o cabeçalho mostra "Entrar indisponível" ao fim de alguns segundos.
+
+Os serviços aceitam estes tokens porque o issuer por omissão é `http://localhost:8080/realms/metroisjustabus`, o mesmo com que o browser chega ao Keycloak.
+
+**Na metro-dev e na produção**, a Web App abre por HTTP num IP. Aí o browser não dá o Web Crypto e o cabeçalho mostra "Entrar indisponível (é preciso HTTPS)"; as páginas públicas funcionam. O login passa a funcionar quando o HTTPS for ligado. Na produção, segue-se o `deploy/prod/README.md` ("Ativar o HTTPS"), que já inclui o redirect URI do cliente `web`. Na metro-dev, é preciso também o redirect URI com o endereço fixo da VM neste realm e o `KEYCLOAK_ISSUER` dos serviços (ver acima). O `WEB_KEYCLOAK_URL` já está preparado no compose (`:8080`, o host da página).

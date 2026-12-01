@@ -45,6 +45,21 @@ export function Erro({ erro, naoEncontrado, mostrarDetalhe = false, voltar, tent
       </div>
     )
   }
+  // RF-50: a sessão acabou (ou não há) e a renovação do token não a recuperou
+  if (erro?.tipo === 'nao_autenticado') {
+    return (
+      <div className="estado estado-erro" role="alert">
+        <p>A sessão terminou ou não tem sessão iniciada. Use &quot;Entrar&quot; para continuar.</p>
+      </div>
+    )
+  }
+  if (erro?.tipo === 'sem_permissao') {
+    return (
+      <div className="estado estado-erro" role="alert">
+        <p>A sua conta não tem permissão para ver esta informação.</p>
+      </div>
+    )
+  }
   return (
     <div className="estado estado-erro" role="alert">
       <p>{MENSAGEM_GENERICA}</p>

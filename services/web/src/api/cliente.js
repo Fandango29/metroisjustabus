@@ -7,6 +7,8 @@
 // - Cada pedido leva um X-Correlation-ID novo (RNF-12) e acaba ao fim de TEMPO_LIMITE_MS.
 // - Os erros saem como ErroApi, com um tipo que as páginas sabem mostrar. Nunca se mostra o
 //   corpo de um 5xx nem detalhes técnicos.
+// - Com sessão (RF-50), junta o Authorization: Bearer, mas só nos pedidos às APIs do próprio
+//   site (/api/...): o token nunca vai para outro endereço. Ver definirAutenticacao().
 
 export const TEMPO_LIMITE_MS = 10_000
 export const CABECALHO_CORRELACAO = 'X-Correlation-ID'
@@ -17,7 +19,8 @@ const TAMANHO_MAXIMO_DETALHE = 300
 
 export class ErroApi extends Error {
   /**
-   * @param {'nao_encontrado' | 'invalido' | 'rede' | 'tempo' | 'servidor'} tipo
+   * @param {'nao_encontrado' | 'invalido' | 'nao_autenticado' | 'sem_permissao' | 'rede' |
+   *   'tempo' | 'servidor'} tipo
    * @param {string | null} mensagem frase do serviço que se pode mostrar (só 404 e 422)
    */
   constructor(tipo, mensagem = null) {
@@ -26,6 +29,47 @@ export class ErroApi extends Error {
     this.tipo = tipo
     this.mensagem = mensagem
   }
+}
+
+// Quem dá o token (a sessão do Keycloak, registada no arranque em main.jsx); null sem login
+let autenticacao = null
+
+/**
+ * Liga o cliente à sessão (RF-50). Os serviços continuam a validar o token e o papel: isto só
+ * o junta aos pedidos.
+ *
+ * @param {{obterToken: () => Promise<string | null>, renovar: () => Promise<string | null>}
+ *   | null} fornecedor obterToken dá o token atual (renovado se estiver quase a expirar) ou
+ *   null sem sessão; renovar força uma renovação depois de um 401 e dá o token novo, ou null
+ *   se a sessão acabou (e nesse caso a sessão volta ao estado de visitante). Nunca rejeitam.
+ */
+export function definirAutenticacao(fornecedor) {
+  autenticacao = fornecedor ?? null
+}
+
+/**
+ * Se o pedido é para as APIs do próprio site: mesma origem da página e caminho em /api/.
+ * "//outro/api", "http://outro/api" ou "/api/../config.json" não são.
+ */
+export function eApiDoSite(caminho) {
+  try {
+    const url = new URL(caminho, window.location.origin)
+    return url.origin === window.location.origin && url.pathname.startsWith('/api/')
+  } catch {
+    return false
+  }
+}
+
+// Espera pela promessa, mas desiste quando o sinal for cancelado (tempo limite ou quem pediu)
+function ateCancelar(promessa, sinal) {
+  return new Promise((resolver, rejeitar) => {
+    if (sinal.aborted) {
+      rejeitar(sinal.reason)
+      return
+    }
+    sinal.addEventListener('abort', () => rejeitar(sinal.reason), { once: true })
+    promessa.then(resolver, rejeitar)
+  })
 }
 
 /** Um ID da rede como segmento de caminho: nunca muda de rota nem acrescenta uma query. */
@@ -76,6 +120,8 @@ function erroDaResposta(estado, corpo) {
       : null
   if (estado === 404) return new ErroApi('nao_encontrado', detalhe)
   if (estado === 422) return new ErroApi('invalido', detalhe)
+  if (estado === 401) return new ErroApi('nao_autenticado')
+  if (estado === 403) return new ErroApi('sem_permissao')
   return new ErroApi('servidor')
 }
 
@@ -87,8 +133,12 @@ function erroDaResposta(estado, corpo) {
  * @param {Record<string, string | number | null | undefined>} [opcoes.parametros] query string
  * @param {AbortSignal} [opcoes.sinal] cancela o pedido (p. ex. quando a página muda). Um
  *   pedido cancelado rejeita com o erro original do fetch, que não é um ErroApi.
- * @param {Record<string, string>} [opcoes.cabecalhos] cabeçalhos extra (p. ex. o
- *   Authorization, quando houver login). Não substituem o X-Correlation-ID.
+ * @param {Record<string, string>} [opcoes.cabecalhos] cabeçalhos extra. Não substituem o
+ *   X-Correlation-ID nem, com sessão, o Authorization.
+ *
+ * Com sessão, um pedido a /api/... leva o Authorization. Um 401 com token renova o token e
+ * repete o pedido uma vez; se a sessão acabou, dá nao_autenticado (e a sessão volta a
+ * visitante). Sem sessão, um 401 dá nao_autenticado e um 403 dá sem_permissao.
  */
 export async function pedirJson(caminho, { parametros, sinal, cabecalhos } = {}) {
   const controlo = new AbortController()
@@ -101,15 +151,26 @@ export async function pedirJson(caminho, { parametros, sinal, cabecalhos } = {})
   if (sinal?.aborted) controlo.abort()
   sinal?.addEventListener('abort', cancelar)
 
-  try {
-    const resposta = await fetch(comQuery(caminho, parametros), {
+  const pedir = (token) =>
+    fetch(comQuery(caminho, parametros), {
       headers: {
         Accept: 'application/json',
         ...cabecalhos,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         [CABECALHO_CORRELACAO]: gerarIdCorrelacao(),
       },
       signal: controlo.signal,
     })
+
+  try {
+    const sessao = eApiDoSite(caminho) ? autenticacao : null
+    const token = sessao ? await ateCancelar(sessao.obterToken(), controlo.signal) : null
+    let resposta = await pedir(token)
+    if (resposta.status === 401 && token) {
+      // O serviço recusou o token: renova-se e tenta-se uma vez; sem sessão, fica o 401
+      const novo = await ateCancelar(sessao.renovar(), controlo.signal)
+      if (novo) resposta = await pedir(novo)
+    }
     const corpo = await lerJson(resposta)
     if (!resposta.ok) throw erroDaResposta(resposta.status, corpo)
     if (corpo === undefined) throw new ErroApi('servidor')

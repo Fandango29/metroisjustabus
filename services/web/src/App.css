@@ -127,6 +127,26 @@ a {
   text-underline-offset: 0.3em;
 }
 
+/* Conta (RF-50): quebra para a linha seguinte num ecrã estreito; um nome ou email comprido
+   parte-se em vez de alargar a página */
+.conta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.conta-nome {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.conta-aviso {
+  color: var(--texto-secundario);
+  font-size: 0.875rem;
+}
+
 .conteudo {
   padding: 1.5rem 1rem;
 }
@@ -355,6 +375,13 @@ details summary {
   border: none;
   border-radius: 0.25rem;
   cursor: pointer;
+}
+
+/* Depois do .botao, que tem a mesma especificidade */
+.botao-secundario {
+  color: var(--ligacao);
+  background: var(--fundo);
+  border: 1px solid var(--ligacao);
 }
 
 .estado {

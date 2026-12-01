@@ -1,10 +1,17 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
+import { definirAutenticacao } from './api/cliente.js'
+import { criarSessaoKeycloak } from './autenticacao/sessaoKeycloak.js'
 import './App.css'
+
+// Sessão do Keycloak (RF-50), ligada ao cliente da API antes de qualquer pedido: os pedidos às
+// APIs do site passam a levar o token quando há sessão
+const sessao = criarSessaoKeycloak()
+definirAutenticacao(sessao)
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <App sessao={sessao} />
   </StrictMode>,
 )
