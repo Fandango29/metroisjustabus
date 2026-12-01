@@ -1,0 +1,28 @@
+# Regras de alerta (RNF-12, #74). Testadas em ../testes/alertas-teste.yml (promtool test rules,
+# na pipeline). Sem Alertmanager: o estado vê-se em Prometheus > Alerts e no Grafana.
+#
+# TaxaDeErros5xxAlta: mais de 5% das respostas de um serviço são 5xx, durante 5 minutos.
+# - Os 5xx são falhas do sistema que o passageiro sente; os 4xx são erros do cliente e ficam fora.
+# - Uma razão, e não um número absoluto, serve para o pouco tráfego do dev e para a produção.
+# - Tráfego mínimo: só conta com pelo menos 1 pedido por minuto, em média, nos 5 minutos
+#   (rate >= 1/60 por segundo). Abaixo disso, 1 erro em 3 pedidos já passava os 5%.
+# - for: 5m ignora picos curtos (p. ex. durante um deploy).
+
+groups:
+  - name: metro-servicos
+    rules:
+      - alert: TaxaDeErros5xxAlta
+        expr: |
+          (
+            sum by (servico) (rate(metro_http_erros_total{classe="5xx"}[5m]))
+              /
+            sum by (servico) (rate(metro_http_pedidos_total[5m]))
+          ) > 0.05
+          and
+          sum by (servico) (rate(metro_http_pedidos_total[5m])) >= 1 / 60
+        for: 5m
+        labels:
+          severidade: critica
+        annotations:
+          summary: "{{ $labels.servico }}: mais de 5% de respostas 5xx há 5 minutos"
+          description: "Ver o painel MetroIsJustABus no Grafana e os logs do serviço {{ $labels.servico }}."
