@@ -19,6 +19,12 @@ permissions:
   contents: read
   packages: write
 
+# Um run de cada vez por serviço (#75): o deploy e os testes de sistema de um run não se
+# cruzam com os de outro run do mesmo serviço (ver tests-sistema/README.md)
+concurrency:
+  group: ci-cd-bilhetes
+  cancel-in-progress: false
+
 jobs:
   bilhetes:
     uses: ./.github/workflows/servico.yml

@@ -274,3 +274,38 @@ jobs:
           --imagem ${{ env.IMAGEM }}
           --sha ${{ github.sha }}
           ${{ inputs.simular_falha && '--simular-falha' || '' }}
+
+  # Testes de sistema (#75) contra o ambiente de dev inteiro, depois do deploy: fluxos
+  # públicos e recusa sem token, só leituras e sem login (ver tests-sistema/README.md). Uma
+  # falha deixa vermelho o run do commit e do serviço publicado.
+  testes-sistema:
+    name: Testes de sistema em dev
+    needs: deploy-dev
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, dev]
+    timeout-minutes: 5
+    env:
+      IMAGEM_SISTEMA: metro-testes-sistema:${{ github.sha }}-${{ inputs.servico }}
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      - name: Imagem dos testes de sistema
+        run: docker build -q -t "$IMAGEM_SISTEMA" tests-sistema
+
+      # --network host para chegar a localhost:8000-8003 da VM. Sem socket do Docker, sem
+      # compose e sem segredos; sistema de ficheiros só de leitura e sem capabilities.
+      - name: Testes de sistema
+        env:
+          SERVICO: ${{ inputs.servico }}
+          SHA_ESPERADO: ${{ github.sha }}
+        run: >-
+          docker run --rm --label metro.testes=sistema
+          --network host --read-only --tmpfs /tmp --cap-drop ALL
+          -e SERVICO -e SHA_ESPERADO
+          "$IMAGEM_SISTEMA"
+
+      - name: Remover imagem dos testes de sistema
+        if: always()
+        continue-on-error: true
+        run: docker rmi "$IMAGEM_SISTEMA"
