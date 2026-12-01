@@ -1,0 +1,12 @@
+# Fonte de dados do Grafana (RNF-12, #74), criada no arranque. O uid é fixo porque o painel
+# (../../paineis/metro.json) refere-se a ele. O Prometheus é lido pela rede do compose.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

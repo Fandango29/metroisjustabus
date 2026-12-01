@@ -31,7 +31,11 @@ USER appuser
 ARG APP_COMMIT_SHA=desconhecido
 ENV APP_COMMIT_SHA=${APP_COMMIT_SHA}
 
-EXPOSE 8000
+# Porta interna das métricas para o Prometheus (RNF-12, #74): nunca publicada nem encaminhada
+# pelo nginx. Um só processo uvicorn (sem --workers): ver app/metricas.py
+ENV METRICAS_PORTA=9000
+
+EXPOSE 8000 9000
 
 # Sem logs de acesso em texto: a linha de acesso em JSON é escrita pela app (RNF-12)
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

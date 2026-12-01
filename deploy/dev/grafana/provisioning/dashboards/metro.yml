@@ -1,0 +1,14 @@
+# Painéis do Grafana em código (RNF-12, #74): os JSON de /etc/grafana/paineis (montado de
+# deploy/dev/grafana/paineis) são carregados no arranque e relidos a cada minuto. Não se
+# alteram nem se apagam pela interface: muda-se o JSON no repositório.
+apiVersion: 1
+
+providers:
+  - name: metro
+    folder: MetroIsJustABus
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/paineis

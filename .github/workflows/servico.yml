@@ -61,6 +61,23 @@ jobs:
       - name: Cópias partilhadas iguais
         run: bash scripts/verificar-copias.sh
 
+      # A configuração do Prometheus (#74) é aplicada pelo deploy.sh de qualquer serviço: é
+      # validada antes, com o promtool da mesma imagem do dev. check config verifica também as
+      # regras referidas; test rules corre os casos de deploy/dev/prometheus/testes.
+      - name: Configuração do Prometheus (promtool)
+        env:
+          IMAGEM_PROMETHEUS: prom/prometheus:v3.16.0
+          LABEL: metro.testes=${{ inputs.servico }}
+        run: |
+          promtool() {
+            docker run --rm --label "$LABEL" \
+              -v "$GITHUB_WORKSPACE/deploy/dev/prometheus:/etc/prometheus:ro" \
+              --entrypoint promtool "$IMAGEM_PROMETHEUS" "$@"
+          }
+          promtool check config /etc/prometheus/prometheus.yml
+          promtool check rules /etc/prometheus/regras/alertas.yml
+          promtool test rules /etc/prometheus/testes/alertas-teste.yml
+
       - name: Instalar dependências (imagem de testes)
         run: docker build --target teste -t ${{ env.IMAGEM_TESTES }} ${{ env.PASTA }}
 
@@ -248,6 +265,8 @@ jobs:
           BILHETES_DB_PASSWORD: ${{ secrets.BILHETES_DB_PASSWORD }}
           NOTIFICACOES_DB_PASSWORD: ${{ secrets.NOTIFICACOES_DB_PASSWORD }}
           RABBITMQ_PASSWORD: ${{ secrets.RABBITMQ_PASSWORD }}
+          # Opcional (#74): sem ele, o deploy.sh salta o Prometheus e o Grafana com um aviso
+          GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
         run: >-
           ./deploy/dev/deploy.sh
           --servico ${{ inputs.servico }}

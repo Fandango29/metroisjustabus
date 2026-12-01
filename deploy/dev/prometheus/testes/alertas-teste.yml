@@ -1,0 +1,89 @@
+# Testes da regra TaxaDeErros5xxAlta (promtool test rules, na pipeline). Séries sintéticas,
+# uma amostra por minuto. Os contadores são os do app/metricas.py dos serviços.
+
+rule_files:
+  - ../regras/alertas.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 1. Core com 10% de 5xx a 1 pedido/s: pendente antes dos 5 minutos, dispara depois.
+  #    O Bilhetes, sem erros, nunca dispara (a regra é por serviço).
+  - interval: 1m
+    input_series:
+      - series: 'metro_http_pedidos_total{servico="core",metodo="GET",rota="/linhas",codigo="200"}'
+        values: "0+54x20"
+      - series: 'metro_http_pedidos_total{servico="core",metodo="GET",rota="/linhas",codigo="500"}'
+        values: "0+6x20"
+      - series: 'metro_http_erros_total{servico="core",metodo="GET",rota="/linhas",codigo="500",classe="5xx"}'
+        values: "0+6x20"
+      - series: 'metro_http_pedidos_total{servico="bilhetes",metodo="GET",rota="/tipos-bilhete",codigo="200"}'
+        values: "0+60x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts:
+          - exp_labels:
+              servico: core
+              severidade: critica
+            exp_annotations:
+              summary: "core: mais de 5% de respostas 5xx há 5 minutos"
+              description: "Ver o painel MetroIsJustABus no Grafana e os logs do serviço core."
+
+  # 2. 1% de 5xx a 1 pedido/s: abaixo do limite, nunca dispara.
+  - interval: 1m
+    input_series:
+      - series: 'metro_http_pedidos_total{servico="core",metodo="GET",rota="/linhas",codigo="200"}'
+        values: "0+59.4x20"
+      - series: 'metro_http_pedidos_total{servico="core",metodo="GET",rota="/linhas",codigo="500"}'
+        values: "0+0.6x20"
+      - series: 'metro_http_erros_total{servico="core",metodo="GET",rota="/linhas",codigo="500",classe="5xx"}'
+        values: "0+0.6x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts: []
+
+  # 3. Pico de 3 minutos com 10% de 5xx, depois sem erros: não chega aos 5 minutos seguidos.
+  - interval: 1m
+    input_series:
+      - series: 'metro_http_pedidos_total{servico="core",metodo="GET",rota="/linhas",codigo="200"}'
+        values: "0+54x3 222+60x16"
+      - series: 'metro_http_pedidos_total{servico="core",metodo="GET",rota="/linhas",codigo="500"}'
+        values: "0+6x3 18x16"
+      - series: 'metro_http_erros_total{servico="core",metodo="GET",rota="/linhas",codigo="500",classe="5xx"}'
+        values: "0+6x3 18x16"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts: []
+
+  # 4. Tráfego quase nulo: 1 erro em cada 3 pedidos (33%), mas só 0,6 pedidos por minuto,
+  #    abaixo do mínimo de 1 pedido por minuto. Nunca dispara.
+  - interval: 1m
+    input_series:
+      - series: 'metro_http_pedidos_total{servico="core",metodo="GET",rota="/linhas",codigo="200"}'
+        values: "0+0.4x20"
+      - series: 'metro_http_pedidos_total{servico="core",metodo="GET",rota="/linhas",codigo="500"}'
+        values: "0+0.2x20"
+      - series: 'metro_http_erros_total{servico="core",metodo="GET",rota="/linhas",codigo="500",classe="5xx"}'
+        values: "0+0.2x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: TaxaDeErros5xxAlta
+        exp_alerts: []
