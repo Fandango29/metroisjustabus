@@ -1,6 +1,8 @@
 // Estrutura comum a todas as páginas: ligação para saltar a navegação, cabeçalho com a
-// navegação principal, conteúdo (<main>) e rodapé. As páginas entram no <Outlet />.
+// navegação principal e a conta (entrar, criar conta, sair), conteúdo (<main>) e rodapé. As
+// páginas entram no <Outlet />.
 import { Link, NavLink, Outlet } from 'react-router'
+import Conta from './Conta.jsx'
 import { caminhos } from '../utils/caminhos.js'
 
 // Navegação principal: as páginas novas que devam aparecer no menu entram aqui
@@ -29,6 +31,7 @@ export default function Layout() {
               ))}
             </ul>
           </nav>
+          <Conta />
         </div>
       </header>
       <main id="conteudo" className="conteudo" tabIndex={-1}>
