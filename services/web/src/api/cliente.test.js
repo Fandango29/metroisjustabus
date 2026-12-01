@@ -5,11 +5,12 @@ import {
   TEMPO_LIMITE_MS,
   definirAutenticacao,
   eApiDoSite,
+  enviarJson,
   gerarIdCorrelacao,
   pedirJson,
   segmento,
 } from './cliente.js'
-import { emSequencia, falha, ok, semRede, simularApi } from '../testes/api.js'
+import { criado, emSequencia, falha, ok, semRede, simularApi } from '../testes/api.js'
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
@@ -208,6 +209,104 @@ describe('cliente da API: erros', () => {
     const erro = await erroDe(pedirJson('/api/core/linhas', { sinal: AbortSignal.abort() }))
 
     expect(erro).not.toBeInstanceOf(ErroApi)
+  })
+})
+
+describe('cliente da API: POST (#61)', () => {
+  it('envia o corpo em JSON e devolve o estado e os dados', async () => {
+    const api = simularApi({ '/api/bilhetes/bilhetes': criado({ id: 7 }) })
+
+    const resposta = await enviarJson(
+      '/api/bilhetes/bilhetes',
+      { tipo_id: 'SIMPLES' },
+      { cabecalhos: { 'Idempotency-Key': 'chave-1' } },
+    )
+
+    expect(resposta).toEqual({ estado: 201, dados: { id: 7 } })
+    const [pedido] = api.pedidos
+    expect(pedido.metodo).toBe('POST')
+    expect(pedido.corpo).toEqual({ tipo_id: 'SIMPLES' })
+    expect(pedido.cabecalhos['Content-Type']).toBe('application/json')
+    expect(pedido.cabecalhos['Idempotency-Key']).toBe('chave-1')
+    expect(pedido.cabecalhos[CABECALHO_CORRELACAO]).toMatch(UUID_V4)
+  })
+
+  it('um 200 sai com o estado 200 (pedido repetido)', async () => {
+    simularApi({ '/api/bilhetes/bilhetes': ok({ id: 7 }) })
+
+    expect((await enviarJson('/api/bilhetes/bilhetes', {})).estado).toBe(200)
+  })
+
+  it('o GET não leva corpo nem Content-Type', async () => {
+    const api = simularApi({ '/api/core/linhas': ok([]) })
+
+    await pedirJson('/api/core/linhas')
+
+    expect(api.pedidos[0].metodo).toBe('GET')
+    expect(api.pedidos[0].corpo).toBeUndefined()
+    expect(api.pedidos[0].cabecalhos).not.toHaveProperty('Content-Type')
+  })
+
+  it.each([
+    [402, 'pagamento_recusado', 'Pagamento recusado: o bilhete não foi emitido'],
+    [409, 'conflito', 'Este tipo de bilhete já não está à venda'],
+  ])('%i dá %s, sem a mensagem do serviço', async (estado, tipo, detail) => {
+    simularApi({ '/api/bilhetes/bilhetes': falha(estado, { detail }) })
+
+    const erro = await erroDe(enviarJson('/api/bilhetes/bilhetes', {}))
+
+    expect(erro).toBeInstanceOf(ErroApi)
+    expect(erro.tipo).toBe(tipo)
+    expect(erro.mensagem).toBeNull()
+  })
+
+  it('400 dá servidor (um erro nosso, sem detalhes técnicos)', async () => {
+    simularApi({ '/api/bilhetes/bilhetes': falha(400, { detail: 'Falta o cabeçalho' }) })
+
+    expect((await erroDe(enviarJson('/api/bilhetes/bilhetes', {}))).tipo).toBe('servidor')
+  })
+
+  it('falha de rede no POST dá rede', async () => {
+    simularApi({ '/api/bilhetes/bilhetes': semRede() })
+
+    expect((await erroDe(enviarJson('/api/bilhetes/bilhetes', {}))).tipo).toBe('rede')
+  })
+
+  it('RF-23: depois de um 401, repete com o token novo e o mesmo Idempotency-Key e corpo', async () => {
+    const api = simularApi({
+      '/api/bilhetes/bilhetes': emSequencia(falha(401), criado({ id: 7 })),
+    })
+    sessaoCom('token-velho', 'token-novo')
+
+    const resposta = await enviarJson(
+      '/api/bilhetes/bilhetes',
+      { tipo_id: 'SIMPLES' },
+      { cabecalhos: { 'Idempotency-Key': 'chave-1' } },
+    )
+
+    expect(resposta.estado).toBe(201)
+    expect(api.pedidos.map(({ cabecalhos }) => cabecalhos.Authorization)).toEqual([
+      'Bearer token-velho',
+      'Bearer token-novo',
+    ])
+    expect(api.pedidos.map(({ cabecalhos }) => cabecalhos['Idempotency-Key'])).toEqual([
+      'chave-1',
+      'chave-1',
+    ])
+    expect(api.pedidos.map(({ corpo }) => corpo)).toEqual([
+      { tipo_id: 'SIMPLES' },
+      { tipo_id: 'SIMPLES' },
+    ])
+  })
+
+  it('com sessão, os pedidos não usam a cache HTTP do browser; sem sessão, sim', async () => {
+    const api = simularApi({ '/api/bilhetes/bilhetes/meus': ok([]), '/api/core/linhas': ok([]) })
+
+    await pedirJson('/api/core/linhas')
+    sessaoCom('token-a')
+    await pedirJson('/api/bilhetes/bilhetes/meus')
+
+    expect(api.pedidos.map(({ cache }) => cache)).toEqual([undefined, 'no-store'])
   })
 })
 

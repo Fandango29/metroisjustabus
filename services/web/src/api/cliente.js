@@ -1,5 +1,5 @@
 // Cliente HTTP da Web App: o único sítio que chama fetch. As páginas usam as funções de
-// api/core.js (e, mais tarde, de outros serviços), nunca o fetch diretamente.
+// api/core.js e api/bilhetes.js, nunca o fetch diretamente.
 //
 // - Caminhos sempre relativos (/api/<serviço>/...): sem CORS. Quem os encaminha para o
 //   serviço é o proxy do Vite (npm run dev), o nginx do contentor (metro-dev) ou o nginx da
@@ -19,8 +19,9 @@ const TAMANHO_MAXIMO_DETALHE = 300
 
 export class ErroApi extends Error {
   /**
-   * @param {'nao_encontrado' | 'invalido' | 'nao_autenticado' | 'sem_permissao' | 'rede' |
-   *   'tempo' | 'servidor'} tipo
+   * @param {'nao_encontrado' | 'invalido' | 'nao_autenticado' | 'sem_permissao' |
+   *   'pagamento_recusado' | 'conflito' | 'rede' | 'tempo' | 'servidor'} tipo
+   *   (pagamento_recusado é o 402 e conflito o 409; os outros 4xx, como o 400, dão servidor)
    * @param {string | null} mensagem frase do serviço que se pode mostrar (só 404 e 422)
    */
   constructor(tipo, mensagem = null) {
@@ -122,6 +123,9 @@ function erroDaResposta(estado, corpo) {
   if (estado === 422) return new ErroApi('invalido', detalhe)
   if (estado === 401) return new ErroApi('nao_autenticado')
   if (estado === 403) return new ErroApi('sem_permissao')
+  // #61: a compra de um bilhete (A-10, RF-21, RF-23); a página decide o que mostrar
+  if (estado === 402) return new ErroApi('pagamento_recusado')
+  if (estado === 409) return new ErroApi('conflito')
   return new ErroApi('servidor')
 }
 
@@ -141,6 +145,28 @@ function erroDaResposta(estado, corpo) {
  * visitante). Sem sessão, um 401 dá nao_autenticado e um 403 dá sem_permissao.
  */
 export async function pedirJson(caminho, { parametros, sinal, cabecalhos } = {}) {
+  const { dados } = await pedir(caminho, { metodo: 'GET', parametros, sinal, cabecalhos })
+  return dados
+}
+
+/**
+ * POST de um JSON (#61: a compra de um bilhete). Igual ao pedirJson nos erros, no tempo
+ * limite, no X-Correlation-ID e no Authorization, mas devolve também o código de estado, para
+ * quem pede distinguir um 201 (criado) de um 200 (pedido repetido, RF-23).
+ *
+ * A repetição depois de um 401 leva os mesmos cabeçalhos extra (p. ex. o mesmo
+ * Idempotency-Key): só é segura para pedidos idempotentes como a compra.
+ *
+ * @param {string} caminho caminho relativo, já com os IDs passados por segmento()
+ * @param {object} corpo enviado em JSON
+ * @param {object} [opcoes] {sinal, cabecalhos}, como no pedirJson
+ * @returns {Promise<{estado: number, dados: any}>}
+ */
+export function enviarJson(caminho, corpo, { sinal, cabecalhos } = {}) {
+  return pedir(caminho, { metodo: 'POST', corpo, sinal, cabecalhos })
+}
+
+async function pedir(caminho, { metodo, corpo, parametros, sinal, cabecalhos }) {
   const controlo = new AbortController()
   let esgotado = false
   const temporizador = setTimeout(() => {
@@ -151,30 +177,36 @@ export async function pedirJson(caminho, { parametros, sinal, cabecalhos } = {})
   if (sinal?.aborted) controlo.abort()
   sinal?.addEventListener('abort', cancelar)
 
-  const pedir = (token) =>
+  const enviar = (token) =>
     fetch(comQuery(caminho, parametros), {
+      method: metodo,
       headers: {
         Accept: 'application/json',
+        ...(corpo !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...cabecalhos,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         [CABECALHO_CORRELACAO]: gerarIdCorrelacao(),
       },
+      ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}),
+      // Com sessão, as respostas são do utilizador (p. ex. o código de um bilhete, #61): não
+      // ficam na cache HTTP do browser
+      ...(token ? { cache: 'no-store' } : {}),
       signal: controlo.signal,
     })
 
   try {
     const sessao = eApiDoSite(caminho) ? autenticacao : null
     const token = sessao ? await ateCancelar(sessao.obterToken(), controlo.signal) : null
-    let resposta = await pedir(token)
+    let resposta = await enviar(token)
     if (resposta.status === 401 && token) {
       // O serviço recusou o token: renova-se e tenta-se uma vez; sem sessão, fica o 401
       const novo = await ateCancelar(sessao.renovar(), controlo.signal)
-      if (novo) resposta = await pedir(novo)
+      if (novo) resposta = await enviar(novo)
     }
-    const corpo = await lerJson(resposta)
-    if (!resposta.ok) throw erroDaResposta(resposta.status, corpo)
-    if (corpo === undefined) throw new ErroApi('servidor')
-    return corpo
+    const dados = await lerJson(resposta)
+    if (!resposta.ok) throw erroDaResposta(resposta.status, dados)
+    if (dados === undefined) throw new ErroApi('servidor')
+    return { estado: resposta.status, dados }
   } catch (erro) {
     if (erro instanceof ErroApi) throw erro
     if (esgotado) throw new ErroApi('tempo')
