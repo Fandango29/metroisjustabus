@@ -1,5 +1,5 @@
 // Rotas da Web App, todas dentro do Layout comum. Uma página nova entra aqui (e, se for para
-// o menu, também na NAVEGACAO do Layout). Os links constroem-se com utils/caminhos.js.
+// o menu lateral, também em navegacao.js). Os links constroem-se com utils/caminhos.js.
 import { Route, Routes } from 'react-router'
 import RotaProtegida from './autenticacao/RotaProtegida.jsx'
 import Layout from './componentes/Layout.jsx'

@@ -88,6 +88,21 @@ describe('#70: tema visual', () => {
     expect(codigo).toMatch(/word-break:\s*break-all/)
   })
 
+  it('menu lateral: até 85% da largura e animação curta, desligada com prefers-reduced-motion', () => {
+    const painel = app.match(/\.menu-lateral\s*\{[^}]*\}/)?.[0]
+    expect(painel).toMatch(/max-width:\s*85vw/)
+    expect(painel).toMatch(/transition:[^;]*var\(--duracao-menu\)/)
+    expect(parseInt(valorNoTema('--duracao-menu'), 10)).toBeLessThanOrEqual(200)
+    expect(valorNoTema('--duracao-menu')).toMatch(/^\d+ms$/)
+
+    const reduzido = app.match(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\}\s*\}/)?.[0]
+    expect(reduzido).toMatch(/\.menu-lateral,\s*\.menu-lateral::backdrop\s*\{\s*transition:\s*none;/)
+  })
+
+  it('o fundo do menu aberto usa a variável do tema', () => {
+    expect(app).toMatch(/\.menu-lateral::backdrop\s*\{[^}]*background:\s*var\(--fundo-sobreposicao\)/)
+  })
+
   it('os tipos de bilhete estão numa grelha que passa a 1 coluna num ecrã estreito', () => {
     const grelha = app.match(/\.lista-cartoes\s*\{[^}]*\}/)?.[0]
     expect(grelha).toMatch(/display:\s*grid/)

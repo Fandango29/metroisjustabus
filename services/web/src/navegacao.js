@@ -9,14 +9,14 @@ import { caminhos } from './utils/caminhos.js'
 /**
  * Cada grupo tem `entradas`. Uma entrada é uma página (`para`, com `papel` opcional) ou uma
  * ação da conta (`acao`: entrar, criarConta ou sair, com o `estado` da sessão em que aparece).
- * `exato`: só fica marcada como página atual no caminho exato (o Início, em "/").
+ * O NavLink do "/" só fica marcado como página atual no próprio "/".
  */
 export const NAVEGACAO = Object.freeze([
   {
     id: 'viajar',
     titulo: 'Viajar',
     entradas: [
-      { para: caminhos.inicio(), texto: 'Início', exato: true },
+      { para: caminhos.inicio(), texto: 'Início' },
       { para: caminhos.linhas(), texto: 'Linhas, paragens e horários' },
       { para: caminhos.perturbacoes(), texto: 'Perturbações' },
     ],
