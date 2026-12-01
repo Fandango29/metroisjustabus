@@ -179,3 +179,38 @@ Antes do Claude Code, o registo da M2 já tinha 12 erros e problemas, 7 com orig
 [a completar pelo Tomás: nos incidentes que vêm só do anexo de memórias (n.º 2, 7, 8 e 10), quem estava na sessão? As memórias não o dizem.]
 
 [a completar pelo Tomás: no n.º 7, o ambiente de dev local perdeu dados (por exemplo, perturbações registadas à mão no `core-db`), ou só foi recriado?]
+
+## 4.7 Evolução do uso dos agentes ao longo do projeto
+
+O uso da IA passou de uma conversa, com o contexto copiado à mão, para um agente dentro do repositório, com o contexto escrito e cada vez mais regras. As tarefas também cresceram: as primeiras mexiam num serviço, as últimas em dois ou três ao mesmo tempo.
+
+| Período | Como a IA foi usada | Evidência |
+| --- | --- | --- |
+| M1 (outubro) | Conversa no claude.ai, com o PDF do enunciado em anexo: tradução, explicação, requisitos e ambiguidades em falta, arquitetura | `prompts/prompts.md` |
+| M2 (04 e 05/11) | A mesma conversa, com o repositório em zip e o output do terminal colado. A equipa corria os comandos e copiava o código. 58 prompts e 12 erros registados | `prompts/prompts-m2.md`, "Resumo" |
+| 17 e 19/11 | Planeamento da entrega final no claude.ai; preparação do trabalho com agentes: `CLAUDE.md`, modelos de issue e de PR, registo de métricas | `prompts/prompts-m3.md`; `354d1aa` |
+| 26/11 | Primeira tarefa com o Claude Code (issue #2), em plan mode e com aprovação manual | `prompts/prompts-m3.md`, P-27; PR #3 |
+| 27/11 a 01/12 | Uma issue por tarefa, por branch e por PR, nos três membros. 15 regras guardadas na memória e 23 alterações ao `CLAUDE.md`, dentro dos PRs | Anexos; 4.2.1 |
+| 30/11 e 01/12 | Tarefas que atravessam serviços: a validação dos tokens copiada para o Bilhetes e as Notificações, com a verificação das cópias na pipeline (#24); o outbox e o relay partilhados pelo Core e pelo Bilhetes, com o Core a manter os seus 19 testes do relay (#59) | PR #62; PR #67 |
+
+**Mais contexto escrito, menos correções repetidas.** Pela data da última alteração, as regras da memória distribuem-se assim: 27/11 (duas regras, issue #8), 28/11 (uma, issue #23), 29/11 (três: issues #22 e #37 e a mudança de IP), 30/11 (seis), 01/12 (três). Algumas foram pedidas outra vez depois de guardadas: a regra das proteções nos testes destrutivos foi acrescentada pelo humano ao plano da #52 e pedida "outra vez na #26", e por isso passou a ir para o plano "sem ser pedida" (anexo de memórias, "Proteções nos testes destrutivos").
+
+**Prova de falha.** A "prova de que os testes não passam sempre", com o código da aplicação partido de propósito e reposto no fim, aparece pela primeira vez no PR #53 (issue #52, 30/11) e repete-se nos PR #63 a PR #67. Antes, o PR #18 regista um teste recusado porque "passava quando devia falhar", e o PR #38 prova o limite de cobertura num ramo descartável.
+
+**Menos registo do processo.** Ao mesmo tempo, o registo do processo diminuiu. A primeira tarefa tem o prompt registado e uma linha no `tarefas.csv`; as seguintes não têm. Os 11 primeiros PRs dizem como o agente foi usado; os 23 seguintes não (4.2.2 e 4.2.4).
+
+**Volume.** Na semana 48, os três membros fizeram 59 commits com o trailer; na semana 49 (até 01/12), 99 (4.3.3).
+
+[a completar pelo Tomás: como mudou a autonomia dada ao agente entre a #2 e a #61? Por exemplo: os planos passaram a ser aprovados com menos correções? As tarefas passaram a ser maiores? Houve tarefas que deixaram de ser delegadas?]
+
+[a completar pelo Tomás: o registo do processo diminuiu por falta de tempo, ou porque o PR e o CLAUDE.md passaram a ser o registo? Isto também interessa à parte 8.]
+
+## 4.8 Reflexão
+
+> Esta secção é a opinião da equipa. Os factos de apoio estão nas secções anteriores e na parte 8.
+
+**O que correu bem.** [a completar pelo Tomás: que práticas ajudaram mais a ter resultados certos do agente (por exemplo, o plan mode e a revisão do plano, o `CLAUDE.md` atualizado em cada PR, a prova de falha, as memórias)? Que tipo de tarefa o agente fez melhor?]
+
+**O que correu mal.** [a completar pelo Tomás: que erros do agente custaram mais tempo? Os factos registados são o compose no ambiente de dev local (n.º 7), os números dos requisitos (n.º 8 e 9) e o registo dos prompts que parou na #2. Qual destes pesou mais, e houve outros sem registo?]
+
+**O que fariam diferente.** [a completar pelo Tomás: o que mudariam no processo (por exemplo, registar os prompts e o `tarefas.csv` em cada PR, comentar as revisões no GitHub, guardar a configuração de permissões no repositório, pôr as regras da memória no `CLAUDE.md` para valerem para todos)?]
