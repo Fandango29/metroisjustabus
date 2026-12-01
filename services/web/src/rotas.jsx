@@ -3,10 +3,12 @@
 import { Route, Routes } from 'react-router'
 import RotaProtegida from './autenticacao/RotaProtegida.jsx'
 import Layout from './componentes/Layout.jsx'
+import Bilhete from './paginas/Bilhete.jsx'
 import Comprar from './paginas/Comprar.jsx'
 import Inicio from './paginas/Inicio.jsx'
 import Linha from './paginas/Linha.jsx'
 import Linhas from './paginas/Linhas.jsx'
+import MeusBilhetes from './paginas/MeusBilhetes.jsx'
 import NaoEncontrada from './paginas/NaoEncontrada.jsx'
 import Paragem from './paginas/Paragem.jsx'
 import Perturbacoes from './paginas/Perturbacoes.jsx'
@@ -28,6 +30,8 @@ export default function RotasApp() {
         {/* Só para o passageiro (RF-51); os serviços validam sempre o token */}
         <Route element={<RotaProtegida papel="passageiro" />}>
           <Route path="bilhetes/comprar" element={<Comprar />} />
+          <Route path="meus-bilhetes" element={<MeusBilhetes />} />
+          <Route path="meus-bilhetes/:bilheteId" element={<Bilhete />} />
         </Route>
         <Route path="*" element={<NaoEncontrada />} />
       </Route>
