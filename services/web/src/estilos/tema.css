@@ -1,0 +1,50 @@
+/* Tema da Web App (#70): a paleta e as medidas comuns, só aqui. O app.css usa só estas
+   variáveis (o estilos.test.js confirma-o); a única exceção é o QR, sempre preto sobre branco.
+   Contraste (WCAG AA): texto ≥ 4.5:1 sobre o fundo onde aparece; bordas dos campos e foco
+   ≥ 3:1. Os rácios estão no pull request da #70. */
+
+:root {
+  /* Verde-mar: cabeçalho, preços e ligações */
+  --cor-primaria: #0b6e55;
+  --cor-primaria-escura: #08503f; /* hover */
+  --cor-primaria-clara: #e1f3ec; /* página atual no menu, bilhete emitido */
+  --texto-sobre-primaria: #ffffff;
+
+  /* Âmbar: o botão da ação principal (Comprar, Confirmar compra) */
+  --cor-destaque: #f2a900;
+  --cor-destaque-hover: #d99700;
+  --texto-sobre-destaque: #3a2700;
+
+  /* Superfícies e texto */
+  --fundo: #f4f7f6;
+  --superficie: #ffffff;
+  --borda: #dce6e2; /* separadores e cartões (decorativa) */
+  --borda-campo: #66766f; /* campos de formulário: tem de se ver (WCAG 1.4.11) */
+  --texto: #13201c;
+  --texto-secundario: #4a5a55;
+
+  /* Mensagens e pastilhas de estado (o estado lê-se sempre pelo texto) */
+  --sucesso-texto: #0b5040; /* sobre --cor-primaria-clara */
+  --aviso-texto: #8a5a00;
+  --aviso-fundo: #fff4dc;
+  --erro-texto: #b42318;
+  --erro-fundo: #fdecea;
+  --neutro-texto: #3d4743; /* esgotado, expirado, paragem não servida */
+  --neutro-fundo: #eef2f0;
+
+  /* Foco do teclado: verde sobre o fundo claro, branco sobre o cabeçalho verde */
+  --foco: #0b6e55;
+  --foco-sobre-primaria: #ffffff;
+
+  /* Fundo por trás do menu lateral aberto */
+  --fundo-sobreposicao: rgb(19 32 28 / 55%);
+  --sombra-cartao: 0 1px 2px rgb(19 32 28 / 6%), 0 2px 6px rgb(19 32 28 / 6%);
+  --sombra-painel: 0 0 24px rgb(19 32 28 / 25%);
+
+  /* Cantos */
+  --raio-cartao: 10px;
+  --raio-controlo: 8px;
+
+  /* Animação do menu (desligada com prefers-reduced-motion, no app.css) */
+  --duracao-menu: 180ms;
+}
