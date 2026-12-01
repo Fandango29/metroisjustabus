@@ -47,3 +47,17 @@ export function obterBilhete(bilheteId, { sinal } = {}) {
 export function gerarChaveIdempotencia() {
   return crypto.randomUUID()
 }
+
+// Erros em que o pedido de compra pode ter chegado ao Bilhetes sem a resposta chegar à Web App
+const ERROS_SEM_RESPOSTA_CERTA = new Set(['rede', 'tempo', 'servidor'])
+
+/**
+ * RF-23: se a tentativa de compra continua depois deste erro, com a mesma chave. Depois de
+ * uma falha de rede, do tempo limite ou de um erro do servidor, a compra pode ter sido feita:
+ * repetir com a mesma chave devolve esse bilhete (200) em vez de comprar outro. Depois de uma
+ * resposta certa do Bilhetes (402, 404, 409, ...), a tentativa acabou e a próxima usa uma
+ * chave nova.
+ */
+export function chaveContinuaDepoisDe(erro) {
+  return ERROS_SEM_RESPOSTA_CERTA.has(erro?.tipo)
+}

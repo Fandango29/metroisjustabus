@@ -1,7 +1,9 @@
 // Rotas da Web App, todas dentro do Layout comum. Uma página nova entra aqui (e, se for para
 // o menu, também na NAVEGACAO do Layout). Os links constroem-se com utils/caminhos.js.
 import { Route, Routes } from 'react-router'
+import RotaProtegida from './autenticacao/RotaProtegida.jsx'
 import Layout from './componentes/Layout.jsx'
+import Comprar from './paginas/Comprar.jsx'
 import Inicio from './paginas/Inicio.jsx'
 import Linha from './paginas/Linha.jsx'
 import Linhas from './paginas/Linhas.jsx'
@@ -23,6 +25,10 @@ export default function RotasApp() {
         <Route path="viagens/:viagemId" element={<Viagem />} />
         <Route path="perturbacoes" element={<Perturbacoes />} />
         <Route path="bilhetes" element={<TiposBilhete />} />
+        {/* Só para o passageiro (RF-51); os serviços validam sempre o token */}
+        <Route element={<RotaProtegida papel="passageiro" />}>
+          <Route path="bilhetes/comprar" element={<Comprar />} />
+        </Route>
         <Route path="*" element={<NaoEncontrada />} />
       </Route>
     </Routes>

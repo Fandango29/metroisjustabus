@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { ErroApi } from './cliente.js'
 import {
   CABECALHO_IDEMPOTENCIA,
+  chaveContinuaDepoisDe,
   comprarBilhete,
   gerarChaveIdempotencia,
   obterBilhete,
@@ -45,6 +47,25 @@ describe('#61: pedidos ao Bilhetes', () => {
     expect(pedido.corpo).toEqual({ tipo_id: 'SIMPLES' })
     expect(pedido.cabecalhos[CABECALHO_IDEMPOTENCIA]).toBe('chave-1')
     expect(pedido.url).not.toContain('chave-1')
+  })
+
+  it.each([
+    ['rede', true],
+    ['tempo', true],
+    ['servidor', true],
+    ['pagamento_recusado', false],
+    ['conflito', false],
+    ['nao_encontrado', false],
+    ['invalido', false],
+    ['nao_autenticado', false],
+    ['sem_permissao', false],
+  ])('RF-23: depois de um erro %s, a mesma chave continua: %s', (tipo, continua) => {
+    expect(chaveContinuaDepoisDe(new ErroApi(tipo))).toBe(continua)
+  })
+
+  it('RF-23: um erro que não é da API não mantém a chave', () => {
+    expect(chaveContinuaDepoisDe(new Error('outro'))).toBe(false)
+    expect(chaveContinuaDepoisDe(undefined)).toBe(false)
   })
 
   it('RF-23: cada chave é um UUID novo, no formato que o Bilhetes aceita', () => {
