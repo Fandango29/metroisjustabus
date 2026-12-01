@@ -1,0 +1,15 @@
+<!doctype html>
+<!--
+  Fim do check-sso silencioso do login (RF-50): o Keycloak redireciona o iframe invisível para
+  aqui, com o resultado no fragmento, e o script entrega-o à Web App (mesma origem). O script
+  é um ficheiro à parte, e não inline, por causa da Content-Security-Policy (script-src 'self').
+-->
+<html lang="pt-PT">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Verificação da sessão</title>
+  </head>
+  <body>
+    <script src="/silent-check-sso.js"></script>
+  </body>
+</html>
