@@ -1,0 +1,762 @@
+/* Estilos da Web App. As cores, os cantos e as sombras vêm só das variáveis de tema.css
+   (#70); aqui não há cores literais, exceto no QR (sempre preto sobre branco).
+   Desenhado primeiro para ecrãs de 360 px de largura (RNF-19); os ecrãs maiores só
+   ganham margens e colunas. Nenhum elemento tem largura fixa.
+   O estado nunca depende só da cor: as pastilhas têm sempre texto (e um símbolo). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--texto);
+  background: var(--fundo);
+}
+
+h1,
+h2 {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.75rem;
+}
+
+h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+a {
+  color: var(--cor-primaria);
+}
+
+a:hover {
+  color: var(--cor-primaria-escura);
+}
+
+/* Foco sempre visível com o teclado */
+:focus-visible {
+  outline: 3px solid var(--foco);
+  outline-offset: 2px;
+}
+
+/* Texto só para leitores de ecrã */
+.so-leitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Ligação "Saltar para o conteúdo": só aparece com o foco */
+.saltar {
+  position: absolute;
+  left: 0.5rem;
+  top: -10rem;
+  padding: 0.5rem 1rem;
+  color: var(--cor-primaria);
+  background: var(--superficie);
+  border-radius: var(--raio-controlo);
+  z-index: 10;
+}
+
+.saltar:focus {
+  top: 0.5rem;
+}
+
+/* ---- Estrutura ---- */
+
+.cabecalho {
+  color: var(--texto-sobre-primaria);
+  background: var(--cor-primaria);
+}
+
+.cabecalho-interior {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 1rem;
+}
+
+/* No cabeçalho verde, o foco é branco para se ver */
+.cabecalho :focus-visible {
+  outline-color: var(--foco-sobre-primaria);
+}
+
+.marca {
+  margin-right: auto;
+  padding: 0.5rem 0;
+  font-weight: 700;
+  font-size: 1.125rem;
+  color: var(--texto-sobre-primaria);
+  text-decoration: none;
+}
+
+.marca:hover {
+  color: var(--texto-sobre-primaria);
+  text-decoration: underline;
+}
+
+/* Botões do cabeçalho (Menu, Entrar, Criar conta, Sair): contorno branco sobre o verde */
+.cabecalho .botao {
+  color: var(--texto-sobre-primaria);
+  background: transparent;
+  border-color: var(--texto-sobre-primaria);
+}
+
+.cabecalho .botao:hover {
+  color: var(--cor-primaria-escura);
+  background: var(--cor-primaria-clara);
+}
+
+/* Conta (RF-50): quebra para a linha seguinte num ecrã estreito; um nome ou email comprido
+   parte-se em vez de alargar a página */
+.conta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.conta-nome {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.conta-aviso {
+  font-size: 0.875rem;
+}
+
+.conteudo {
+  padding: 1.5rem 1rem;
+}
+
+.conteudo:focus {
+  outline: none;
+}
+
+.rodape {
+  padding: 1rem;
+  border-top: 1px solid var(--borda);
+  color: var(--texto-secundario);
+  font-size: 0.875rem;
+}
+
+.rodape p,
+.ecra-inicial p {
+  margin: 0 0 0.75rem;
+}
+
+/* ---- Cartões: a mesma superfície em todas as páginas ---- */
+
+.cartao,
+.viagem,
+.perturbacao,
+.lista-paragens,
+.escolha-tipo,
+.estado {
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-cartao);
+  box-shadow: var(--sombra-cartao);
+}
+
+.cartao {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1rem 1.25rem;
+}
+
+.cartao h2 {
+  margin-top: 0;
+  font-size: 1.125rem;
+}
+
+/* O botão do cartão fica em baixo, alinhado entre cartões da mesma linha */
+.cartao > p:last-child {
+  margin: auto 0 0;
+  padding-top: 0.5rem;
+}
+
+/* Grelha de cartões: 1 coluna no telemóvel, mais colunas quando cabem */
+.lista-cartoes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- Listas ---- */
+
+.lista-ligacoes,
+.lista-viagens,
+.lista-perturbacoes,
+.lista-simples {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lista-ligacoes,
+.lista-viagens,
+.lista-perturbacoes {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* Cada ligação é um cartão inteiro clicável */
+.lista-ligacoes a {
+  display: block;
+  min-height: 44px;
+  padding: 0.75rem 1rem;
+  color: var(--texto);
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-cartao);
+  box-shadow: var(--sombra-cartao);
+}
+
+.lista-ligacoes a:hover {
+  color: var(--cor-primaria-escura);
+  border-color: var(--cor-primaria);
+  background: var(--cor-primaria-clara);
+}
+
+.lista-paragens {
+  margin: 0;
+  padding: 0.75rem 1rem 0.75rem 2.5rem;
+}
+
+.lista-paragens li {
+  padding: 0.35rem 0;
+}
+
+.id-linha {
+  display: inline-block;
+  min-width: 2.5rem;
+  padding: 0 0.4rem;
+  margin-right: 0.25rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--texto-sobre-primaria);
+  background: var(--cor-primaria);
+  border-radius: var(--raio-controlo);
+}
+
+.viagem {
+  padding: 0.75rem 1rem;
+}
+
+.viagem-resumo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.hora {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* Viagem cancelada: as horas ficam riscadas, além da etiqueta "Cancelada" */
+.viagem-cancelada .hora {
+  text-decoration: line-through;
+}
+
+details summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0.6rem 0;
+}
+
+.passagens {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.passagem {
+  padding: 0.25rem 0;
+}
+
+.passagem-nao-servida .hora {
+  text-decoration: line-through;
+}
+
+.detalhes {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0;
+}
+
+.detalhes dt {
+  font-weight: 600;
+  color: var(--texto-secundario);
+}
+
+.detalhes dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.perturbacao {
+  padding: 1rem 1.25rem;
+}
+
+.perturbacao h2 {
+  margin-top: 0;
+}
+
+.descricao {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Pastilhas de estado: o texto e o símbolo dizem o estado; a cor é só reforço ---- */
+
+.etiqueta {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* Sucesso */
+.etiqueta-normal,
+.etiqueta-prevista,
+.etiqueta-bilhete-ativo {
+  color: var(--sucesso-texto);
+  background: var(--cor-primaria-clara);
+}
+
+/* Primária clara */
+.etiqueta-bilhete-emitido,
+.etiqueta-desviada {
+  color: var(--cor-primaria);
+  background: var(--cor-primaria-clara);
+  border-style: dashed;
+}
+
+/* Aviso */
+.etiqueta-atrasada,
+.etiqueta-planeada {
+  color: var(--aviso-texto);
+  background: var(--aviso-fundo);
+}
+
+/* Erro */
+.etiqueta-cancelada,
+.etiqueta-ativa {
+  color: var(--erro-texto);
+  background: var(--erro-fundo);
+}
+
+/* Neutro (cinzento) */
+.etiqueta-bilhete-esgotado,
+.etiqueta-bilhete-expirado,
+.etiqueta-desconhecido {
+  color: var(--neutro-texto);
+  background: var(--neutro-fundo);
+}
+
+.etiqueta-nao-servida {
+  color: var(--neutro-texto);
+  background: var(--neutro-fundo);
+  border-style: dashed;
+}
+
+/* ---- Formulários, botões e mensagens ---- */
+
+.formulario {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.formulario label {
+  display: block;
+  font-weight: 600;
+}
+
+.formulario input,
+.formulario select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+  color: var(--texto);
+  background: var(--superficie);
+  border: 1px solid var(--borda-campo);
+  border-radius: var(--raio-controlo);
+}
+
+.formulario select:disabled {
+  color: var(--texto-secundario);
+  background: var(--neutro-fundo);
+}
+
+.campo {
+  min-width: 0;
+}
+
+.ajuda {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--texto-secundario);
+}
+
+/* Botão da ação principal (Comprar, Confirmar compra, Tentar de novo): âmbar */
+.botao {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--texto-sobre-destaque);
+  background: var(--cor-destaque);
+  border: 1px solid var(--cor-destaque);
+  border-radius: var(--raio-controlo);
+  cursor: pointer;
+}
+
+.botao:hover {
+  color: var(--texto-sobre-destaque);
+  background: var(--cor-destaque-hover);
+  border-color: var(--cor-destaque-hover);
+}
+
+/* Depois do .botao, que tem a mesma especificidade */
+.botao-secundario {
+  color: var(--cor-primaria);
+  background: var(--superficie);
+  border-color: var(--cor-primaria);
+}
+
+.botao-secundario:hover {
+  color: var(--cor-primaria-escura);
+  background: var(--cor-primaria-clara);
+  border-color: var(--cor-primaria-escura);
+}
+
+/* Uma ligação com o aspeto de um botão (p. ex. "Comprar") */
+a.botao {
+  text-decoration: none;
+}
+
+.botao:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.estado {
+  padding: 0.75rem 1rem;
+}
+
+.estado p {
+  margin: 0 0 0.5rem;
+}
+
+.estado p:last-child {
+  margin-bottom: 0;
+}
+
+.estado-erro {
+  color: var(--erro-texto);
+  background: var(--erro-fundo);
+  border-color: var(--erro-texto);
+  border-left-width: 4px;
+}
+
+.estado-aviso {
+  color: var(--aviso-texto);
+  background: var(--aviso-fundo);
+  border-color: var(--aviso-texto);
+  border-left-width: 4px;
+}
+
+/* As ligações dentro de uma mensagem têm a cor da mensagem (e o sublinhado) */
+.estado-erro a,
+.estado-aviso a {
+  color: inherit;
+}
+
+/* ---- Bilhetes (#61) ---- */
+
+.preco {
+  margin: 0 0 0.5rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--cor-primaria);
+}
+
+/* Escolha do tipo na compra: alvos de 44 px e nomes compridos partidos */
+.escolha-tipo {
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem;
+  min-width: 0;
+}
+
+.escolha-tipo legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+
+.opcao {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.opcao input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  accent-color: var(--cor-primaria);
+}
+
+.resultado-compra {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  color: var(--sucesso-texto);
+  background: var(--cor-primaria-clara);
+  border: 1px solid var(--cor-primaria);
+  border-left-width: 4px;
+  border-radius: var(--raio-cartao);
+}
+
+.resultado-compra h2 {
+  margin-top: 0;
+}
+
+.resultado-compra:focus {
+  outline: none;
+}
+
+.acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+/* Código do bilhete (RF-26): monoespaçado e partido em linhas num ecrã estreito */
+.codigo-bilhete {
+  display: block;
+  max-width: 16rem;
+  padding: 0.5rem 0.75rem;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 1.125rem;
+  line-height: 1.6;
+  letter-spacing: 0.05em;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  color: var(--texto);
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-controlo);
+  user-select: all;
+}
+
+/* QR: sempre preto sobre branco, nunca com as cores do tema (os leitores precisam do
+   contraste máximo). A margem branca (zona de silêncio) vem do próprio SVG, e o padding
+   acrescenta mais branco à volta. Única exceção às cores literais. */
+.qr {
+  display: block;
+  width: 100%;
+  max-width: 16rem;
+  height: auto;
+  margin: 1rem 0;
+  padding: 0.5rem;
+  background: #ffffff;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-controlo);
+}
+
+/* ---- Menu lateral (#70): <dialog> por cima da página, igual no computador e no telemóvel ---- */
+
+.icone-menu {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.menu-lateral {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(20rem, 85vw);
+  max-width: 85vw;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  color: var(--texto);
+  background: var(--superficie);
+  border: none;
+  border-radius: 0 var(--raio-cartao) var(--raio-cartao) 0;
+  box-shadow: var(--sombra-painel);
+  /* Fechado: fora do ecrã, à esquerda. O display e o overlay mudam no fim da transição, para a
+     saída também se ver (onde o browser não o suporta, fecha sem animação). */
+  transform: translateX(-100%);
+  opacity: 0;
+  transition:
+    transform var(--duracao-menu) ease-out,
+    opacity var(--duracao-menu) ease-out,
+    overlay var(--duracao-menu) allow-discrete,
+    display var(--duracao-menu) allow-discrete;
+}
+
+.menu-lateral[open] {
+  transform: none;
+  opacity: 1;
+}
+
+.menu-lateral::backdrop {
+  background: var(--fundo-sobreposicao);
+  opacity: 0;
+  transition:
+    opacity var(--duracao-menu) ease-out,
+    overlay var(--duracao-menu) allow-discrete,
+    display var(--duracao-menu) allow-discrete;
+}
+
+.menu-lateral[open]::backdrop {
+  opacity: 1;
+}
+
+/* Ponto de partida da animação de abrir */
+@starting-style {
+  .menu-lateral[open] {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+
+  .menu-lateral[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+.menu-lateral-conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-height: 100%;
+  padding: 1rem;
+}
+
+.menu-lateral-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.menu-lateral-titulo {
+  margin: 0;
+  font-weight: 700;
+  font-size: 1.125rem;
+  color: var(--cor-primaria);
+}
+
+.menu-grupo + .menu-grupo {
+  margin-top: 1.25rem;
+}
+
+.menu-grupo h2 {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--texto-secundario);
+}
+
+.menu-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.menu-lista a,
+.menu-lista button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  color: var(--texto);
+  background: transparent;
+  border: 0;
+  border-left: 4px solid transparent;
+  border-radius: var(--raio-controlo);
+  cursor: pointer;
+}
+
+.menu-lista a:hover,
+.menu-lista button:hover {
+  color: var(--cor-primaria-escura);
+  background: var(--fundo);
+}
+
+/* Página atual: primária clara, a negrito e com a barra à esquerda (não só a cor) */
+.menu-lista a[aria-current='page'] {
+  font-weight: 700;
+  color: var(--cor-primaria-escura);
+  background: var(--cor-primaria-clara);
+  border-left-color: var(--cor-primaria);
+}
+
+/* Sem animações para quem pediu menos movimento ao sistema */
+@media (prefers-reduced-motion: reduce) {
+  .menu-lateral,
+  .menu-lateral::backdrop {
+    transition: none;
+  }
+}
+
+/* ---- Ecrãs largos: só margens e mais colunas ---- */
+
+@media (min-width: 768px) {
+  .cabecalho-interior,
+  .conteudo,
+  .rodape {
+    max-width: 60rem;
+    margin: 0 auto;
+  }
+
+  .conteudo {
+    padding: 2rem;
+  }
+}

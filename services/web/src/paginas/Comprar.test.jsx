@@ -129,6 +129,8 @@ describe('RF-23: chave de idempotência por tentativa de compra', () => {
     const alerta = await screen.findByRole('alert')
     expect(alerta).toHaveTextContent('Não foi possível confirmar a compra')
     expect(alerta).toHaveTextContent('não é comprado um segundo bilhete')
+    // #70: sem resposta é um aviso (a compra pode ter sido feita), com as cores de aviso
+    expect(alerta).toHaveClass('estado', 'estado-aviso')
     await utilizador.click(screen.getByRole('button', { name: 'Tentar de novo' }))
 
     expect(await screen.findByRole('status', { name: 'Bilhete comprado' })).toBeVisible()
@@ -228,6 +230,7 @@ describe('RF-22: erros da compra, sem detalhes técnicos', () => {
       'O pagamento foi recusado e o bilhete não foi emitido. Pode tentar de novo.',
     )
     expect(alerta).toHaveFocus()
+    expect(alerta).toHaveClass('estado', 'estado-erro')
     expect(alerta).not.toHaveTextContent('402')
     await utilizador.click(await botaoConfirmar())
     await screen.findByRole('status', { name: 'Bilhete comprado' })

@@ -2,102 +2,36 @@ import { describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import { falha, ok, simularApi } from '../testes/api.js'
 import { renderNaRota } from '../testes/render.jsx'
-import { passageiro, sessaoFalsa, soStaff, staff } from '../testes/sessao.js'
+import { passageiro, sessaoFalsa } from '../testes/sessao.js'
 
+// Os testes do menu (página atual, ligações por papel) estão em MenuLateral.test.jsx (#70)
 const conta = () => screen.getByRole('group', { name: 'Conta' })
 
 describe('layout comum', () => {
-  it('tem a ligação para saltar a navegação, a navegação principal, o conteúdo e o rodapé', () => {
-    renderNaRota('/')
+  it('tem a ligação para saltar a navegação, a navegação principal, o conteúdo e o rodapé', async () => {
+    const { utilizador } = renderNaRota('/')
 
     const saltar = screen.getByRole('link', { name: 'Saltar para o conteúdo' })
     expect(saltar).toHaveAttribute('href', '#conteudo')
     expect(screen.getByRole('main')).toHaveAttribute('id', 'conteudo')
-    const navegacao = screen.getByRole('navigation', { name: 'Navegação principal' })
-    expect(within(navegacao).getByRole('link', { name: 'Linhas' })).toHaveAttribute(
-      'href',
-      '/linhas',
+    // #70: a navegação principal está no menu lateral, que abre com o botão "Menu"
+    expect(screen.getByRole('banner')).toContainElement(
+      screen.getByRole('button', { name: 'Menu' }),
     )
+    await utilizador.click(screen.getByRole('button', { name: 'Menu' }))
+    const navegacao = screen.getByRole('navigation', { name: 'Navegação principal' })
+    expect(
+      within(navegacao).getByRole('link', { name: 'Linhas, paragens e horários' }),
+    ).toHaveAttribute('href', '/linhas')
     expect(within(navegacao).getByRole('link', { name: 'Perturbações' })).toHaveAttribute(
       'href',
       '/perturbacoes',
     )
     expect(screen.getByRole('contentinfo')).toHaveTextContent('hora de Lisboa')
   })
-
-  it('marca a página atual na navegação', async () => {
-    simularApi({ '/api/core/linhas': ok([]) })
-    renderNaRota('/linhas')
-
-    const navegacao = screen.getByRole('navigation', { name: 'Navegação principal' })
-    expect(within(navegacao).getByRole('link', { name: 'Linhas' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-    expect(within(navegacao).getByRole('link', { name: 'Perturbações' })).not.toHaveAttribute(
-      'aria-current',
-    )
-    await screen.findByText('Ainda não há linhas na rede.')
-  })
-
-  it('a navegação leva às páginas', async () => {
-    simularApi({ '/api/core/linhas': ok([]) })
-    const { utilizador } = renderNaRota('/')
-
-    await utilizador.click(screen.getByRole('link', { name: 'Linhas' }))
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Linhas' })).toBeVisible()
-    await screen.findByText('Ainda não há linhas na rede.')
-  })
 })
 
-describe('#61: ligações dos bilhetes no menu, coerentes com a sessão', () => {
-  const navegacao = () => screen.getByRole('navigation', { name: 'Navegação principal' })
-
-  it('visitante: "Bilhetes", sem "Os meus bilhetes"', () => {
-    renderNaRota('/')
-
-    expect(within(navegacao()).getByRole('link', { name: 'Bilhetes' })).toHaveAttribute(
-      'href',
-      '/bilhetes',
-    )
-    expect(
-      within(navegacao()).queryByRole('link', { name: 'Os meus bilhetes' }),
-    ).not.toBeInTheDocument()
-  })
-
-  it.each([
-    ['passageiro', passageiro],
-    ['staff que também é passageiro', staff],
-  ])('%s: "Bilhetes" e "Os meus bilhetes"', (_nome, sessao) => {
-    renderNaRota('/', { sessao: sessao() })
-
-    expect(within(navegacao()).getByRole('link', { name: 'Bilhetes' })).toBeVisible()
-    expect(within(navegacao()).getByRole('link', { name: 'Os meus bilhetes' })).toHaveAttribute(
-      'href',
-      '/meus-bilhetes',
-    )
-  })
-
-  it('só staff: sem "Os meus bilhetes"', () => {
-    renderNaRota('/', { sessao: soStaff() })
-
-    expect(within(navegacao()).getByRole('link', { name: 'Bilhetes' })).toBeVisible()
-    expect(
-      within(navegacao()).queryByRole('link', { name: 'Os meus bilhetes' }),
-    ).not.toBeInTheDocument()
-  })
-
-  it('quando a sessão acaba, "Os meus bilhetes" sai do menu', () => {
-    const { sessao } = renderNaRota('/', { sessao: passageiro() })
-
-    sessao.mudar({ estado: 'visitante' })
-
-    expect(
-      within(navegacao()).queryByRole('link', { name: 'Os meus bilhetes' }),
-    ).not.toBeInTheDocument()
-  })
-
+describe('#61: bilhetes na página inicial', () => {
   it('a página inicial liga aos bilhetes', () => {
     renderNaRota('/')
 

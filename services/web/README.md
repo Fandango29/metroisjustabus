@@ -135,8 +135,8 @@ testes, `renderNaRota(caminho, { sessao: passageiro() })`, com as sessões simul
 | `/meus-bilhetes` | passageiro | RF-24, RF-25: lista com o estado, as viagens restantes, a validade e o preço pago |
 | `/meus-bilhetes/<id>` | passageiro | RF-26: o mesmo, com o código em texto e em QR |
 
-No menu, "Bilhetes" aparece sempre e "Os meus bilhetes" só com o papel `passageiro`. Os
-pedidos estão em `src/api/bilhetes.js`.
+No menu lateral, "Bilhetes e preços" aparece sempre e "Os meus bilhetes" só com o papel
+`passageiro`. Os pedidos estão em `src/api/bilhetes.js`.
 
 - **Preços:** em cêntimos inteiros, até ao ecrã. O `utils/bilhetes.js` monta o valor em texto
   (`"1.50"`) e formata-o em pt-PT (`1,50 €`): nunca passa por um `float`.
@@ -231,12 +231,39 @@ Bilhetes locais em memória e do `npm run dev`. Tudo em `127.0.0.1`/`localhost`.
    - **Staff sem passageiro** (uma conta só com o papel `staff`): sem "Os meus bilhetes" no menu,
      sem "Comprar" nos tipos, e `/meus-bilhetes` mostra "Sem permissão".
 
+## Tema e menu (#70)
+
+- **Cores e medidas:** só em `src/estilos/tema.css` (variáveis em `:root`: verde-mar
+  `--cor-primaria`, âmbar `--cor-destaque` para o botão da ação principal, fundos, texto,
+  sucesso/aviso/erro/neutro, cantos de 10px nos cartões e 8px nos botões e campos). O
+  `src/estilos/app.css` usa só essas variáveis. A exceção é o QR, sempre preto sobre branco
+  (os leitores precisam do contraste máximo). O `estilos.test.js` falha se aparecer uma cor
+  literal fora do QR ou uma variável que o tema não define.
+- **Cartões:** `.cartao` (dentro de `.lista-cartoes`, uma grelha que passa a 1 coluna no
+  telemóvel), e o mesmo aspeto em `.viagem`, `.perturbacao`, `.lista-ligacoes a` e `.estado`.
+  Botão da ação principal `.botao` (âmbar); as outras ações `.botao botao-secundario`.
+  Mensagens: `.estado estado-erro` e `.estado estado-aviso`.
+- **Pastilhas de estado:** as cores são só reforço; o estado lê-se sempre pelo texto e pelo
+  símbolo (`componentes/Etiquetas.jsx`).
+- **Menu lateral** (`componentes/MenuLateral.jsx`): o botão "Menu" do cabeçalho abre um
+  `<dialog>` com `showModal()` (foco preso no painel, Esc fecha). Fecha também com "Fechar",
+  com um clique no fundo e ao escolher uma página; o foco volta ao "Menu". A animação (180 ms)
+  desliga-se com "reduzir movimento"; a 360 px, o painel ocupa no máximo 85% da largura.
+- **Entradas do menu:** só em `src/navegacao.js`, por grupos (Viajar, Bilhetes, Gestão, Conta).
+  Uma entrada com `papel` só aparece a quem o tem, e um grupo sem entradas não aparece (a
+  Gestão, enquanto não houver páginas de staff). É só conforto: a `RotaProtegida` e os serviços
+  continuam a verificar. Os testes confirmam que cada entrada é uma rota de `rotas.jsx`.
+- **Testes:** o jsdom não tem `showModal()`; o `setupTests.js` tem um substituto mínimo (abre,
+  fecha, Esc). O foco preso, a animação e o aspeto verificam-se no browser.
+
 ## Estrutura
 
 ```
 src/
-  main.jsx                cria a sessão do Keycloak e liga-a ao cliente da API
+  main.jsx                cria a sessão do Keycloak e liga-a ao cliente da API; importa os estilos
   App.jsx, rotas.jsx      sessão, router (react-router) e a lista de rotas: uma página nova entra em rotas.jsx
+  navegacao.js            entradas do menu lateral, por grupo e por papel (#70)
+  estilos/                tema.css (as variáveis, o único sítio com cores) e app.css (#70)
   api/cliente.js          o único sítio que chama o fetch (pedirJson e enviarJson): erros, tempo limite,
                           X-Correlation-ID, Authorization
   api/core.js             consultas ao Core; os IDs entram no caminho só por segmento()
@@ -248,8 +275,8 @@ src/
   utils/bilhetes.js       preços em euros (sem float), viagens e validade dos bilhetes
   utils/qr.js             módulos do QR do código (qrcode-generator)
   hooks/usePedido.js      faz um pedido, cancela-o quando a página muda e dá "tentar de novo"
-  componentes/            Layout (navegação e Conta), Estados (a carregar, vazio, erro), etiquetas de estado,
-                          ResumoBilhete e CodigoQR
+  componentes/            Layout (cabeçalho e Conta), MenuLateral, Estados (a carregar, vazio, erro),
+                          etiquetas de estado, ResumoBilhete e CodigoQR
   paginas/                uma página por rota, cada uma com o seu teste
   testes/                 API e sessão simuladas (sem rede), render numa rota e dados de exemplo
 public/silent-check-sso.* fim do check-sso silencioso (iframe), sem scripts inline
@@ -260,9 +287,12 @@ public/silent-check-sso.* fim do check-sso silencioso (iframe), sem scripts inli
 1. Criar `src/paginas/<Pagina>.jsx` e o teste `<Pagina>.test.jsx` (caminho feliz, vazio, erro e
    404/422, com `simularApi` e `renderNaRota`).
 2. Acrescentar a rota em `src/rotas.jsx` e o caminho em `src/utils/caminhos.js`. Se a página for
-   para o menu, acrescentá-la também à `NAVEGACAO` de `src/componentes/Layout.jsx`.
+   para o menu, acrescentá-la também ao grupo certo de `src/navegacao.js` (com `papel`, se só
+   for para um papel; sem parâmetros no caminho).
 3. Fazer os pedidos com `usePedido` e mostrá-los com `ResultadoPedido`, que trata do "a
    carregar", do vazio e dos erros.
+4. Usar as classes e as variáveis que já existem (`.cartao`, `.botao`, `var(--…)`); uma cor nova
+   entra primeiro em `src/estilos/tema.css`.
 
 ### Chamar outro serviço (p. ex. Notificações)
 
