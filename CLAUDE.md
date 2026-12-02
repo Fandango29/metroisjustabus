@@ -46,7 +46,7 @@ Regras da arquitetura:
 
 ## Stack
 
-- Python 3.13, FastAPI, pytest, ruff, psycopg 3, PostgreSQL 16 (`postgres:16.16` em dev, prod e nos testes de integração do Core e do Bilhetes, workflows e scripts locais; etiqueta exata, mudada em todos ao mesmo tempo).
+- Python 3.13, FastAPI, pytest, ruff, psycopg 3, PostgreSQL 16 (`postgres:16.16` em dev, prod, nos testes de integração do Core e do Bilhetes, nos testes das migrações (`deploy/dev/testes-migracoes/compose.yml`), workflows e scripts locais; etiqueta exata, mudada em todos ao mesmo tempo).
 - RabbitMQ `rabbitmq:4.1.8-management` em dev, prod e nos testes de integração do Core e do Bilhetes (scripts locais, `ci-cd-core.yml` e `ci-cd-bilhetes.yml`): etiqueta exata, mudada em todos ao mesmo tempo. Cliente AMQP: `pika==1.5.0` (versão fixa).
 - Web App: React com Vite, ESLint, Playwright.
 - Docker com Dockerfile em três etapas (`base`, `teste`, `final`) e Docker Compose.
@@ -87,6 +87,14 @@ Ambiente de dev completo:
 cd deploy/dev
 docker compose up -d --build
 ```
+
+## Migrações do esquema (#76)
+
+- O esquema do Core (`deploy/dev/init-db/`) e do Bilhetes (`deploy/dev/init-db-bilhetes/`) é aplicado pelo `deploy/dev/migrar.sh --servico core|bilhetes`, que o `deploy.sh` corre antes de recriar o serviço (se falhar, o deploy para e a versão anterior continua). O compose de dev já não monta estas pastas no `initdb.d` (as Notificações sim). No portátil, depois do `up`, corre-se o `migrar.sh` à mão.
+- Tabela de controlo `esquema_migracoes` (nome, checksum SHA-256 do texto sem `\r`, data, modo `aplicada`/`linha de base`). Cada script corre numa transação com o seu registo. A validação (nomes, `BEGIN`/`COMMIT` de topo, checksums) é feita antes de aplicar o que quer que seja.
+- **Nunca editar um script aplicado** (nem os comentários): cria-se o seguinte (Core `04`+, Bilhetes `05`+), sem `BEGIN`/`COMMIT` de topo, sem `CREATE INDEX CONCURRENTLY`, e compatível com a versão anterior do serviço (corre antes dela sair, e o rollback não a desfaz).
+- Linha de base: sem tabela de controlo, os scripts anteriores ao mecanismo são detetados pelo efeito no esquema (lista fixa no `migrar.sh`) e registados sem correr. Estado parcial ou fora de ordem dá erro sem escrever nada.
+- Testes: `bash deploy/dev/testes-migracoes/testar.sh` (projeto compose próprio, `--env-file` falso, tmpfs, label `metro.testes=<MIGRACOES_ETIQUETA>`), também no job de testes do `servico.yml` do Core e do Bilhetes. Produção: só o desenho, em `deploy/prod/README.md`. Detalhes: `deploy/dev/README.md`, "Migrações do esquema".
 
 ## Autenticação e autorização (RNF-09)
 
