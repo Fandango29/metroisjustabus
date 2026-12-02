@@ -1,8 +1,10 @@
 name: Arranque da produção
 
 # Arranca (ou volta a arrancar) o ambiente de produção completo na VM metro-prod, com as
-# imagens do GHCR pelos SHAs indicados (issue #36). Só corre à mão: nunca em push.
-# Não é a promoção de serviços (promover-prod.yml, issue #37): não faz rollback.
+# imagens do GHCR pelos SHAs indicados (issues #36, #76 e #77). Só corre à mão: nunca em push.
+# Aplica as migrações e arranca as cores ativas do blue-green; a primeira execução é a ativação
+# (cópias de segurança, ver deploy/prod/BLUEGREEN.md).
+# Não é a promoção de serviços (promover-prod.yml) nem o rollback (rollback-prod.yml).
 # Atenção: com SHAs antigos, desfaz as promoções feitas depois (ver deploy/prod/README.md).
 on:
   workflow_dispatch:
@@ -42,7 +44,7 @@ defaults:
     shell: bash
 
 jobs:
-  # Só os três membros do grupo (verificação partilhada com o promover-prod.yml)
+  # Só os três membros do grupo (verificação partilhada com os outros workflows de produção)
   autorizar:
     uses: ./.github/workflows/autorizar-prod.yml
 

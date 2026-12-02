@@ -8,6 +8,8 @@ name: metroisjustabus-prod
 # - O .env desta pasta é escrito pelo arrancar.sh a partir dos segredos PROD_* do repositório.
 #   Nunca se edita à mão (ver .env.example para os nomes).
 # - Todos os contentores têm restart: unless-stopped: voltam sozinhos depois de um reboot.
+# - Usado sempre com o docker-compose.cores.yml (blue-green, RNF-16): os serviços core,
+#   bilhetes, notificacoes e web são o modelo das cores e não se arrancam (ver BLUEGREEN.md).
 
 x-servico-python: &servico-python
   restart: unless-stopped
@@ -49,8 +51,8 @@ services:
       # HTTPS: descomentar quando houver IP público e certificado (ver README.md, "Ativar o HTTPS")
       # - "443:8443"
     volumes:
-      # Pastas inteiras (não ficheiros soltos): uma edição do destinos.conf é vista pelo
-      # contentor e aplicada com "nginx -s reload" (blue-green da semana 3)
+      # Pastas inteiras (não ficheiros soltos): uma edição do destinos.conf ou do
+      # cores/ativas.conf é vista pelo contentor e aplicada com "nginx -s reload" (blue-green)
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - ./nginx:/etc/nginx/metro:ro
       # HTTPS: certificado na VM, fora do repositório (ver README.md)
@@ -117,10 +119,9 @@ services:
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:?}
       POSTGRES_DB: ${CORE_DB_NAME:?}
     volumes:
+      # Sem initdb.d (#76): o esquema é aplicado pelo deploy/dev/migrar.sh, chamado pelo
+      # arrancar.sh e pelo bluegreen.sh, a partir de uma cópia de deploy/dev/init-db.
       - core-db-dados:/var/lib/postgresql/data
-      # Copiado de deploy/dev/init-db pelo arrancar.sh (uma só fonte do esquema).
-      # O Postgres só corre estes scripts quando o volume está vazio.
-      - ./init-db:/docker-entrypoint-initdb.d:ro
 
   bilhetes-db:
     # Base de dados só do Bilhetes: nenhum outro serviço a lê
@@ -130,8 +131,8 @@ services:
       POSTGRES_PASSWORD: ${BILHETES_DB_PASSWORD:?}
       POSTGRES_DB: ${BILHETES_DB_NAME:?}
     volumes:
+      # Sem initdb.d, como o core-db (esquema pelo migrar.sh, de deploy/dev/init-db-bilhetes)
       - bilhetes-db-dados:/var/lib/postgresql/data
-      - ./init-db-bilhetes:/docker-entrypoint-initdb.d:ro
 
   notificacoes-db:
     # Base de dados só das Notificações: nenhum outro serviço a lê
@@ -142,6 +143,8 @@ services:
       POSTGRES_DB: ${NOTIFICACOES_DB_NAME:?}
     volumes:
       - notificacoes-db-dados:/var/lib/postgresql/data
+      # Copiado de deploy/dev/init-db-notificacoes pelo arrancar.sh, como em dev (as
+      # Notificações não usam o migrar.sh). O Postgres só o corre com o volume vazio.
       - ./init-db-notificacoes:/docker-entrypoint-initdb.d:ro
 
   keycloak-db:
