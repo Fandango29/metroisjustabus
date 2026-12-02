@@ -100,9 +100,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+    # Sem /docker-entrypoint-initdb.d (#76): o esquema é aplicado e registado pelo migrar.sh
+    # (o deploy.sh corre-o; à mão: bash migrar.sh --servico core). Ver README.md.
     volumes:
       - core-db-dados:/var/lib/postgresql/data
-      - ./init-db:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -119,9 +120,10 @@ services:
       POSTGRES_USER: ${BILHETES_DB_USER:-}
       POSTGRES_PASSWORD: ${BILHETES_DB_PASSWORD:-}
       POSTGRES_DB: ${BILHETES_DB_NAME:-}
+    # Sem /docker-entrypoint-initdb.d (#76): o esquema é aplicado e registado pelo migrar.sh
+    # (o deploy.sh corre-o; à mão: bash migrar.sh --servico bilhetes). Ver README.md.
     volumes:
       - bilhetes-db-dados:/var/lib/postgresql/data
-      - ./init-db-bilhetes:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
