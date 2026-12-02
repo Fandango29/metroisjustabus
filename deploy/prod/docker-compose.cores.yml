@@ -1,0 +1,45 @@
+# Blue-green (RNF-16, issue #77): duas cores por serviço. Ver BLUEGREEN.md.
+#
+# Sobreposição do docker-compose.yml desta pasta:
+#   docker compose -f docker-compose.yml -f docker-compose.cores.yml ...
+#
+# Cada cor faz "extends" do serviço base: o ambiente, o healthcheck, as redes, o restart e o
+# depends_on são os do base, sem nada duplicado aqui. Só muda a imagem, que vem de uma linha
+# própria do .env (<SERVIÇO>_<COR>_IMAGE), escrita pelo bluegreen.sh. A cor que recebe o
+# tráfego é a do nginx/cores/ativas.conf (gerado pelo bluegreen.sh, nunca editado à mão).
+#
+# Os serviços base (core, bilhetes, notificacoes, web) continuam no modelo, mas com o
+# blue-green ativo não se arrancam: arrancam-se só as cores.
+
+services:
+  core-blue:
+    extends: { file: docker-compose.yml, service: core }
+    image: ${CORE_BLUE_IMAGE:?falta CORE_BLUE_IMAGE no .env}
+
+  core-green:
+    extends: { file: docker-compose.yml, service: core }
+    image: ${CORE_GREEN_IMAGE:?falta CORE_GREEN_IMAGE no .env}
+
+  bilhetes-blue:
+    extends: { file: docker-compose.yml, service: bilhetes }
+    image: ${BILHETES_BLUE_IMAGE:?falta BILHETES_BLUE_IMAGE no .env}
+
+  bilhetes-green:
+    extends: { file: docker-compose.yml, service: bilhetes }
+    image: ${BILHETES_GREEN_IMAGE:?falta BILHETES_GREEN_IMAGE no .env}
+
+  notificacoes-blue:
+    extends: { file: docker-compose.yml, service: notificacoes }
+    image: ${NOTIFICACOES_BLUE_IMAGE:?falta NOTIFICACOES_BLUE_IMAGE no .env}
+
+  notificacoes-green:
+    extends: { file: docker-compose.yml, service: notificacoes }
+    image: ${NOTIFICACOES_GREEN_IMAGE:?falta NOTIFICACOES_GREEN_IMAGE no .env}
+
+  web-blue:
+    extends: { file: docker-compose.yml, service: web }
+    image: ${WEB_BLUE_IMAGE:?falta WEB_BLUE_IMAGE no .env}
+
+  web-green:
+    extends: { file: docker-compose.yml, service: web }
+    image: ${WEB_GREEN_IMAGE:?falta WEB_GREEN_IMAGE no .env}
