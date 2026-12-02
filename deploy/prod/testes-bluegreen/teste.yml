@@ -1,0 +1,42 @@
+# Sobreposição só para a prova do blue-green (testar.sh desta pasta, issue #77). Nunca se usa
+# em produção. Aplica-se depois do docker-compose.yml e do docker-compose.cores.yml, num
+# projeto próprio (-p metro-testes-bluegreen-<pid>) e com um .env falso gerado pelo testar.sh.
+#
+# - label metro.testes=<BLUEGREEN_ETIQUETA> em tudo o que a prova cria (a limpeza usa-a);
+# - o nginx só em 127.0.0.1, numa porta escolhida pelo Docker (nada fica exposto para fora);
+# - as bases em tmpfs, sem volumes com nome nem o initdb.d (o esquema é aplicado pelo migrar.sh,
+#   chamado pelo bluegreen.sh).
+
+x-etiqueta: &etiqueta
+  labels:
+    metro.testes: ${BLUEGREEN_ETIQUETA:?}
+
+services:
+  nginx:
+    <<: *etiqueta
+    ports: !override
+      - "127.0.0.1::8080"
+
+  core-blue:
+    <<: *etiqueta
+
+  core-green:
+    <<: *etiqueta
+
+  core-db:
+    <<: *etiqueta
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data
+
+  rabbitmq:
+    <<: *etiqueta
+    volumes: !reset []
+    # tmpfs do utilizador rabbitmq (uid 999 na imagem): com o dono root, o broker não lê o cookie
+    tmpfs:
+      - /var/lib/rabbitmq:uid=999,gid=999,mode=0700
+
+networks:
+  metro-interna:
+    labels:
+      metro.testes: ${BLUEGREEN_ETIQUETA:?}
