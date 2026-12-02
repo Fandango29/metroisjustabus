@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Blue-green de um serviço, com verificação e rollback automático (RNF-16, issue #77).
-# Ver BLUEGREEN.md. Ainda não é usado pela produção: o promover.sh continua a ser o caminho de
-# hoje até à ativação (passos em BLUEGREEN.md).
+# Ver BLUEGREEN.md. Usado pelos workflows "Promover para produção" (promover-prod.yml, troca) e
+# "Rollback da produção" (rollback-prod.yml), e pelo arrancar.sh (--gerar-inicial).
 #
 # Cada serviço tem duas cores (docker-compose.cores.yml): <serviço>-blue e <serviço>-green, cada
 # uma com a sua linha <SERVIÇO>_<COR>_IMAGE no .env. A cor que recebe o tráfego é a do
@@ -21,8 +21,8 @@
 #   já está na sua linha do .env (sem migrações).
 # Arranque (--gerar-inicial): escreve o ativas.conf com tudo a blue, se ainda não existir.
 #
-# Cada troca e rollback acrescenta uma linha a historico-promocoes.jsonl (as chaves do
-# promover.sh e mais acao, cor_anterior e cor_nova) e ao resumo do job.
+# Cada troca e rollback acrescenta uma linha a historico-promocoes.jsonl (as chaves das
+# promoções de antes do blue-green e mais acao, cor_anterior e cor_nova) e ao resumo do job.
 #
 # Uso:
 #   ./bluegreen.sh --servico core|bilhetes|notificacoes|web --sha <sha> --quem <conta>
@@ -240,7 +240,7 @@ ALTERADO=false
 RESULTADO=""
 TRINCO_MEU=false
 
-# --- Histórico e resumo do job (como no promover.sh, com acao e as cores) ---
+# --- Histórico e resumo do job (as chaves de antes do blue-green, com acao e as cores) ---
 # Os acentos graves nos printf são Markdown do resumo, não substituições de comandos
 # shellcheck disable=SC2016
 registar() {
@@ -305,7 +305,7 @@ ler_chave() {
 
 # Escreve a cópia nova ao lado (umask 077 e chmod 600) e troca-a com mv, que é atómico na
 # mesma pasta: o compose nunca vê um ficheiro a meio. A linha tem de existir uma só vez.
-# (Copiado do promover.sh e generalizado a qualquer chave.)
+# (Vem do promover.sh de antes do blue-green, generalizado a qualquer chave.)
 escrever_chave() {
     local chave="$1" valor="$2" novo="${FICHEIRO_ENV}.novo"
     rm -f "$novo"
@@ -420,8 +420,8 @@ caminho_versao() {
     if [[ "$SERVICO" == web ]]; then echo "/version"; else echo "/api/${SERVICO}/version"; fi
 }
 
-# Para a web, o /health pelo nginx é o do próprio nginx: verifica-se a página / (como no
-# promover.sh). $2 é o sufixo da simulação de falha.
+# Para a web, o /health pelo nginx é o do próprio nginx: verifica-se a página /.
+# $2 é o sufixo da simulação de falha.
 verificar_frente() {
     local sha="$1" sufixo="${2:-}" filtro=""
     [[ "$SERVICO" == web ]] || filtro="$(filtro_health)"
