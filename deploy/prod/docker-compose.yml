@@ -43,7 +43,7 @@ x-postgres: &postgres
 services:
   nginx:
     # Única porta exposta (issue #36). Sem depends_on (RNF-01): o nginx arranca mesmo com
-    # serviços em baixo e resolve os nomes em execução (ver nginx/destinos.conf); um serviço
+    # serviços em baixo e resolve os nomes em execução (ver nginx/destinos-bluegreen.conf); um serviço
     # em baixo só dá 502 nas suas rotas.
     image: nginxinc/nginx-unprivileged:1.30.6-alpine
     ports:

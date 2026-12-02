@@ -309,7 +309,7 @@ Resumo; o detalhe está na parte 7.
 | Segredos | Segredos da pipeline, escritos no `.env` pelo `deploy.sh` | Segredos `PROD_*`, escritos no `.env` pelo `arrancar.sh` |
 | Keycloak | `start-dev`, realm importado de `deploy/dev/keycloak/` | `start` com base própria; o mesmo realm, importado só no primeiro arranque |
 
-Os destinos dos serviços em produção estão só em `deploy/prod/nginx/destinos.conf`, para o blue-green: trocar de versão passa a ser editar esse ficheiro e recarregar o nginx.
+Os destinos dos serviços em produção estão só no `cores/ativas.conf`, incluído pelo `deploy/prod/nginx/destinos-bluegreen.conf` (o `destinos.conf` da pasta fixa) e gerado pelo `bluegreen.sh`: trocar de versão é gerar esse ficheiro e recarregar o nginx.
 
 ### 2.3.4 Pipeline de CI/CD
 

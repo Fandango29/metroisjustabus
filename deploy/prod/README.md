@@ -52,7 +52,6 @@ Em todos os pedidos, o nginx passa `X-Forwarded-For`, `-Proto`, `-Host` e `-Port
 | `bluegreen.sh` | Troca de versão de um serviço com verificação e rollback automático, rollback manual, e o `ativas.conf` inicial. Regista cada operação em `historico-promocoes.jsonl` |
 | `preparar-migracoes.sh` | Extrai o `migrar.sh` e os scripts do esquema do SHA a promover (recusa um SHA anterior à #76) |
 | `nginx/destinos-bluegreen.conf` | Destinos (upstreams) com o blue-green: inclui o `cores/ativas.conf`. É o `destinos.conf` da pasta fixa depois da ativação |
-| `nginx/destinos.conf` | Os destinos de antes do blue-green, já não copiados para a pasta fixa |
 | `nginx/rotas.conf` | As rotas, partilhadas pelo HTTP e pelo HTTPS |
 | `nginx/proxy-comum.conf` | Cabeçalhos passados aos serviços |
 | `nginx/conf.d/metro.conf` | Servidor HTTP, ID de correlação e logs em JSON |
@@ -291,7 +290,7 @@ Se algum serviço não voltar, ver os logs (`docker compose logs --tail 100 <ser
 
 ## Um serviço em baixo (RNF-01)
 
-O nginx não depende de nenhum serviço para arrancar. Resolve os nomes dos contentores em execução pelo DNS interno do Docker (`resolve` em `destinos.conf`, com `valid=5s`). Por isso:
+O nginx não depende de nenhum serviço para arrancar. Resolve os nomes dos contentores em execução pelo DNS interno do Docker (`resolve` nos upstreams de `cores/ativas.conf`, incluído pelo `destinos.conf`, com `valid=5s`). Por isso:
 
 - um serviço parado só dá erro nas suas rotas; as outras continuam a responder;
 - nos primeiros ~5 segundos o erro é `504`, porque o nginx ainda tem o IP antigo. Depois disso é `502`;

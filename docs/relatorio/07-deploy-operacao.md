@@ -30,7 +30,7 @@ Fonte: `deploy/dev/docker-compose.yml`, `deploy/prod/docker-compose.yml`; `deplo
 
 Em todos os pedidos, o nginx passa os cabeçalhos `X-Forwarded-*` e o `X-Correlation-ID` (o do cliente ou um gerado por ele), que volta na resposta. Fonte: `deploy/prod/README.md`, "Rotas".
 
-**Um serviço em baixo (RNF-01).** Os upstreams estão só em `nginx/destinos.conf` e usam `resolve` (DNS interno do Docker, `valid=5s`). O nginx arranca mesmo com serviços parados. Um serviço parado só dá erro nas suas rotas: `504` nos primeiros ~5 s e depois `502`. Quando o serviço volta, mesmo com outro IP, o nginx encontra-o em ~5 s sem ser reiniciado. Fonte: `deploy/prod/README.md`, "Um serviço em baixo (RNF-01)".
+**Um serviço em baixo (RNF-01).** Os upstreams dos serviços estão só em `nginx/cores/ativas.conf` (incluído pelo `destinos.conf` da pasta fixa) e usam `resolve` (DNS interno do Docker, `valid=5s`). O nginx arranca mesmo com serviços parados. Um serviço parado só dá erro nas suas rotas: `504` nos primeiros ~5 s e depois `502`. Quando o serviço volta, mesmo com outro IP, o nginx encontra-o em ~5 s sem ser reiniciado. Fonte: `deploy/prod/README.md`, "Um serviço em baixo (RNF-01)".
 
 **Runners.** Os jobs que usam o Docker do ambiente correm no runner da própria VM, e as imagens vêm sempre do GHCR (6.3). Os jobs que não precisam da VM (autorização, verificação do SHA) correm em `ubuntu-latest`. Fonte: `runs-on` nos workflows (6.1).
 
@@ -67,7 +67,7 @@ A ativação tem 4 passos (arranque com as cores, migrações automáticas, `pro
 
 ## 7.3 Configuração e segredos (RNF-10)
 
-**Configuração em código.** Tudo o que define os ambientes está no repositório e chega às VMs pelo checkout do runner: os dois compose, o nginx de produção (`destinos.conf`, `rotas.conf`, `metro.conf` e o `https.conf.desativado`, pronto para o HTTPS), o realm do Keycloak (`deploy/dev/keycloak/`, usado nos dois ambientes; o `arrancar.sh` troca os URLs do cliente `web`), o Prometheus, as regras de alerta e os seus testes, e o provisioning e o painel do Grafana. Fonte: `deploy/prod/README.md`, "Ficheiros"; `deploy/dev/README.md`, "Prometheus e Grafana".
+**Configuração em código.** Tudo o que define os ambientes está no repositório e chega às VMs pelo checkout do runner: os dois compose, o nginx de produção (`destinos-bluegreen.conf`, `rotas.conf`, `metro.conf` e o `https.conf.desativado`, pronto para o HTTPS), o realm do Keycloak (`deploy/dev/keycloak/`, usado nos dois ambientes; o `arrancar.sh` troca os URLs do cliente `web`), o Prometheus, as regras de alerta e os seus testes, e o provisioning e o painel do Grafana. Fonte: `deploy/prod/README.md`, "Ficheiros"; `deploy/dev/README.md`, "Prometheus e Grafana".
 
 **Segredos.** Só os nomes; os valores existem só nos GitHub Secrets e no `.env` de cada VM.
 

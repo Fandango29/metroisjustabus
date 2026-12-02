@@ -15,7 +15,7 @@ O `promover.sh` foi removido. Só existe na etiqueta `prod-antes-ativacao`, que 
 | Ficheiro | O que é |
 | --- | --- |
 | `docker-compose.cores.yml` | Sobreposição do `docker-compose.yml` com duas cores por serviço (`core-blue`/`core-green`, `bilhetes-*`, `notificacoes-*`, `web-*`). Cada cor faz `extends` do serviço base e só muda a imagem, que vem da linha `<SERVIÇO>_<COR>_IMAGE` do `.env`. Os serviços base (`core`, …) ficam como modelo e não se arrancam. |
-| `nginx/destinos-bluegreen.conf` | O `destinos.conf` sem os quatro upstreams dos serviços, que vêm de `cores/ativas.conf`. Na ativação, o arranque põe-no no lugar do `destinos.conf` da pasta fixa. O `nginx/destinos.conf` do repositório é o de antes do blue-green e já não é copiado. |
+| `nginx/destinos-bluegreen.conf` | O `destinos.conf` sem os quatro upstreams dos serviços, que vêm de `cores/ativas.conf`. Na ativação, o arranque põe-no no lugar do `destinos.conf` da pasta fixa. O `destinos.conf` de antes do blue-green já não está no repositório (só na etiqueta `prod-antes-ativacao` e nas cópias da ativação). |
 | `nginx/cores/ativas.conf` | **Gerado** pelo `bluegreen.sh`, nunca editado à mão. Tem os quatro upstreams (`server core-green:8000 resolve;`, …) e é a fonte da cor ativa de cada serviço. O script recusa um ficheiro que não seja exatamente o que ele geraria. |
 | `bluegreen.sh` | Troca, rollback automático, rollback manual e `--gerar-inicial`. |
 | `arrancar.sh` | Arranque: cópias de segurança (só na ativação), migrações, cores ativas e `destinos.conf` do blue-green. Ver [Arranque e ativação](#arranque-e-ativação). |
