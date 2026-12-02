@@ -2,7 +2,7 @@
 
 > Responsável: Diogo. O enunciado pede: contentores, configuração da infraestrutura, estratégia de deploy, gestão de configuração e segredos, dados persistentes, monitorização, logs e mecanismos de diagnóstico de falhas.
 
-O sistema corre em dois ambientes separados, cada um numa VM do DEI com o seu runner, e tudo corre em contentores com a configuração no repositório. Os segredos estão só nos GitHub Secrets e num `.env` com permissões `600` escrito pelos scripts de deploy. Em dev, o esquema das bases é migrado com registo e checksums, e há métricas, um alerta e logs em JSON com o ID de correlação. Hoje, a produção recria o contentor do serviço promovido, com uns segundos de indisponibilidade. O blue-green está provado fora de produção, com 0 erros em todos os casos, mas ainda não está ativo. Ainda falta ligar à produção o HTTPS, o blue-green, as migrações automáticas e a observabilidade: tudo isto espera pela resposta do DEI (IP público, DNS e certificado). As limitações estão em 7.6.
+O sistema corre em dois ambientes separados, cada um numa VM do DEI com o seu runner, e tudo corre em contentores com a configuração no repositório. Os segredos estão só nos GitHub Secrets e num `.env` com permissões `600` escrito pelos scripts de deploy. Em dev, o esquema das bases é migrado com registo e checksums, e há métricas, um alerta e logs em JSON com o ID de correlação. Desde 02/12, a produção usa o blue-green: a versão nova sobe ao lado da que está a servir, só recebe tráfego depois de verificada, e há rollback automático e manual. As migrações do esquema também são automáticas. Os quatro serviços já foram promovidos assim para a versão final. Falta ligar à produção o HTTPS e a observabilidade, que esperam pela resposta do DEI (IP público, DNS e certificado). As limitações estão em 7.6.
 
 ## 7.1 Contentores e infraestrutura
 
@@ -11,7 +11,7 @@ O sistema corre em dois ambientes separados, cada um numa VM do DEI com o seu ru
 | | Desenvolvimento (`deploy/dev/`) | Produção (`deploy/prod/`) |
 | --- | --- | --- |
 | Onde | VM `metro-dev`, runner `[self-hosted, dev]`; ou o portátil | VM `metro-prod`, runner `[self-hosted, prod]` |
-| Contentores | 9 (4 serviços, 3 bases, RabbitMQ, Keycloak) e mais 2 no perfil `observabilidade` (Prometheus, Grafana) | 11 (nginx da frente, 4 serviços, 4 bases incluindo a do Keycloak, RabbitMQ, Keycloak) |
+| Contentores | 9 (4 serviços, 3 bases, RabbitMQ, Keycloak) e mais 2 no perfil `observabilidade` (Prometheus, Grafana) | 11 a correr (nginx da frente, 4 serviços, 4 bases incluindo a do Keycloak, RabbitMQ, Keycloak). Cada serviço tem duas cores, e só a ativa está a correr (7.2) |
 | Entrada | Cada serviço na sua porta (8000 a 8003); o nginx do contentor da Web App encaminha `/api/core/` e `/api/bilhetes/` | Só o nginx da frente, na porta 80; o resto só na rede interna `metro-interna` |
 | Portas só no `127.0.0.1` | AMQP 5672, Prometheus 9090, Grafana 3000 | — |
 | Keycloak | `start-dev`, arrancado à mão | `start`, com base própria (`keycloak-db`) |
@@ -36,9 +36,9 @@ Em todos os pedidos, o nginx passa os cabeçalhos `X-Forwarded-*` e o `X-Correla
 
 ## 7.2 Estratégia de deploy (blue-green)
 
-**Em uso: recriação do contentor.** Em dev e em produção, o deploy de um serviço recria só esse contentor, com o mesmo nome (`up --no-deps` em produção). O serviço fica uns segundos em baixo, e o smoke test com rollback (6.5) protege contra uma versão que não arranca. Fonte: `deploy/prod/README.md`, "Preparação do blue-green".
+**Em dev: recriação do contentor.** O deploy de um serviço recria só esse contentor, com o mesmo nome. O serviço fica uns segundos em baixo, e o smoke test com rollback (6.5) protege contra uma versão que não arranca. Até 02/12, a produção fazia o mesmo (`promover.sh`, `up --no-deps`). Fonte: `deploy/dev/README.md`, "O que o `deploy.sh` faz"; 6.4.
 
-**Preparado, ainda não ativo: blue-green (RNF-16, #77).** Nenhum ficheiro de produção que já existia nem nenhum workflow o usa. Fonte: `deploy/prod/BLUEGREEN.md`, "Estado"; PR #81.
+**Em produção: blue-green (RNF-16, #77), ativo desde 02/12.** Preparado e provado no PR #81, e ligado à produção no PR #84: a promoção usa o `bluegreen.sh` e o rollback manual tem o seu workflow (6.4). Fonte: `deploy/prod/BLUEGREEN.md`, "Estado"; PR #81; PR #84.
 
 - **Duas cores por serviço** (`core-blue`/`core-green`, …), numa sobreposição do compose (`docker-compose.cores.yml`). A cor ativa está só em `nginx/cores/ativas.conf`, gerado pelo script e nunca editado à mão.
 - **Troca** (`bluegreen.sh`), em 8 passos: trinco; imagem confirmada no GHCR; migrações; a cor inativa sobe com a imagem nova; verificação pela rede interna (health e `/version` com o SHA) antes de receber tráfego; `ativas.conf` novo, `nginx -t` e reload; verificação pelo nginx da frente e 30 s de observação; só então para a cor anterior.
@@ -59,11 +59,23 @@ Fonte: `deploy/prod/BLUEGREEN.md`.
 | c: rollback manual | 257, 0 | 1724, 0 |
 | Outbox no caso a | 160/160 publicadas, 0 duplicados | 170/170, 0 duplicados |
 
-Fonte: PR #81, "Prova fora de produção". A prova cobre só o Core; o mecanismo é o mesmo nos outros serviços (`BLUEGREEN.md`, "Limitação").
+Fonte: PR #81, "Prova fora de produção". A prova com tráfego contínuo cobre só o Core; o mecanismo é o mesmo nos outros serviços (`BLUEGREEN.md`, "Limitação"). A ativação também foi provada fora de produção (`testar-ativacao.sh`, 5/5 no portátil e na metro-dev, partindo do estado de produção de então). Fonte: PR #84, "Prova da ativação".
 
-A ativação tem 4 passos (arranque com as cores, migrações automáticas, `promover-prod.yml` a chamar o `bluegreen.sh`, documentação), descritos em `BLUEGREEN.md`, "Ativação em produção".
+**Ativação em produção (02/12).** É o primeiro arranque depois do merge da ativação (PR #84): run 46987008457, "Arranque da produção", às 22:38 UTC, com sucesso, com os SHAs que estavam em produção (core, bilhetes e notificações `213bc02`, web `00b1b04`). Antes, foram feitas cópias manuais das 4 bases e criada a etiqueta `prod-antes-ativacao`, para a reversão (PR #84, "Como foi feito"). Resultado, verificado na metro-prod:
 
-[a completar pelo Diogo: ativação do blue-green em produção (data e primeira troca), depois da resposta do DEI]
+- os 4 serviços a correr na cor blue (`*-blue`), saudáveis, e nenhum contentor sem cor;
+- as cópias automáticas em `copias/antes-ativacao-20261202T223902Z/`, com a pasta em `700` (7.4);
+- as migrações aplicadas em produção pela primeira vez (7.4);
+- o `keycloak-db` não foi recriado.
+
+**Primeira troca e prova do RNF-16 em produção.** A primeira troca foi a da Web App, às 22:43:49 UTC (blue → green, 51 s; run 46987815214). Seguiram-se as Notificações e o Bilhetes. No Core repetiu-se em produção a prova feita fora dela:
+
+1. promoção com `simular_falha=true`: rollback automático para blue em 83 s, run vermelho de propósito (46988695833);
+2. promoção real para green, 45 s (46989043776);
+3. rollback manual pelo `rollback-prod.yml`, de volta a blue, 42 s (46989290501);
+4. promoção final para green, 45 s (46989531076).
+
+No fim, os 4 serviços estão em `d477bf2`, todos na cor green. Fonte: `historico-promocoes.jsonl` da metro-prod e os runs (6.4).
 
 ## 7.3 Configuração e segredos (RNF-10)
 
@@ -103,11 +115,22 @@ Fonte: `deploy/dev/README.md`, "Migrações do esquema"; PR #80.
 
 Os testes (`deploy/dev/testes-migracoes/testar.sh`, também na pipeline do Core e do Bilhetes) passam 10/10. Com versões estragadas do `migrar.sh`, falham os casos certos (2 a 5, 9 e 7). Fonte: PR #80, "Testes".
 
-**Em produção, as migrações ainda são à mão**, com o psql de dentro do contentor e **antes** de promover o serviço que precisa delas. O desenho da automatização (no arranque e na promoção, com os scripts do SHA promovido) está escrito. Fonte: `deploy/prod/README.md`, "Alterações ao esquema numa base existente" e "Migrações automáticas".
+**Em produção, as migrações são automáticas desde a ativação (02/12)**, com o mesmo `migrar.sh`: no arranque, depois de as bases ficarem saudáveis, e em cada promoção do Core e do Bilhetes, com o `migrar.sh` e os scripts **do SHA promovido** (o `preparar-migracoes.sh` extrai-os com `git archive`). Se uma migração falhar, a promoção para e a versão anterior continua a servir. As montagens do `initdb.d` saíram do compose de produção. Até à ativação, os scripts eram aplicados à mão, com o psql de dentro do contentor. Fonte: `deploy/prod/README.md`, "Migrações automáticas (#76)" e "Recurso manual".
 
-[a completar pelo Diogo: migrações automáticas em produção (primeira execução, linha de base), depois da resposta do DEI]
+**Primeira execução em produção** (o arranque de ativação, run 46987008457), pela `esquema_migracoes` de cada base:
 
-**Cópias de segurança.** Sem mecanismo automático; foi feito um pg_dump manual das bases de dev antes do PR #80. Fonte: corpo do PR #80, "Depois do merge"; nenhum resultado para `backup|pg_dump|cópia de segurança` nos ficheiros `.md`, `.sh` e `.yml` do repositório, fora do relatório.
+| Base | `linha de base` (já existia, registado sem correr) | `aplicada` (corrida nesse arranque) |
+| --- | --- | --- |
+| Core | `01`, `02` | `03` |
+| Bilhetes | `01` | `02`, `03`, `04` |
+
+O `03-linhas-ativas` do Core nunca tinha sido aplicado em produção. A deteção da linha de base deu pela falta dele, e o `migrar.sh` aplicou-o. O script é da #9 (commit `ef05a7a`, 29/11), posterior ao `213bc02` que estava em produção, e por isso nunca chegou pelo `initdb.d`. O `d477bf2`, promovido a seguir, já o usa (`services/core/app/repositorio.py`, `l.ativa`). No Bilhetes de produção só havia o `01`, também do `initdb.d`; o `02` a `04` foram aplicados de verdade, cada um na sua transação. Fonte: `esquema_migracoes` das duas bases de produção, recolhida a 02/12; `git show -s ef05a7a`; `git merge-base --is-ancestor ef05a7a 213bc02` (não é antecessor).
+
+**Cópias de segurança.** Não há mecanismo periódico. Há três conjuntos de cópias, todos manuais ou de um só momento:
+
+- **Na ativação, automáticas:** o arranque guardou, antes de mudar qualquer coisa, o `.env`, o `docker-compose.yml`, o `nginx/destinos.conf` e o `pg_dump -Fc` das 4 bases de produção, em `copias/antes-ativacao-20261202T223902Z/`, na pasta fixa da VM (pasta `700`, ficheiros `600`, fora de todas as montagens). Ficam enquanto a ativação puder ser revertida. Fonte: `deploy/prod/BLUEGREEN.md`, "Cópias de segurança".
+- **Antes da ativação, manual:** um `pg_dump` das 4 bases de produção. Fonte: PR #84, "Como foi feito".
+- **Em dev:** um `pg_dump` manual das bases antes do PR #80. Fonte: corpo do PR #80, "Depois do merge".
 
 [a completar pelo Diogo: cópias de segurança das bases de produção (há snapshots das VMs pelo DEI?), depois da resposta do DEI]
 
@@ -148,10 +171,8 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 | Limitação | Fonte |
 | --- | --- |
 | Só HTTP, sem IP público nem DNS: o acesso à produção é só pela rede privada do DEI. O HTTPS está preparado mas desligado | `deploy/prod/README.md`, topo, "Ativar o HTTPS" e "Riscos aceites" |
-| Blue-green preparado mas não ativo: cada promoção deixa o serviço uns segundos em baixo | `deploy/prod/BLUEGREEN.md`, "Estado" |
-| A prova do blue-green cobre só o Core | `deploy/prod/BLUEGREEN.md`, "Limitação" |
-| Migrações em produção ainda à mão | `deploy/prod/README.md`, "Migrações automáticas" |
-| Cópias de segurança: sem mecanismo automático; foi feito um pg_dump manual das bases de dev antes do PR #80 | 7.4 |
+| A prova do blue-green com tráfego contínuo cobre só o Core. Em produção, os 4 serviços já fizeram a troca, mas sem essa medição | `deploy/prod/BLUEGREEN.md`, "Limitação"; 7.2 |
+| Cópias de segurança: sem mecanismo periódico; só as cópias automáticas da ativação e os pg_dump manuais | 7.4 |
 | Issue #58 (aberta): no nginx de produção, um `%2F` num ID passa a separar segmentos | `gh issue view 58` |
 | Observabilidade (Prometheus, Grafana, alerta) só em dev | `CLAUDE.md`, "Métricas" |
 | Sem Alertmanager: o alerta não notifica ninguém | `deploy/dev/README.md`, "Alerta `TaxaDeErros5xxAlta`" |

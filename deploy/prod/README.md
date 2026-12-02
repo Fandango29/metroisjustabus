@@ -214,7 +214,11 @@ O esquema do Core e do Bilhetes é aplicado pelo `deploy/dev/migrar.sh` (ver `de
 - **Arranque:** o `arrancar.sh` corre `migrar.sh --servico core --pasta <pasta fixa>/init-db -- <argumentos do compose da pasta fixa>` (e o mesmo para o Bilhetes, com `init-db-bilhetes`) depois de as bases ficarem saudáveis e antes de subir as cores.
 - **Promoção:** o `bluegreen.sh` corre-o antes de subir a cor nova, com o `migrar.sh` e os scripts **do SHA promovido** (o `preparar-migracoes.sh` extrai-os com `git archive` para uma pasta temporária), porque a promoção não copia configuração. Se a migração falhar, a promoção para e a versão anterior continua a servir.
 - **Sem `initdb.d`:** as montagens `init-db` e `init-db-bilhetes` saíram do compose de produção, como em dev. As Notificações mantêm a sua.
-- **Primeira execução (a ativação):** a base de produção não tinha tabela de controlo. A linha de base regista o que já existe sem o correr e aplica o resto: o Bilhetes de produção só tinha o `01` (do `initdb.d`), por isso o `01` fica como `linha de base` e o `02` a `04` são aplicados de verdade, cada um na sua transação (o `UPDATE` do `03` faz então o acerto para que foi escrito). O resumo do job do arranque mostra a `esquema_migracoes` das duas bases.
+- **Primeira execução (a ativação, 02/12):** as bases de produção não tinham tabela de controlo. A linha de base regista o que já existe sem o correr e aplica o resto, cada script na sua transação:
+  - **Core:** `01` e `02` como `linha de base`. O `03-linhas-ativas` foi **aplicado**: nunca tinha sido aplicado em produção (é posterior ao Core que lá estava), e a deteção deu pela falta dele;
+  - **Bilhetes:** só tinha o `01` (do `initdb.d`), que fica como `linha de base`. O `02` a `04` foram aplicados de verdade (o `UPDATE` do `03` faz então o acerto para que foi escrito).
+
+  O resumo do job do arranque mostra a `esquema_migracoes` das duas bases.
 
 As regras para os scripts novos são as de dev (nunca editar um script aplicado; Core `04`+, Bilhetes `05`+) e mais uma, do blue-green: cada script tem de servir também a versão anterior do serviço (expand/contract), porque as duas cores partilham a base (ver [`BLUEGREEN.md`](BLUEGREEN.md), "Migrações com duas cores").
 
