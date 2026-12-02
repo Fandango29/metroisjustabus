@@ -2,7 +2,7 @@
 
 O `docker-compose.yml` desta pasta serve para duas coisas:
 
-- **No portátil:** `docker compose up -d --build` com um `.env` copiado do `.env.example`.
+- **No portátil:** `docker compose up -d --build` com um `.env` copiado do `.env.example`, e depois `bash migrar.sh --servico core` e `bash migrar.sh --servico bilhetes` para criar os esquemas (ver ["Migrações do esquema"](#migrações-do-esquema)).
 - **Na metro-dev** (`10.17.0.206`, só pela VPN): a pipeline (`.github/workflows/servico.yml`, job "Deploy em desenvolvimento") corre o `deploy.sh` no checkout do runner `[self-hosted, dev]`.
 
 O IP da metro-dev já mudou uma vez (era `10.17.0.189`) e pode voltar a mudar até o DEI o fixar.
@@ -13,10 +13,11 @@ O IP da metro-dev já mudou uma vez (era `10.17.0.189`) e pode voltar a mudar at
 2. Escreve o `.env` a partir dos segredos da pipeline, com `chmod 600`. O `.env` nunca vem do repositório e nunca se edita à mão na VM: o `actions/checkout` apaga-o em cada execução e o `deploy.sh` volta a escrevê-lo.
 3. **Garante o RabbitMQ** (issue #43): `docker compose up -d --no-build --wait rabbitmq`. Se o contentor já está a correr com a mesma configuração, o compose não o recria. Depois confirma, pela API de gestão (`/api/whoami`), que o utilizador `metro` entra com o segredo. Se alguma destas verificações falhar, o script sai antes de tocar no serviço.
 4. **Garante o Prometheus e o Grafana** (issue #74), só com o segredo `GRAFANA_ADMIN_PASSWORD`: `docker compose --profile observabilidade up -d --no-build --wait prometheus grafana` e depois um `SIGHUP` ao Prometheus, para recarregar a configuração e as regras. Sem o segredo, com um valor inválido, ou se não ficarem saudáveis, só um `::warning::`: o deploy do serviço continua (ver ["Prometheus e Grafana"](#prometheus-e-grafana)).
-5. Descarrega a imagem do serviço do GHCR e recria só esse contentor (RNF-15).
-6. Smoke test (`/health` e `/version` com o SHA). Se falhar, rollback para a imagem anterior.
+5. **Migra o esquema** (issue #76), só no Core e no Bilhetes: garante a base (`docker compose up -d --no-build --wait core-db` ou `bilhetes-db`) e corre o `migrar.sh` do serviço. Se falhar, o deploy para aqui e a versão anterior do serviço continua a correr (ver ["Migrações do esquema"](#migrações-do-esquema)).
+6. Descarrega a imagem do serviço do GHCR e recria só esse contentor (RNF-15).
+7. Smoke test (`/health` e `/version` com o SHA). Se falhar, rollback para a imagem anterior. O rollback não desfaz migrações: por isso cada script tem de funcionar com a versão anterior do serviço.
 
-O `deploy.ps1` (Windows) não garante o RabbitMQ, o Prometheus nem o Grafana, nem escreve as suas variáveis. Na metro-dev usa-se sempre o `deploy.sh`.
+O `deploy.ps1` (Windows) não garante o RabbitMQ, o Prometheus nem o Grafana, nem escreve as suas variáveis, e não corre as migrações. Na metro-dev usa-se sempre o `deploy.sh`.
 
 ## Segredos do repositório usados pelo deploy
 
@@ -30,31 +31,62 @@ O `deploy.ps1` (Windows) não garante o RabbitMQ, o Prometheus nem o Grafana, ne
 
 As passwords só podem ter letras e números, porque vão dentro de URLs (`DATABASE_URL`, `RABBITMQ_URL`) ou do `.env`. Se um segredo faltar ou for inválido, o erro (ou o aviso, no do Grafana) diz o nome do segredo, nunca o valor.
 
-## Alterações ao esquema do Core numa base existente
+## Migrações do esquema
 
-O Postgres só corre os scripts de `init-db/` ao criar o volume. Num volume que já existe, como o da metro-dev, um script novo aplica-se à mão. Usa-se o psql de dentro do contentor e o script entra pelo stdin. O utilizador e a base vêm das variáveis do próprio contentor: não é preciso password nem abrir o `.env`. Na pasta `deploy/dev`:
-
-```bash
-docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db/03-linhas-ativas.sql
-```
-
-O `03-linhas-ativas.sql` (#9, A-15) acrescenta a coluna `ativa` às linhas e é idempotente. Sem ele, `GET /paragens/{id}` (RF-03) dá 500. Aplica-se antes do deploy do Core que traz a RF-03.
-
-## Alterações ao esquema do Bilhetes numa base existente
-
-É igual ao Core, mas no contentor `bilhetes-db` e com os scripts de `init-db-bilhetes/`. Na pasta `deploy/dev`:
+O esquema do Core (`init-db/`) e do Bilhetes (`init-db-bilhetes/`) é aplicado pelo `migrar.sh` (issue #76), e não pelo `/docker-entrypoint-initdb.d` do Postgres (essas montagens saíram do compose: num volume novo aplicavam os scripts sem registo). As Notificações continuam com o `init-db-notificacoes/` montado no `initdb.d`. As pastas mantêm o nome porque os testes de integração as usam (`TESTES_INIT_DB`).
 
 ```bash
-docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/02-tipos-ilimitados-so-passes.sql
-docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/03-primeira-validacao.sql
-docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/04-outbox.sql
+bash migrar.sh --servico core       # ou bilhetes; na pasta deploy/dev
 ```
 
-O `02-tipos-ilimitados-so-passes.sql` (#25, RF-21) acrescenta à tabela `tipos_bilhete` a regra "viagens ilimitadas só nos passes" (mês civil ou pelo menos 1440 minutos) e é idempotente. A API do Bilhetes já aplica a regra; sem o script, só falta a defesa na base, e nada dá erro. Aplica-se antes ou depois do deploy do Bilhetes que traz a RF-21.
+Como funciona:
 
-O `03-primeira-validacao.sql` (#27, RF-25) acrescenta à tabela `bilhetes` a coluna `primeira_validacao_em` e escreve a validade (`inicio_validade`, `fim_validade`) dos bilhetes com viagens comprados antes da #27, que começa na compra. É idempotente. Aplica-se **antes** do deploy do Bilhetes que traz a #27: sem a coluna, `POST /bilhetes` dá 500.
+- Cada base tem a tabela de controlo `esquema_migracoes` (`nome`, `checksum` SHA-256, `aplicada_em`, `modo`: `aplicada` ou `linha de base`). Um script registado nunca volta a correr.
+- Os scripts `NN-nome.sql` da pasta que não estão registados aplicam-se por ordem, **cada um numa transação** com o seu registo: se um falhar, nada dele fica e os seguintes não correm.
+- Antes de aplicar o que quer que seja, valida a pasta inteira: nomes `NN-[a-z0-9-]+.sql` sem números repetidos, nenhum `BEGIN`/`START TRANSACTION`/`COMMIT`/`END`/`ROLLBACK` de topo (o `BEGIN`/`END` dentro de um `DO $$ … $$` e o texto em comentários e strings não contam), e o checksum dos scripts já aplicados. Se um script aplicado foi editado: "O script X já foi aplicado em <data> com outro conteúdo. Os scripts aplicados não se editam: cria um script novo." Um script registado que já não está na pasta só dá um aviso.
+- O checksum é calculado sobre o texto sem `\r`, e é esse texto que vai para o psql: o mesmo ficheiro com LF ou CRLF tem o mesmo checksum (o `.gitattributes` já força LF nos `.sql`).
+- O psql corre dentro do contentor da base (`docker compose exec -T`), com o utilizador e a base do próprio contentor: nenhuma password passa pelos argumentos nem pelos logs.
+- O `--pasta <dir>` muda a pasta dos scripts, e os argumentos depois de `--` vão para o `docker compose` (por omissão, o `docker-compose.yml` desta pasta). É assim que os testes e, mais tarde, a produção o usam.
 
-O `04-outbox.sql` (#59, RF-22, RNF-04) cria a tabela `outbox` do Bilhetes, igual à do Core, onde a compra escreve o evento `BilheteEmitido`. Só cria a tabela e o índice se não existirem, e não toca nas outras tabelas, por isso pode ser aplicado a qualquer momento, também antes do merge da #59. Aplica-se **antes** do deploy do Bilhetes que traz a #59: sem a tabela, a escrita do evento falha, a transação da compra é desfeita e `POST /bilhetes` dá 500.
+### Linha de base
+
+As bases que já existiam (a da metro-dev, a de produção e a do portátil) receberam os scripts pelo `initdb.d` ou à mão, sem registo. Quando a tabela de controlo ainda não existe, o `migrar.sh` deteta cada script anterior a este mecanismo **pelo seu efeito no esquema** e regista-o como `linha de base`, sem o correr:
+
+| Serviço | Script | Objetos verificados |
+| --- | --- | --- |
+| Core | `01-rede.sql` | tabelas `linhas`, `paragens`, `linha_paragens` |
+| Core | `02-horarios-perturbacoes.sql` | tabelas `tipos_dia`, `calendario_excecoes`, `viagens`, `viagem_horas`, `perturbacoes`, `perturbacao_paragens_nao_servidas`, `outbox` |
+| Core | `03-linhas-ativas.sql` | coluna `linhas.ativa` |
+| Bilhetes | `01-bilhetes.sql` | tabelas `tipos_bilhete`, `bilhetes` |
+| Bilhetes | `02-tipos-ilimitados-so-passes.sql` | restrição `tipos_bilhete_ilimitado_so_passes` |
+| Bilhetes | `03-primeira-validacao.sql` | coluna `bilhetes.primeira_validacao_em` |
+| Bilhetes | `04-outbox.sql` | tabela `outbox` |
+
+- Todos os objetos existem: aplicado (`linha de base`). Nenhum existe: por aplicar (corre a seguir, como `aplicada`). Só parte deles: erro "estado parcial".
+- Os aplicados têm de ser os primeiros (01 a k). Um script aplicado depois de um por aplicar (p. ex. o 03 sem o 02) dá erro "estado inesperado".
+- Nos dois erros, nada é escrito: corrige-se a base à mão e corre-se de novo. A tabela de controlo e os registos da linha de base são criados numa só transação.
+- Porque não se reaplicam os scripts antigos: o `02` do Core volta a acertar a sequência das perturbações (`setval`), e o `02` do Core e o `03` do Bilhetes só não mexem em dados por invariantes do código (a aplicação não apaga linhas de exemplo; a compra escreve sempre a validade dos bilhetes com viagens), não da base.
+- **Limite conhecido:** o `03` do Bilhetes aplicado à mão com o `ALTER` bem-sucedido e o `UPDATE` falhado seria visto como aplicado (em autocommit, as duas instruções não eram atómicas).
+- Os scripts novos (Core `04`+, Bilhetes `05`+) não entram na lista: correm uma vez por base, pelo `migrar.sh`.
+
+### Acrescentar uma migração
+
+1. Um ficheiro novo com o número seguinte (p. ex. `init-db/04-<descricao>.sql`). **Nunca editar um script já aplicado**, nem os comentários: o checksum muda e o `migrar.sh` recusa tudo.
+2. Sem `BEGIN`/`COMMIT` de topo (o `migrar.sh` já abre a transação) e sem `CREATE INDEX CONCURRENTLY` (não corre numa transação).
+3. Compatível com a versão do serviço que está a correr: a migração corre antes de a versão nova arrancar, e o rollback do deploy não a desfaz. Para remover ou renomear uma coluna, primeiro uma versão que deixa de a usar e só depois a migração.
+4. Não precisa de ser idempotente (corre uma vez por base), mas tem de funcionar numa base com dados.
+5. O deploy do serviço aplica-a. Testes do `migrar.sh`: `bash deploy/dev/testes-migracoes/testar.sh` (também na pipeline do Core e do Bilhetes).
+
+### Testes (`testes-migracoes/`)
+
+O `testar.sh` arranca o `core-db` e o `bilhetes-db` do `testes-migracoes/compose.yml` num projeto próprio (`-p metro-testes-migracoes-<pid>`), com um `--env-file` falso gerado no momento, dados em tmpfs e sem portas. Nunca toca no projeto de dev nem lê nenhum `.env`, e faz `down -v` no fim, também quando falha. Os restos de execuções anteriores saem pela label `metro.testes=<MIGRACOES_ETIQUETA>` (`migracoes-local` por omissão; na pipeline, `migracoes-core` e `migracoes-bilhetes`). Cada caso começa com as bases vazias (a limpeza recusa outra base que não a `migracoes`) e usa cópias das pastas reais. A saída é só "OK 10/10" ou as falhas.
+
+### Histórico dos scripts anteriores ao `migrar.sh`
+
+- Core `03-linhas-ativas.sql` (#9, A-15): coluna `ativa` das linhas. Sem ela, `GET /paragens/{id}` (RF-03) dá 500.
+- Bilhetes `02-tipos-ilimitados-so-passes.sql` (#25, RF-21): regra "viagens ilimitadas só nos passes" na base (a API já a aplica).
+- Bilhetes `03-primeira-validacao.sql` (#27, RF-25): coluna `primeira_validacao_em` e a validade dos bilhetes com viagens comprados antes da #27. Sem a coluna, `POST /bilhetes` dá 500.
+- Bilhetes `04-outbox.sql` (#59, RF-22, RNF-04): tabela `outbox` do Bilhetes. Sem ela, `POST /bilhetes` dá 500.
 
 ## RabbitMQ
 

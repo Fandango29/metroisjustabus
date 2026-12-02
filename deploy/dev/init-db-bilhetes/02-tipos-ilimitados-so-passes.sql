@@ -5,11 +5,8 @@
 -- de 60 minutos com viagens ilimitadas é recusado. A API aplica a mesma regra antes de
 -- escrever (services/bilhetes/app/repositorio.py); esta é a defesa na base.
 --
--- Pode correr numa base que já tem dados: a regra só é criada se ainda não existir, e os
--- tipos iniciais do 01-bilhetes.sql já a cumprem.
--- O Postgres só corre este script ao criar o volume; numa base existente aplica-se à mão,
--- com o psql do contentor (ver deploy/dev/README.md e deploy/prod/README.md):
---   docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/02-tipos-ilimitados-so-passes.sql
+-- Os tipos iniciais do 01-bilhetes.sql já cumprem a regra.
+-- Aplicado pelo deploy/dev/migrar.sh, uma vez por base (#76). Não editar: cria um script novo.
 
 DO $$
 BEGIN

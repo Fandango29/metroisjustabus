@@ -205,6 +205,15 @@ docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES
 | `init-db-bilhetes/03-primeira-validacao.sql` | #27 (RF-25, A-01) | `POST /api/bilhetes/bilhetes` dá 500 (falta a coluna `primeira_validacao_em`): aplicar antes de promover o Bilhetes |
 | `init-db-bilhetes/04-outbox.sql` | #59 (RF-22, RNF-04) | `POST /api/bilhetes/bilhetes` dá 500 (falta a tabela `outbox`, e a compra é desfeita): aplicar antes de promover o Bilhetes. Só cria a tabela e o índice novos, por isso pode ser aplicado antes, com o Bilhetes atual a correr |
 
+### Migrações automáticas (desenho, #76; ainda não ligado)
+
+Em dev, o esquema já é aplicado pelo `deploy/dev/migrar.sh` (ver `deploy/dev/README.md`, "Migrações do esquema"). Em produção, enquanto isto não estiver ligado, vale o procedimento à mão acima. O desenho, para a parte da #76 que depende do DEI:
+
+- **Arranque:** o `arrancar.sh` corre `bash migrar.sh --servico core --pasta "${PASTA}/init-db" -- <argumentos do compose da pasta fixa>` (e o mesmo para o Bilhetes, com `init-db-bilhetes`) depois de as bases ficarem saudáveis e antes de arrancar os serviços.
+- **Promoção:** o `promover.sh` corre-o antes de recriar o contentor, com os scripts do SHA promovido: `git archive <sha> deploy/dev/init-db…` para uma pasta temporária, porque a promoção não copia configuração. Se a migração falhar, a promoção para e o serviço anterior continua a correr.
+- **Sem `initdb.d`:** as montagens `init-db` e `init-db-bilhetes` saem também do compose de produção, como em dev.
+- **Primeira execução:** a base de produção não tem tabela de controlo. A linha de base regista o que já existe sem o correr e aplica o resto: se o Bilhetes de produção só tiver o `01` (do `initdb.d`), o `01` fica como `linha de base` e o `02` a `04` são aplicados de verdade, cada um na sua transação (o `UPDATE` do `03` faz então o acerto para que foi escrito).
+
 ## Variáveis novas de um serviço
 
 A promoção só troca a imagem: o `docker-compose.yml` da pasta fixa só muda num arranque. Quando um serviço passa a precisar de variáveis novas, primeiro corre-se o arranque com os SHAs em produção (traz o compose novo) e só depois se promove a versão nova.

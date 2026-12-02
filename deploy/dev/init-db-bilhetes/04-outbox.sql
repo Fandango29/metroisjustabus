@@ -5,11 +5,7 @@
 -- serviços. A compra escreve aqui o BilheteEmitido na mesma transação do bilhete, e o relay
 -- publica-o no RabbitMQ.
 --
--- Pode correr numa base que já tem dados, e mais do que uma vez: a tabela e o índice só são
--- criados se não existirem, e não toca nas outras tabelas.
--- O Postgres só corre este script ao criar o volume; numa base existente aplica-se à mão, com o
--- psql do contentor, ANTES do deploy do Bilhetes que traz a #59 (sem a tabela, a compra dá 500):
---   docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/04-outbox.sql
+-- Aplicado pelo deploy/dev/migrar.sh, uma vez por base (#76). Não editar: cria um script novo.
 
 CREATE TABLE IF NOT EXISTS outbox (
     evento_id    UUID        PRIMARY KEY DEFAULT gen_random_uuid(),

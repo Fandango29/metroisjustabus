@@ -1,9 +1,6 @@
 -- Horários, viagens planeadas, perturbações e outbox (serviço Core)
 --
--- Pode correr numa base que já tem dados: as tabelas só são criadas se não existirem
--- e os dados de exemplo não se duplicam (ON CONFLICT DO NOTHING).
--- O Postgres só corre este script ao criar o volume; numa base existente aplica-se à mão:
---   psql "$DATABASE_URL" -f 02-horarios-perturbacoes.sql
+-- Aplicado pelo deploy/dev/migrar.sh, uma vez por base (#76). Não editar: cria um script novo.
 
 -- Tipos de dia e calendário de exceções (A-07)
 

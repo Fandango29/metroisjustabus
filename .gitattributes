@@ -1,6 +1,9 @@
 # Todos os ficheiros de texto com fins de linha LF (formato Linux, usado nos contentores)
 * text=auto eol=lf
 
+# Scripts SQL das migrações (#76): sempre texto com LF, mesmo que a deteção automática falhe
+*.sql text eol=lf
+
 # Scripts exclusivos do Windows mantêm CRLF
 *.ps1 text eol=crlf
 *.cmd text eol=crlf

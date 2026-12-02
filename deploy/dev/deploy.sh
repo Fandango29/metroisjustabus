@@ -3,7 +3,8 @@
 # Usado pela pipeline (job "Deploy em desenvolvimento") no runner Linux da VM metro-dev.
 # Cada serviço é implantado sozinho, sem mexer nos outros (RNF-15). Antes do serviço,
 # garante que o RabbitMQ partilhado está a correr e saudável (issue #43) e, com o segredo
-# GRAFANA_ADMIN_PASSWORD, o Prometheus e o Grafana (issue #74, sem bloquear o deploy).
+# GRAFANA_ADMIN_PASSWORD, o Prometheus e o Grafana (issue #74, sem bloquear o deploy). No Core e
+# no Bilhetes, aplica as migrações do esquema antes da versão nova (migrar.sh, issue #76).
 # Mesmo comportamento do deploy.ps1 (versão para Windows), exceto o RabbitMQ, que só este
 # script garante (ver README.md).
 #
@@ -227,6 +228,22 @@ if [[ "$OBSERVABILIDADE" == true ]]; then
     else
         docker compose --profile observabilidade ps -a prometheus grafana || true
         echo "::warning::O Prometheus ou o Grafana não ficaram saudáveis. Ver: docker compose logs prometheus grafana (em deploy/dev). O deploy de ${SERVICO} continua."
+    fi
+fi
+
+# 3c. Migrações do esquema (#76), só no Core e no Bilhetes: a base tem de estar saudável e os
+# scripts por aplicar correm antes de a versão nova arrancar. Se falharem, o deploy para aqui e
+# a versão anterior do serviço continua a correr (os scripts são compatíveis com ela).
+if [[ "$SERVICO" == core || "$SERVICO" == bilhetes ]]; then
+    BASE_DADOS="${SERVICO}-db"
+    echo "A garantir ${BASE_DADOS} (à espera do healthcheck)"
+    if ! docker compose up -d --no-build --wait --wait-timeout 120 "$BASE_DADOS"; then
+        docker compose ps -a "$BASE_DADOS" || true
+        erro "A base ${BASE_DADOS} não ficou saudável: o deploy parou e a versão anterior de ${SERVICO} continua a correr."
+    fi
+    echo "A migrar o esquema de ${SERVICO}"
+    if ! bash ./migrar.sh --servico "$SERVICO"; then
+        erro "A migração do esquema falhou: o deploy parou e a versão anterior de ${SERVICO} continua a correr."
     fi
 fi
 

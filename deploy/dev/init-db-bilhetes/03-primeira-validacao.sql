@@ -8,12 +8,9 @@
 --     validade começa na compra e é escrita pela própria compra; nos passes (viagens ilimitadas)
 --     fica vazia até à primeira validação.
 --
--- Pode correr numa base que já tem dados, e mais do que uma vez: a coluna só é criada se não
--- existir, e o acerto só escreve nos bilhetes com viagens que ainda não têm fim de validade (os
--- comprados antes da #27). O acerto usa a validade atual do tipo, em hora de Lisboa (A-17).
--- O Postgres só corre este script ao criar o volume; numa base existente aplica-se à mão, com o
--- psql do contentor, ANTES do deploy do Bilhetes que traz a #27 (sem a coluna, a compra dá 500):
---   docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < init-db-bilhetes/03-primeira-validacao.sql
+-- O acerto só escreve nos bilhetes com viagens que ainda não têm fim de validade (os comprados
+-- antes da #27). Usa a validade atual do tipo, em hora de Lisboa (A-17).
+-- Aplicado pelo deploy/dev/migrar.sh, uma vez por base (#76). Não editar: cria um script novo.
 
 ALTER TABLE bilhetes ADD COLUMN IF NOT EXISTS primeira_validacao_em TIMESTAMPTZ;
 

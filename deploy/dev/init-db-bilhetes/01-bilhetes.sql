@@ -1,10 +1,7 @@
 -- Estrutura da base de dados do serviço Bilhetes: tipos de bilhete e bilhetes
 --
 -- A base é criada pelo contentor bilhetes-db (variável POSTGRES_DB = BILHETES_DB_NAME).
--- Pode correr numa base que já tem dados: as tabelas só são criadas se não existirem
--- e os tipos iniciais não se duplicam (ON CONFLICT DO NOTHING).
--- O Postgres só corre este script ao criar o volume; numa base existente aplica-se à mão:
---   psql "$DATABASE_URL" -f 01-bilhetes.sql
+-- Aplicado pelo deploy/dev/migrar.sh, uma vez por base (#76). Não editar: cria um script novo.
 
 -- Tipos de bilhete (RF-20, RF-21, A-01)
 -- Preços em cêntimos inteiros. validade_tipo 'minutos' usa validade_minutos; 'mes_civil'
