@@ -1,0 +1,49 @@
+name: Rollback da produção
+
+# Rollback manual de um serviço na metro-prod (RNF-16, issue #77): volta à outra cor do
+# blue-green, com a imagem que ela já tem (a versão de antes da última troca com sucesso).
+# Não há SHA nem migrações: o rollback não desfaz o esquema (ver deploy/prod/BLUEGREEN.md).
+# O rollback automático, quando uma troca falha, é feito pelo próprio promover-prod.yml.
+# Só corre à mão, por um dos três membros do grupo (autorizar-prod.yml).
+on:
+  workflow_dispatch:
+    inputs:
+      servico:
+        description: "Serviço a voltar à versão anterior"
+        type: choice
+        options: [core, bilhetes, notificacoes, web]
+        required: true
+
+permissions:
+  contents: read
+
+# O mesmo grupo do arranque-prod.yml e do promover-prod.yml: nunca dois deploys em produção ao
+# mesmo tempo, e o que está a correr nunca é cancelado
+concurrency:
+  group: producao
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Só os três membros do grupo (verificação partilhada com os outros workflows de produção)
+  autorizar:
+    uses: ./.github/workflows/autorizar-prod.yml
+
+  rollback:
+    name: Rollback de ${{ inputs.servico }} na metro-prod
+    needs: autorizar
+    runs-on: [self-hosted, prod]
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      # Sem segredos e sem login no GHCR: a imagem da outra cor já está na VM. O histórico fica
+      # com acao "rollback_manual", e a mesma linha vai para o resumo do job.
+      - name: Rollback manual (./deploy/prod/bluegreen.sh --rollback)
+        env:
+          SERVICO: ${{ inputs.servico }}
+          ATOR: ${{ github.triggering_actor }}
+        run: ./deploy/prod/bluegreen.sh --servico "$SERVICO" --rollback --quem "$ATOR"

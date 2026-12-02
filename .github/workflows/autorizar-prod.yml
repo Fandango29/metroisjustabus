@@ -1,7 +1,7 @@
 name: Autorizar a produção
 
-# Verificação partilhada pelos workflows que mexem na produção (arranque-prod.yml e
-# promover-prod.yml). A aprovação manual é o próprio acto de lançar o workflow: só os três
+# Verificação partilhada pelos workflows que mexem na produção (arranque-prod.yml,
+# promover-prod.yml e rollback-prod.yml). A aprovação manual é o próprio acto de lançar o workflow: só os três
 # membros do grupo o podem fazer; com outra conta, o job falha antes de qualquer outro.
 #
 # Sem concurrency: quem chama já está no grupo "producao", e repeti-lo aqui bloqueava-o.
