@@ -1,0 +1,31 @@
+# Bases descartáveis dos testes do migrar.sh (#76). Só usado pelo testar.sh, sempre com um
+# -p próprio e um --env-file falso (gerado pelo testar.sh). Sem portas publicadas, dados em
+# tmpfs. Os nomes dos serviços são os do compose de dev (o migrar.sh usa-os).
+# MIGRACOES_LABEL separa as execuções simultâneas (pipelines do Core e do Bilhetes no mesmo
+# runner): cada uma só apaga os restos da sua label.
+
+x-base: &base
+  # Etiqueta exata, igual à de deploy/dev/docker-compose.yml
+  image: postgres:16.16
+  labels:
+    - ${MIGRACOES_LABEL:?falta MIGRACOES_LABEL}
+  environment:
+    POSTGRES_USER: ${MIGRACOES_DB_USER:?falta MIGRACOES_DB_USER}
+    POSTGRES_PASSWORD: ${MIGRACOES_DB_PASSWORD:?falta MIGRACOES_DB_PASSWORD}
+    POSTGRES_DB: ${MIGRACOES_DB_NAME:?falta MIGRACOES_DB_NAME}
+  tmpfs:
+    - /var/lib/postgresql/data
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 1s
+    timeout: 3s
+    retries: 30
+
+services:
+  core-db: *base
+  bilhetes-db: *base
+
+networks:
+  default:
+    labels:
+      - ${MIGRACOES_LABEL}
