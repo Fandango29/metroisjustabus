@@ -1,7 +1,10 @@
 name: Promover para produção
 
 # Leva para a metro-prod um serviço que já passou na sua pipeline (testes, imagem e deploy em
-# dev), com a mesma imagem do GHCR, pela etiqueta do SHA (issue #37, RNF-16, RNF-17).
+# dev), com a mesma imagem do GHCR, pela etiqueta do SHA (issues #37 e #77, RNF-16, RNF-17).
+# A troca é blue-green (deploy/prod/bluegreen.sh, ver deploy/prod/BLUEGREEN.md): a versão nova
+# sobe na cor inativa e só recebe tráfego depois de verificada; com uma falha depois da troca,
+# o rollback é automático. O rollback manual é o rollback-prod.yml.
 # Só corre à mão: a aprovação manual é o próprio acto de lançar este workflow, feito por um
 # dos três membros do grupo e registado no GitHub e no resumo do job.
 on:
@@ -17,7 +20,7 @@ on:
         type: string
         required: true
       simular_falha:
-        description: "Simular falha do smoke test (para demonstrar o rollback)"
+        description: "Simular falha da verificação depois da troca (para demonstrar o rollback)"
         type: boolean
         default: false
 
@@ -83,9 +86,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Sem segredos PROD_*: só muda a linha da imagem no .env que o arranque escreveu.
+      # Sem segredos PROD_*: só muda a linha da cor inativa no .env que o arranque escreveu.
       # Os inputs vão pelo ambiente (nunca colados no script).
-      - name: Promoção, smoke test e rollback (./deploy/prod/promover.sh)
+      # No core e no bilhetes, o esquema e o migrador são os do SHA promovido (não os deste
+      # checkout): o preparar-migracoes.sh extrai-os para uma pasta temporária, apagada no fim.
+      # Um SHA anterior à #76 é recusado aí, antes de qualquer mudança na produção.
+      - name: Blue-green, verificação e rollback (./deploy/prod/preparar-migracoes.sh e ./deploy/prod/bluegreen.sh)
         env:
           SERVICO: ${{ inputs.servico }}
           SHA: ${{ inputs.sha }}
@@ -93,7 +99,14 @@ jobs:
           SIMULAR_FALHA: ${{ inputs.simular_falha }}
         run: |
           opcoes=(--servico "$SERVICO" --sha "$SHA" --quem "$ATOR")
+          if [[ "$SERVICO" == core || "$SERVICO" == bilhetes ]]; then
+            destino=$(mktemp -d "${RUNNER_TEMP}/migracoes.XXXXXX")
+            trap 'rm -rf "$destino"' EXIT
+            ./deploy/prod/preparar-migracoes.sh "$SHA" "$destino"
+            if [[ "$SERVICO" == core ]]; then pasta=init-db; else pasta=init-db-bilhetes; fi
+            opcoes+=(--migracoes "${destino}/deploy/dev/${pasta}" --migrar "${destino}/deploy/dev/migrar.sh")
+          fi
           if [[ "$SIMULAR_FALHA" == true ]]; then
             opcoes+=(--simular-falha)
           fi
-          ./deploy/prod/promover.sh "${opcoes[@]}"
+          ./deploy/prod/bluegreen.sh "${opcoes[@]}"

@@ -1,29 +1,41 @@
 # Ambiente de produção (metro-prod)
 
-Produção do MetroIsJustABus na VM `metro-prod` (IP privado `10.17.0.186`, runner `[self-hosted, prod]`). Issue #36; cobre RNF-10, RNF-15, RNF-16 (preparação), RNF-17, RNF-20 e, para a produção, a #32.
+Produção do MetroIsJustABus na VM `metro-prod` (IP privado `10.17.0.186`, runner `[self-hosted, prod]`). Issues #36, #76 e #77; cobre RNF-10, RNF-15, RNF-16, RNF-17, RNF-20 e, para a produção, a #32.
 
 - Os serviços usam as imagens já publicadas no GHCR, pela etiqueta do SHA do commit. Nunca são construídas na VM.
 - O nginx é a única porta exposta. Os serviços, as bases de dados, o RabbitMQ e o Keycloak só existem na rede interna do Docker (`metro-interna`).
+- Cada serviço tem duas cores (blue-green, RNF-16): a ativa recebe o tráfego, e a outra fica parada com a versão anterior, para o rollback. Ver [`BLUEGREEN.md`](BLUEGREEN.md).
+- O esquema do Core e do Bilhetes é aplicado pelo `deploy/dev/migrar.sh` (#76), no arranque e em cada promoção.
 - Por agora só há HTTP na porta 80. O IP público e o DNS `metroisjustabus.dei.uc.pt` foram pedidos ao DEI; o HTTPS está preparado mas desligado (ver [Ativar o HTTPS](#ativar-o-https)).
 
 ```
                     VM metro-prod (só a porta 80 aberta; 443 quando houver HTTPS)
-  browser ──:80──▶  nginx ─┬─ /                   ──▶ web            (Web App)
-                           ├─ /api/core/          ──▶ core          ──▶ core-db
-                           ├─ /api/bilhetes/      ──▶ bilhetes      ──▶ bilhetes-db
-                           ├─ /api/notificacoes/  ──▶ notificacoes  ──▶ notificacoes-db
-                           └─ /auth/              ──▶ keycloak      ──▶ keycloak-db
+  browser ──:80──▶  nginx ─┬─ /                   ──▶ web-<cor>           (Web App)
+                           ├─ /api/core/          ──▶ core-<cor>          ──▶ core-db
+                           ├─ /api/bilhetes/      ──▶ bilhetes-<cor>      ──▶ bilhetes-db
+                           ├─ /api/notificacoes/  ──▶ notificacoes-<cor>  ──▶ notificacoes-db
+                           └─ /auth/              ──▶ keycloak            ──▶ keycloak-db
                                                       rabbitmq (só rede interna)
+  <cor> = blue ou green, a de nginx/cores/ativas.conf
 ```
+
+Depois da ativação, os comandos do compose na pasta fixa usam sempre os dois ficheiros. Numa shell da VM:
+
+```bash
+cd ~/metroisjustabus-prod
+export COMPOSE_FILE=docker-compose.yml:docker-compose.cores.yml
+```
+
+Os comandos `docker compose` deste ficheiro partem deste ponto.
 
 ## Rotas
 
 | Caminho público | Destino | Notas |
 | --- | --- | --- |
-| `/` | `web:8080` | Web App (SPA). `/version` é o da Web App |
-| `/api/core/…` | `core:8000` | O prefixo é tirado: `/api/core/linhas` chega como `/linhas` |
-| `/api/bilhetes/…` | `bilhetes:8000` | Idem |
-| `/api/notificacoes/…` | `notificacoes:8000` | Idem |
+| `/` | `web-<cor>:8080` | Web App (SPA). `/version` é o da Web App |
+| `/api/core/…` | `core-<cor>:8000` | O prefixo é tirado: `/api/core/linhas` chega como `/linhas` |
+| `/api/bilhetes/…` | `bilhetes-<cor>:8000` | Idem |
+| `/api/notificacoes/…` | `notificacoes-<cor>:8000` | Idem |
 | `/auth/…` | `keycloak:8080` | Caminho mantido (o Keycloak corre com `KC_HTTP_RELATIVE_PATH=/auth`) |
 | `/health` | o próprio nginx | `{"status":"ok","servico":"nginx"}` |
 
@@ -33,18 +45,21 @@ Em todos os pedidos, o nginx passa `X-Forwarded-For`, `-Proto`, `-Host` e `-Port
 
 | Ficheiro | O que é |
 | --- | --- |
-| `docker-compose.yml` | Os 11 contentores, a rede interna e os volumes |
-| `.env.example` | Nomes das variáveis, com valores de exemplo. O `.env` real é escrito pelo `arrancar.sh` |
-| `arrancar.sh` | Arranque do ambiente completo: valida, copia a configuração, escreve o `.env`, faz `pull` e `up` e verifica tudo pelo nginx |
-| `promover.sh` | Promoção de um só serviço: troca a sua linha `<SERVIÇO>_IMAGE` no `.env`, recria só esse contentor, faz o smoke test pelo nginx e o rollback, e regista o resultado em `historico-promocoes.jsonl` |
-| `nginx/destinos.conf` | Destinos dos serviços (upstreams). O único ficheiro a mudar no blue-green |
+| `docker-compose.yml` | As bases, o RabbitMQ, o Keycloak, o nginx, a rede interna e os volumes, e os quatro serviços como modelo das cores (não se arrancam) |
+| `docker-compose.cores.yml` | As duas cores de cada serviço (`core-blue`/`core-green`, …). Ver [`BLUEGREEN.md`](BLUEGREEN.md) |
+| `.env.example` | Nomes das variáveis, com valores de exemplo. O `.env` real é escrito pelo `arrancar.sh`, e as linhas `<SERVIÇO>_<COR>_IMAGE` são depois mudadas só pelo `bluegreen.sh` |
+| `arrancar.sh` | Arranque do ambiente completo: valida, faz as cópias de segurança (só na ativação), copia a configuração, escreve o `.env`, sobe a infraestrutura, aplica as migrações, sobe as cores ativas e verifica tudo pelo nginx |
+| `bluegreen.sh` | Troca de versão de um serviço com verificação e rollback automático, rollback manual, e o `ativas.conf` inicial. Regista cada operação em `historico-promocoes.jsonl` |
+| `preparar-migracoes.sh` | Extrai o `migrar.sh` e os scripts do esquema do SHA a promover (recusa um SHA anterior à #76) |
+| `nginx/destinos-bluegreen.conf` | Destinos (upstreams) com o blue-green: inclui o `cores/ativas.conf`. É o `destinos.conf` da pasta fixa depois da ativação |
 | `nginx/rotas.conf` | As rotas, partilhadas pelo HTTP e pelo HTTPS |
 | `nginx/proxy-comum.conf` | Cabeçalhos passados aos serviços |
 | `nginx/conf.d/metro.conf` | Servidor HTTP, ID de correlação e logs em JSON |
 | `nginx/conf.d/https.conf.desativado` | Servidor HTTPS, pronto mas não carregado |
 | `../../.github/workflows/arranque-prod.yml` | Workflow que corre o `arrancar.sh` na metro-prod com os segredos `PROD_*` |
-| `../../.github/workflows/promover-prod.yml` | Workflow que confirma o SHA e corre o `promover.sh` na metro-prod (sem segredos `PROD_*`) |
-| `../../.github/workflows/autorizar-prod.yml` | Verificação de quem lança, partilhada pelos dois workflows (só os três membros do grupo) |
+| `../../.github/workflows/promover-prod.yml` | Workflow que confirma o SHA e corre o `preparar-migracoes.sh` e o `bluegreen.sh` na metro-prod (sem segredos `PROD_*`) |
+| `../../.github/workflows/rollback-prod.yml` | Workflow do rollback manual (`bluegreen.sh --rollback`), sem segredos |
+| `../../.github/workflows/autorizar-prod.yml` | Verificação de quem lança, partilhada pelos três workflows (só os três membros do grupo) |
 
 O esquema das bases vem de `deploy/dev/init-db*/` e o realm de `deploy/dev/keycloak/`: há uma só fonte de cada. O `arrancar.sh` copia-os. No realm, troca os redirect URIs e as origens do cliente `web` pelo URL público.
 
@@ -101,16 +116,18 @@ Ninguém escreve passwords à mão: são geradas e enviadas diretamente para o G
    gh run watch
    ```
 
-   O runner da metro-prod copia a configuração para `~/metroisjustabus-prod`, escreve o `.env` (`600`), descarrega as imagens e sobe tudo, à espera dos healthchecks. No fim verifica pelo nginx:
+   O runner da metro-prod copia a configuração para `~/metroisjustabus-prod`, escreve o `.env` (`600`) e descarrega as imagens. Depois sobe a infraestrutura, aplica as migrações do Core e do Bilhetes (`migrar.sh`) e sobe as cores ativas, sempre à espera dos healthchecks. No fim verifica pelo nginx:
    - que os serviços respondem e estão nos SHAs pedidos;
    - que o Keycloak anuncia `http://10.17.0.186/auth/realms/metroisjustabus`, sem `:8080`;
    - que o `X-Correlation-ID` passa.
 
+   O resumo do job mostra a cor ativa e o SHA de cada serviço e a `esquema_migracoes` das duas bases. Os passos todos, a ativação e as cópias de segurança estão em [`BLUEGREEN.md`](BLUEGREEN.md), "Arranque e ativação".
+
 6. **Testar** de uma máquina na rede do DEI: `http://10.17.0.186/`, `http://10.17.0.186/api/core/linhas` e `http://10.17.0.186/auth/realms/metroisjustabus/account`.
 
-O mesmo workflow serve para voltar a arrancar o ambiente, por exemplo para aplicar uma alteração à configuração (nginx, compose, realm). Só recria os contentores que mudaram. Para pôr uma versão nova de um serviço, usa-se a [promoção](#promover-um-serviço), que tem smoke test e rollback.
+O mesmo workflow serve para voltar a arrancar o ambiente, por exemplo para aplicar uma alteração à configuração (nginx, compose, realm). Só recria os contentores que mudaram. Para pôr uma versão nova de um serviço, usa-se a [promoção](#promover-um-serviço), que tem verificação e rollback.
 
-> **Atenção: o arranque com SHAs antigos desfaz as promoções, sem aviso.** O arranque escreve as quatro linhas `*_IMAGE` do `.env` com os SHAs que recebe. Se receber o SHA de um serviço anterior ao que foi promovido, volta a pôr essa versão. Antes de correr o arranque, ver [que SHAs estão em produção](#que-shas-estão-em-produção) e usar esses.
+> **Atenção: o arranque com SHAs antigos desfaz as promoções, sem aviso.** O arranque escreve a linha da cor ativa de cada serviço com os SHAs que recebe. Se receber o SHA de um serviço anterior ao que foi promovido, volta a pôr essa versão, e a cor ativa é recriada no lugar. Antes de correr o arranque, ver [que SHAs estão em produção](#que-shas-estão-em-produção) e usar esses.
 
 ## Promover um serviço
 
@@ -124,41 +141,51 @@ gh workflow run promover-prod.yml -f servico=core -f sha=<sha>
 gh run watch
 ```
 
-O que acontece, por esta ordem:
+O que acontece, por esta ordem (os passos do `bluegreen.sh` em detalhe estão em [`BLUEGREEN.md`](BLUEGREEN.md), "Troca de versão"):
 
 1. **Quem lançou** (`autorizar-prod.yml`, a mesma verificação do arranque). Com outra conta, o workflow falha logo.
 2. **O SHA passou na pipeline** (job em `ubuntu-latest`, fora da VM). O SHA tem de ter um run com sucesso de `ci-cd-<serviço>.yml` na `main`, o que inclui os testes, a imagem e o deploy em dev com smoke test. Se não tiver, o workflow falha e a produção não é tocada.
-3. **Na metro-prod, antes de mexer em nada**, o `promover.sh` confirma que a imagem existe no GHCR, lê a versão atual (a linha `<SERVIÇO>_IMAGE`) e descarrega a imagem nova. Se algo falhar aqui, a produção não muda.
-4. **Só o serviço escolhido muda.** O script troca só a linha `<SERVIÇO>_IMAGE` do `.env`, de forma atómica: escreve uma cópia com permissões `600` ao lado e troca-a com `mv`. Nunca mostra o ficheiro. Depois recria só esse contentor (`up --no-deps`), à espera do healthcheck. As bases, os outros serviços, o nginx e a configuração não mudam. A promoção não copia o `docker-compose.yml` nem o `nginx/`: isso é só no arranque.
-5. **Smoke test pelo nginx**, em `http://localhost` dentro da VM:
-   - core, bilhetes e notificações: `/api/<serviço>/health` (`status: ok`) e `/api/<serviço>/version` (serviço e SHA novo);
-   - web: `/version` (serviço e SHA novo) e `/`. Pelo nginx, o `/health` é o do próprio nginx; o da Web App é o healthcheck do contentor, que o passo 4 já espera.
-6. **Rollback automático** se o passo 4 ou o 5 falhar. O script repõe a linha anterior, recria o contentor e repete o smoke test com o SHA anterior. O workflow falha sempre, com `::error::`, e o resultado fica `rollback` (a versão anterior ficou saudável) ou `rollback_falhou` (ver `docker compose logs <serviço>`).
+3. **Migrações do SHA promovido** (só no Core e no Bilhetes): o `preparar-migracoes.sh` extrai o `migrar.sh` e os scripts do esquema desse SHA para uma pasta temporária. Um SHA anterior à #76 é recusado aqui, antes de qualquer mudança.
+4. **Na metro-prod**, o `bluegreen.sh` confirma a imagem no GHCR e aplica as migrações. Se algo falhar aqui, a produção não muda.
+5. **A versão nova sobe na cor inativa**, ao lado da que está a servir: o script muda só a linha `<SERVIÇO>_<COR>_IMAGE` do `.env` (de forma atómica, `600`, sem a mostrar) e sobe só essa cor. As bases, os outros serviços, a cor ativa e a configuração não mudam. A promoção não copia o `docker-compose.yml` nem o `nginx/`: isso é só no arranque.
+6. **Verificação pela rede interna**, antes de receber tráfego (health e SHA). Se falhar, o nginx não muda (`falhou_antes_da_troca`).
+7. **Troca** (`ativas.conf`, `nginx -t` e reload), **verificação pelo nginx da frente** e **observação** de 30 s. Qualquer falha dá **rollback automático** para a cor anterior, que ainda está a correr. O workflow falha, com `::error::`, e o resultado fica `rollback` (a versão anterior voltou a servir) ou `rollback_falhou`.
+8. Com sucesso, a cor anterior é parada. O contentor fica, para o [rollback manual](#rollback-manual).
 
-Para demonstrar o rollback, corre-se com `-f simular_falha=true`: o smoke test da versão nova pede um caminho de health que não existe, como no deploy de dev.
+Para demonstrar o rollback automático, corre-se com `-f simular_falha=true`: depois da troca, a verificação da versão nova pede um caminho de health que não existe.
 
-Promover o SHA que já está em produção não recria o contentor: só repete o smoke test.
+Promover o SHA que já está ativo não muda nada: só repete a verificação pelo nginx.
+
+### Rollback manual
+
+Volta à outra cor, com a versão que ela tem (a de antes da última troca com sucesso). Sem SHA e sem migrações (o rollback não desfaz o esquema):
+
+```bash
+gh workflow run rollback-prod.yml -f servico=core
+gh run watch
+```
 
 ### Histórico das promoções (métricas DORA)
 
-Cada promoção que chega ao passo 4 acrescenta uma linha JSON a `~/metroisjustabus-prod/historico-promocoes.jsonl`. A mesma linha vai, numa tabela, para o resumo do job:
+Cada troca e cada rollback que chegam a mudar alguma coisa acrescentam uma linha JSON a `~/metroisjustabus-prod/historico-promocoes.jsonl`. A mesma linha vai, numa tabela, para o resumo do job:
 
 ```json
-{"data":"2026-11-29T11:04:51Z","quem":"Fandango29","servico":"core","sha_anterior":"7464c97…","sha_novo":"213bc02…","resultado":"sucesso","duracao_s":15}
+{"data":"2026-12-03T11:04:51Z","quem":"Fandango29","servico":"core","sha_anterior":"7464c97…","sha_novo":"213bc02…","resultado":"sucesso","duracao_s":52,"acao":"troca","cor_anterior":"blue","cor_nova":"green"}
 ```
 
-- `data` é o início da promoção, em UTC, e `duracao_s` é a duração total.
-- `resultado` é `sucesso`, `rollback`, `rollback_falhou` ou `erro`. O `erro` aparece quando o script é interrompido a meio, por exemplo com o job cancelado; nesse caso confirma-se a linha `<SERVIÇO>_IMAGE` e o contentor. Um `SIGKILL` não pode ser apanhado e não deixa linha.
-- As falhas dos passos 1 a 3 não são promoções e não entram no histórico. Ficam só no resumo do job.
+- `data` é o início da operação, em UTC, e `duracao_s` é a duração total.
+- `acao` é `troca` (promoção) ou `rollback_manual`. As linhas de antes do blue-green não têm `acao` nem cores: são todas promoções.
+- `resultado` é `sucesso`, `rollback`, `falhou_antes_da_troca`, `rollback_falhou` ou `erro`. O `erro` aparece quando o script é interrompido a meio depois de ter mudado alguma coisa, por exemplo com o job cancelado; nesse caso confirma-se o `nginx/cores/ativas.conf`, as linhas `<SERVIÇO>_*_IMAGE` e os contentores das duas cores. Um `SIGKILL` não pode ser apanhado e não deixa linha.
+- As falhas antes de mudar alguma coisa (autorização, SHA, imagem, migrações) não entram no histórico. Ficam só no resumo do job.
 
 Para o relatório, na VM:
 
 ```bash
 cd ~/metroisjustabus-prod
-# Frequência de deploy: promoções com sucesso por dia
-jq -s 'map(select(.resultado == "sucesso")) | group_by(.data[0:10]) | map({dia: .[0].data[0:10], promocoes: length})' historico-promocoes.jsonl
-# Taxa de falha das alterações
-jq -s '{total: length, falhadas: (map(select(.resultado != "sucesso")) | length)}' historico-promocoes.jsonl
+# Frequência de deploy: promoções com sucesso por dia (sem os rollbacks manuais)
+jq -s 'map(select(.resultado == "sucesso" and (.acao // "troca") == "troca")) | group_by(.data[0:10]) | map({dia: .[0].data[0:10], promocoes: length})' historico-promocoes.jsonl
+# Taxa de falha das alterações (só as promoções)
+jq -s 'map(select((.acao // "troca") == "troca")) | {total: length, falhadas: (map(select(.resultado != "sucesso")) | length)}' historico-promocoes.jsonl
 # Tempo de recuperação: duração das promoções que acabaram em rollback
 jq -c 'select(.resultado == "rollback") | {data, servico, duracao_s}' historico-promocoes.jsonl
 ```
@@ -171,16 +198,39 @@ Antes de correr o arranque, para não desfazer promoções:
 
 ```bash
 cd ~/metroisjustabus-prod
-docker compose ps --format "{{.Service}} {{.Image}}"     # o que está a correr agora
-# Última promoção com sucesso de cada serviço
-jq -s 'map(select(.resultado == "sucesso")) | group_by(.servico) | map(last | {servico, sha: .sha_novo})' historico-promocoes.jsonl
+export COMPOSE_FILE=docker-compose.yml:docker-compose.cores.yml
+docker compose ps --format "{{.Service}} {{.Image}}"     # o que está a correr agora (as cores ativas)
+cat nginx/cores/ativas.conf                             # a cor ativa de cada serviço
 ```
 
-O `docker compose ps` é a fonte certa: mostra o que está a correr, incluindo o que veio do último arranque. O histórico só tem as promoções. Corre-se o arranque com os SHAs que o `docker compose ps` mostra, mudando apenas o que se quer mesmo mudar.
+O `docker compose ps` é a fonte certa: mostra as cores que estão a correr (a ativa de cada serviço; a outra está parada), com o SHA na etiqueta da imagem, incluindo o que veio do último arranque. Corre-se o arranque com esses SHAs, mudando apenas o que se quer mesmo mudar.
 
 ## Alterações ao esquema numa base existente
 
-O Postgres só corre os scripts de `init-db/` ao criar o volume, e a promoção não copia configuração. Um script novo do esquema aplica-se à mão, **antes** de promover o serviço que precisa dele. O comando usa o psql de dentro do contentor (no `core-db`, `POSTGRES_USER` e `POSTGRES_DB` são o `CORE_DB_USER` e o `CORE_DB_NAME`): não pede password nem obriga a abrir o `.env`. Numa shell da VM:
+### Migrações automáticas (#76)
+
+O esquema do Core e do Bilhetes é aplicado pelo `deploy/dev/migrar.sh` (ver `deploy/dev/README.md`, "Migrações do esquema"), como em dev:
+
+- **Arranque:** o `arrancar.sh` corre `migrar.sh --servico core --pasta <pasta fixa>/init-db -- <argumentos do compose da pasta fixa>` (e o mesmo para o Bilhetes, com `init-db-bilhetes`) depois de as bases ficarem saudáveis e antes de subir as cores.
+- **Promoção:** o `bluegreen.sh` corre-o antes de subir a cor nova, com o `migrar.sh` e os scripts **do SHA promovido** (o `preparar-migracoes.sh` extrai-os com `git archive` para uma pasta temporária), porque a promoção não copia configuração. Se a migração falhar, a promoção para e a versão anterior continua a servir.
+- **Sem `initdb.d`:** as montagens `init-db` e `init-db-bilhetes` saíram do compose de produção, como em dev. As Notificações mantêm a sua.
+- **Primeira execução (a ativação):** a base de produção não tinha tabela de controlo. A linha de base regista o que já existe sem o correr e aplica o resto: o Bilhetes de produção só tinha o `01` (do `initdb.d`), por isso o `01` fica como `linha de base` e o `02` a `04` são aplicados de verdade, cada um na sua transação (o `UPDATE` do `03` faz então o acerto para que foi escrito). O resumo do job do arranque mostra a `esquema_migracoes` das duas bases.
+
+As regras para os scripts novos são as de dev (nunca editar um script aplicado; Core `04`+, Bilhetes `05`+) e mais uma, do blue-green: cada script tem de servir também a versão anterior do serviço (expand/contract), porque as duas cores partilham a base (ver [`BLUEGREEN.md`](BLUEGREEN.md), "Migrações com duas cores").
+
+### Recurso manual
+
+Só para corrigir uma base à mão, por exemplo quando o `migrar.sh` recusa um estado parcial. Nunca para aplicar os scripts do esquema: esses são do `migrar.sh`, e um script aplicado à mão fica sem registo na `esquema_migracoes`. O comando usa o psql de dentro do contentor (no `core-db`, `POSTGRES_USER` e `POSTGRES_DB` são o `CORE_DB_USER` e o `CORE_DB_NAME`): não pede password nem obriga a abrir o `.env`. Numa shell da VM:
+
+```bash
+cd ~/metroisjustabus-prod
+docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < correcao.sql
+docker compose exec -T core-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT * FROM esquema_migracoes ORDER BY nome"'
+```
+
+O que segue é o procedimento de antes da ativação, que fica como registo dos scripts que a produção recebeu à mão.
+
+O Postgres só corria os scripts de `init-db/` ao criar o volume, e a promoção não copiava configuração. Um script novo do esquema aplicava-se à mão, **antes** de promover o serviço que precisava dele. Numa shell da VM:
 
 ```bash
 cd ~/metroisjustabus-prod
@@ -205,18 +255,9 @@ docker compose exec -T bilhetes-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES
 | `init-db-bilhetes/03-primeira-validacao.sql` | #27 (RF-25, A-01) | `POST /api/bilhetes/bilhetes` dá 500 (falta a coluna `primeira_validacao_em`): aplicar antes de promover o Bilhetes |
 | `init-db-bilhetes/04-outbox.sql` | #59 (RF-22, RNF-04) | `POST /api/bilhetes/bilhetes` dá 500 (falta a tabela `outbox`, e a compra é desfeita): aplicar antes de promover o Bilhetes. Só cria a tabela e o índice novos, por isso pode ser aplicado antes, com o Bilhetes atual a correr |
 
-### Migrações automáticas (desenho, #76; ainda não ligado)
-
-Em dev, o esquema já é aplicado pelo `deploy/dev/migrar.sh` (ver `deploy/dev/README.md`, "Migrações do esquema"). Em produção, enquanto isto não estiver ligado, vale o procedimento à mão acima. O desenho, para a parte da #76 que depende do DEI:
-
-- **Arranque:** o `arrancar.sh` corre `bash migrar.sh --servico core --pasta "${PASTA}/init-db" -- <argumentos do compose da pasta fixa>` (e o mesmo para o Bilhetes, com `init-db-bilhetes`) depois de as bases ficarem saudáveis e antes de arrancar os serviços.
-- **Promoção:** o `promover.sh` corre-o antes de recriar o contentor, com os scripts do SHA promovido: `git archive <sha> deploy/dev/init-db…` para uma pasta temporária, porque a promoção não copia configuração. Se a migração falhar, a promoção para e o serviço anterior continua a correr.
-- **Sem `initdb.d`:** as montagens `init-db` e `init-db-bilhetes` saem também do compose de produção, como em dev.
-- **Primeira execução:** a base de produção não tem tabela de controlo. A linha de base regista o que já existe sem o correr e aplica o resto: se o Bilhetes de produção só tiver o `01` (do `initdb.d`), o `01` fica como `linha de base` e o `02` a `04` são aplicados de verdade, cada um na sua transação (o `UPDATE` do `03` faz então o acerto para que foi escrito).
-
 ## Variáveis novas de um serviço
 
-A promoção só troca a imagem: o `docker-compose.yml` da pasta fixa só muda num arranque. Quando um serviço passa a precisar de variáveis novas, primeiro corre-se o arranque com os SHAs em produção (traz o compose novo) e só depois se promove a versão nova.
+A promoção só troca a imagem: o `docker-compose.yml` da pasta fixa só muda num arranque. As cores herdam o ambiente do serviço base (`extends`), por isso uma variável nova no `docker-compose.yml` chega às duas cores. Nos comandos abaixo, de antes do blue-green, `core` e `bilhetes` passam a ser a cor ativa (`core-blue`, …). Quando um serviço passa a precisar de variáveis novas, primeiro corre-se o arranque com os SHAs em produção (traz o compose novo) e só depois se promove a versão nova.
 
 | Variáveis | Issue | Sem o compose novo |
 | --- | --- | --- |
@@ -233,13 +274,14 @@ O issuer do Core, do Bilhetes e das Notificações é `${URL_PUBLICO}/auth/realm
 
 ## Se a VM reiniciar
 
-Não é preciso fazer nada: todos os contentores têm `restart: unless-stopped` e voltam com o Docker. Os dados estão nos volumes `metroisjustabus-prod_*-dados`.
+Não é preciso fazer nada: todos os contentores têm `restart: unless-stopped` e voltam com o Docker. As cores inativas foram paradas com `docker compose stop` e ficam paradas. Os dados estão nos volumes `metroisjustabus-prod_*-dados`.
 
 Para confirmar, numa shell da VM, com o utilizador do runner:
 
 ```bash
 cd ~/metroisjustabus-prod
-docker compose ps                        # todos "healthy"
+export COMPOSE_FILE=docker-compose.yml:docker-compose.cores.yml
+docker compose ps                        # todos "healthy" (só as cores ativas)
 curl -s http://localhost/health          # nginx
 curl -s http://localhost/api/core/health
 ```
@@ -248,7 +290,7 @@ Se algum serviço não voltar, ver os logs (`docker compose logs --tail 100 <ser
 
 ## Um serviço em baixo (RNF-01)
 
-O nginx não depende de nenhum serviço para arrancar. Resolve os nomes dos contentores em execução pelo DNS interno do Docker (`resolve` em `destinos.conf`, com `valid=5s`). Por isso:
+O nginx não depende de nenhum serviço para arrancar. Resolve os nomes dos contentores em execução pelo DNS interno do Docker (`resolve` nos upstreams de `cores/ativas.conf`, incluído pelo `destinos.conf`, com `valid=5s`). Por isso:
 
 - um serviço parado só dá erro nas suas rotas; as outras continuam a responder;
 - nos primeiros ~5 segundos o erro é `504`, porque o nginx ainda tem o IP antigo. Depois disso é `502`;
@@ -263,7 +305,8 @@ Os serviços Python e o nginx escrevem uma linha JSON por pedido no stdout, toda
 
 ```bash
 cd ~/metroisjustabus-prod
-docker compose logs --no-log-prefix nginx core bilhetes notificacoes | grep '"<correlation_id>"'
+docker compose logs --no-log-prefix nginx core-blue core-green bilhetes-blue bilhetes-green \
+  notificacoes-blue notificacoes-green | grep '"<correlation_id>"'
 ```
 
 O nginx escreve uma só linha por pedido, com `metodo`, `caminho` (sem query string), `estado`, `duracao_ms` e `destino` (IP do contentor, ou o nome do upstream quando não havia destino). Não regista cabeçalhos nem corpos (RNF-10, RNF-11). O `access_log` está dentro de cada `server` e não no `http`: no `http` somava-se ao `access_log ... main` do `nginx.conf` da imagem, e cada pedido saía duas vezes, uma delas com a query string.
@@ -327,17 +370,9 @@ Quando o DEI entregar o IP público, o DNS `metroisjustabus.dei.uc.pt` e o certi
 
 O `X-Forwarded-Port` passa a 443 sozinho (o `map` em `metro.conf`).
 
-## Preparação do blue-green (semana 3)
+## Blue-green (RNF-16)
 
-As rotas (`rotas.conf`) apontam para nomes de upstream (`core`, `bilhetes`, …), e os destinos reais estão só em `destinos.conf`. Para trocar de versão sem parar o serviço, arranca-se a versão nova num contentor com outro nome, muda-se o `server` do upstream e recarrega-se o nginx:
-
-```bash
-docker compose exec nginx nginx -t && docker compose exec nginx nginx -s reload
-```
-
-As pastas `nginx/` estão montadas inteiras, por isso o nginx vê o ficheiro editado sem ser recriado. O `arrancar.sh` faz este reload no fim de cada execução.
-
-Por agora, a promoção (`promover.sh`) recria o contentor com o mesmo nome, por isso o serviço fica uns segundos em baixo. No blue-green muda só o passo que recria o contentor: a versão nova arranca ao lado, o smoke test é feito a ela, e a troca e o rollback passam a ser editar o `destinos.conf` e fazer reload. A validação do SHA, o histórico e o workflow ficam iguais.
+As rotas (`rotas.conf`) apontam para nomes de upstream (`core`, `bilhetes`, …). Os destinos reais estão no `destinos.conf` da pasta fixa, que inclui o `cores/ativas.conf`, gerado só pelo `bluegreen.sh`. Trocar de versão é subir a cor inativa, verificá-la, gerar o `ativas.conf` novo, correr `nginx -t` e fazer reload. As pastas `nginx/` estão montadas inteiras, por isso o nginx vê o ficheiro novo sem ser recriado. O desenho, os passos, o rollback, a ativação, as cópias de segurança, a reversão e as provas estão em [`BLUEGREEN.md`](BLUEGREEN.md).
 
 ## Passwords: o que acontece quando mudam
 
@@ -347,7 +382,7 @@ Por agora, a promoção (`promover.sh`) recria o contentor com o mesmo nome, por
 
 ## Riscos aceites
 
-- **Segredos `PROD_*` acessíveis a qualquer workflow de qualquer ramo.** No plano Free não há environments em repositórios privados, por isso os segredos de produção são segredos do repositório. Um workflow de qualquer ramo, incluindo um ramo novo com um workflow novo, pode lê-los e enviá-los para fora. A verificação de quem lança (`autorizar-prod.yml`) protege apenas o `arranque-prod.yml` e o `promover-prod.yml`, não os outros workflows. Mitigações:
+- **Segredos `PROD_*` acessíveis a qualquer workflow de qualquer ramo.** No plano Free não há environments em repositórios privados, por isso os segredos de produção são segredos do repositório. Um workflow de qualquer ramo, incluindo um ramo novo com um workflow novo, pode lê-los e enviá-los para fora. A verificação de quem lança (`autorizar-prod.yml`) protege apenas o `arranque-prod.yml`, o `promover-prod.yml` e o `rollback-prod.yml`, não os outros workflows. Mitigações:
   - só os três membros do grupo têm acesso de escrita ao repositório;
   - os PRs que mexem em `.github/workflows/` são revistos por outro membro antes do merge;
   - os valores são aleatórios, só servem para esta VM, e as bases e o RabbitMQ não estão expostos fora da rede interna.

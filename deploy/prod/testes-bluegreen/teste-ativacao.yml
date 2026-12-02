@@ -1,0 +1,78 @@
+# Sobreposição só para a prova da ativação (testar-ativacao.sh desta pasta, issues #76 e #77).
+# Nunca se usa em produção. Aplica-se ao docker-compose.yml de produção: ao de antes da ativação
+# (estado de partida) e ao de agora (pelo arrancar.sh, com o teste-ativacao-cores.yml). Corre
+# num projeto próprio (-p metro-testes-ativacao-<pid>) e com um .env falso gerado pela prova.
+#
+# - label metro.testes=<ATIVACAO_ETIQUETA> em tudo o que a prova cria (a limpeza usa-a);
+# - o nginx só em 127.0.0.1, numa porta escolhida pelo Docker (nada fica exposto para fora);
+# - as bases mantêm os volumes com nome, como na produção: na ativação, o core-db e o bilhetes-db
+#   são recriados e os dados têm de sobreviver (num tmpfs perdiam-se). Os volumes são do projeto
+#   de teste, têm a label e saem com o "down -v -p" da prova. O initdb.d não é tocado aqui: o
+#   compose de antes da ativação monta-o, e o de agora já não;
+# - o rabbitmq em tmpfs (não é recriado na ativação).
+
+x-etiqueta: &etiqueta
+  labels:
+    metro.testes: ${ATIVACAO_ETIQUETA:?}
+
+services:
+  nginx:
+    <<: *etiqueta
+    ports: !override
+      - "127.0.0.1::8080"
+
+  core:
+    <<: *etiqueta
+
+  bilhetes:
+    <<: *etiqueta
+
+  notificacoes:
+    <<: *etiqueta
+
+  web:
+    <<: *etiqueta
+
+  core-db:
+    <<: *etiqueta
+
+  bilhetes-db:
+    <<: *etiqueta
+
+  notificacoes-db:
+    <<: *etiqueta
+
+  keycloak-db:
+    <<: *etiqueta
+
+  keycloak:
+    <<: *etiqueta
+
+  rabbitmq:
+    <<: *etiqueta
+    volumes: !reset []
+    # tmpfs do utilizador rabbitmq (uid 999 na imagem): com o dono root, o broker não lê o cookie
+    tmpfs:
+      - /var/lib/rabbitmq:uid=999,gid=999,mode=0700
+
+networks:
+  metro-interna:
+    labels:
+      metro.testes: ${ATIVACAO_ETIQUETA:?}
+
+volumes:
+  core-db-dados:
+    labels:
+      metro.testes: ${ATIVACAO_ETIQUETA:?}
+  bilhetes-db-dados:
+    labels:
+      metro.testes: ${ATIVACAO_ETIQUETA:?}
+  notificacoes-db-dados:
+    labels:
+      metro.testes: ${ATIVACAO_ETIQUETA:?}
+  keycloak-db-dados:
+    labels:
+      metro.testes: ${ATIVACAO_ETIQUETA:?}
+  rabbitmq-dados:
+    labels:
+      metro.testes: ${ATIVACAO_ETIQUETA:?}
