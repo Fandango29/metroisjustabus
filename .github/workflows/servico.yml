@@ -78,6 +78,16 @@ jobs:
           promtool check rules /etc/prometheus/regras/alertas.yml
           promtool test rules /etc/prometheus/testes/alertas-teste.yml
 
+      # Migrações do esquema (#76): o migrar.sh que o deploy.sh corre, testado contra bases
+      # descartáveis (projeto compose próprio, tmpfs, sem portas, removidas no fim). Só no Core
+      # e no Bilhetes (os que têm init_db_testes). A etiqueta por serviço separa as execuções
+      # simultâneas no mesmo runner.
+      - name: Migrações do esquema (bash deploy/dev/testes-migracoes/testar.sh)
+        if: inputs.init_db_testes != ''
+        env:
+          MIGRACOES_ETIQUETA: migracoes-${{ inputs.servico }}
+        run: bash deploy/dev/testes-migracoes/testar.sh
+
       - name: Instalar dependências (imagem de testes)
         run: docker build --target teste -t ${{ env.IMAGEM_TESTES }} ${{ env.PASTA }}
 
