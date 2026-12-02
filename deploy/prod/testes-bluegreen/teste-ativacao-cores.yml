@@ -1,0 +1,26 @@
+# Sobreposição só para a prova da ativação (testar-ativacao.sh desta pasta): a label
+# metro.testes=<ATIVACAO_ETIQUETA> nas cores. Fica à parte do teste-ativacao.yml porque o
+# docker-compose.yml de antes da ativação não tem cores (e o compose recusa uma cor sem imagem).
+# Aplica-se depois do docker-compose.yml, do docker-compose.cores.yml e do teste-ativacao.yml.
+
+x-etiqueta: &etiqueta
+  labels:
+    metro.testes: ${ATIVACAO_ETIQUETA:?}
+
+services:
+  core-blue:
+    <<: *etiqueta
+  core-green:
+    <<: *etiqueta
+  bilhetes-blue:
+    <<: *etiqueta
+  bilhetes-green:
+    <<: *etiqueta
+  notificacoes-blue:
+    <<: *etiqueta
+  notificacoes-green:
+    <<: *etiqueta
+  web-blue:
+    <<: *etiqueta
+  web-green:
+    <<: *etiqueta
