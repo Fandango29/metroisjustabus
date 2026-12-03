@@ -158,7 +158,8 @@ caso_1() {
     saiu_bem
     # shellcheck disable=SC2059
     igual "registos do Core" "$(printf "$CORE_TODOS" aplicada aplicada aplicada aplicada aplicada)" "$(registos core-db)"
-    igual "tabelas da lotação (ocupacao_viagens, eventos_processados)" "t|t" \n        "$(consulta core-db "SELECT to_regclass('public.ocupacao_viagens') IS NOT NULL, to_regclass('public.eventos_processados') IS NOT NULL;")"
+    igual "tabelas da lotação (ocupacao_viagens, eventos_processados)" "t|t" \
+        "$(consulta core-db "SELECT to_regclass('public.ocupacao_viagens') IS NOT NULL, to_regclass('public.eventos_processados') IS NOT NULL;")"
     igual "objetos do Core (linhas.ativa, outbox, viagens, paragens.ativa)" "1|t|12|1" \
         "$(consulta core-db "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'linhas' AND column_name = 'ativa'), to_regclass('public.outbox') IS NOT NULL, (SELECT count(*) FROM viagens), (SELECT count(*) FROM information_schema.columns WHERE table_name = 'paragens' AND column_name = 'ativa');")"
     migrar bilhetes "$bilhetes"
