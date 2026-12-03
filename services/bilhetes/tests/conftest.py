@@ -70,6 +70,7 @@ def jwks(monkeypatch, chave_privada):
     monkeypatch.setenv("KEYCLOAK_ISSUER", EMISSOR)
     monkeypatch.setenv("KEYCLOAK_JWKS_URL", URL_JWKS)
     monkeypatch.delenv("KEYCLOAK_CLIENTE", raising=False)
+    monkeypatch.delenv("KEYCLOAK_CLIENTE_VALIDADOR", raising=False)
     monkeypatch.setattr(
         autenticacao, "chaves", autenticacao.ChavesJWKS(obter, lambda: estado.relogio.agora)
     )
