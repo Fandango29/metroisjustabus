@@ -26,7 +26,7 @@ Regras da arquitetura:
 
 - Cada serviço tem a sua própria base de dados PostgreSQL. Nenhum serviço lê a base de dados de outro.
 - REST quando quem chama precisa da resposta; eventos (RabbitMQ) nos restantes casos.
-- Eventos: `PerturbaçãoAlterada`, `HorárioAlterado`, `ViagemCancelada` (Core); `BilheteEmitido`, `BilheteValidado` (Bilhetes).
+- Eventos: `PerturbaçãoAlterada`, `HorárioAlterado`, `RedeAlterada` (#91), `ViagemCancelada` (Core); `BilheteEmitido`, `BilheteValidado` (Bilhetes).
 - Todos os eventos seguem a convenção em `docs/convencao-eventos.md` (exchange, routing keys, envelope, correlation_id, idempotência e versões).
 - Publicação de eventos pelo padrão outbox; entrega pelo menos uma vez; consumidores idempotentes.
 - Pedidos de compra com chave de idempotência (RF-23).
@@ -96,7 +96,7 @@ docker compose up -d --build
 
 - O esquema do Core (`deploy/dev/init-db/`) e do Bilhetes (`deploy/dev/init-db-bilhetes/`) é aplicado pelo `deploy/dev/migrar.sh --servico core|bilhetes`, que o `deploy.sh` corre antes de recriar o serviço (se falhar, o deploy para e a versão anterior continua). O compose de dev já não monta estas pastas no `initdb.d` (as Notificações sim). No portátil, depois do `up`, corre-se o `migrar.sh` à mão.
 - Tabela de controlo `esquema_migracoes` (nome, checksum SHA-256 do texto sem `\r`, data, modo `aplicada`/`linha de base`). Cada script corre numa transação com o seu registo. A validação (nomes, `BEGIN`/`COMMIT` de topo, checksums) é feita antes de aplicar o que quer que seja.
-- **Nunca editar um script aplicado** (nem os comentários): cria-se o seguinte (Core `04`+, Bilhetes `06`+), sem `BEGIN`/`COMMIT` de topo, sem `CREATE INDEX CONCURRENTLY`, e compatível com a versão anterior do serviço (corre antes dela sair, e o rollback não a desfaz).
+- **Nunca editar um script aplicado** (nem os comentários): cria-se o seguinte (Core `05`+, Bilhetes `06`+), sem `BEGIN`/`COMMIT` de topo, sem `CREATE INDEX CONCURRENTLY`, e compatível com a versão anterior do serviço (corre antes dela sair, e o rollback não a desfaz).
 - Linha de base: sem tabela de controlo, os scripts anteriores ao mecanismo são detetados pelo efeito no esquema (lista fixa no `migrar.sh`) e registados sem correr. Estado parcial ou fora de ordem dá erro sem escrever nada.
 - Testes: `bash deploy/dev/testes-migracoes/testar.sh` (projeto compose próprio, `--env-file` falso, tmpfs, label `metro.testes=<MIGRACOES_ETIQUETA>`), também no job de testes do `servico.yml` do Core e do Bilhetes. Produção: o mesmo `migrar.sh`, no `arrancar.sh` e em cada promoção (`bluegreen.sh`, com os scripts do SHA promovido); o compose de produção também já não monta o `init-db` nem o `init-db-bilhetes`. Ver `deploy/prod/README.md`, "Migrações automáticas". Detalhes: `deploy/dev/README.md`, "Migrações do esquema".
 
@@ -173,11 +173,31 @@ Vigência das perturbações (RF-08, RF-12): a regra é uma só (início ≤ ins
 
 Próximas passagens (RF-05): cada passagem traz `data_servico` (AAAA-MM-DD), a data com que se consulta a viagem no RF-06. Depois da meia-noite não é a data da `hora_prevista`: a passagem das 00:40 de sábado é da viagem das 24:40 de sexta (A-17).
 
+## Gestão da rede e dos horários (RF-15 a RF-18, #91)
+
+Plano em `.planos/91.md`. Parte A (paragens e linhas, RF-15 e RF-16) feita; a parte B (tipos de dia, exceções do calendário, viagens e o `HorarioAlterado`, RF-17 e RF-18) ainda não.
+
+- Rotas, só com o `staff` (`Staff` do `main.py`): `POST /paragens` `{id, nome}`, `PATCH /paragens/{id}` `{nome}`, `POST /paragens/{id}/desativar`; `POST /linhas` `{id, nome, paragens}`, `PATCH /linhas/{id}` `{nome}`, `POST /linhas/{id}/desativar` e `PUT /linhas/{id}/paragens` `{paragens}`. Os corpos não aceitam outros campos. O formato valida-se em `app/rede.py` (reutiliza `perturbacoes.ler_corpo`); as regras que precisam da rede, no repositório, dentro da transação.
+- IDs dados pelo staff, `[A-Za-z0-9_-]{1,10}` (o tamanho das colunas). Um ID que já existe dá 409 (`INSERT … ON CONFLICT (id) DO NOTHING`: dois pedidos iguais ao mesmo tempo dão um 201 e um 409, sem 500). Um ID fora do formato no caminho dá 404, como nas perturbações.
+- Respostas: 404 `RecursoNaoEncontrado`, 409 `Conflito`, 422 `DadosInvalidos` (as mensagens nunca repetem o valor recebido). Paragem `{id, nome, ativa}`; linha `{id, nome, ativa, paragens: [{id, nome, ordem}]}`. As consultas públicas não mudaram.
+- **Nada se apaga** (A-15): paragens e linhas desativam-se (`paragens.ativa`, do `init-db/04-paragens-ativas.sql`; `linhas.ativa`). Não há reativação. O PATCH do nome também funciona num recurso inativo e não o reativa. Desativar de novo, o mesmo nome e a mesma sequência devolvem 200 sem escrever nada e sem evento.
+- A sequência é a lista ordenada dos IDs; a `ordem` é a posição (1..n). Pelo menos 2 paragens (máximo 100), sem repetições, todas existentes e **ativas**. Na criação da linha vai no mesmo corpo.
+- Uma paragem inativa conta como inexistente nas perturbações (`_validar_referencias`: o elemento do âmbito e as não servidas do `periodo`), com a mesma mensagem: uma perturbação nova (ou um PATCH a uma já registada) numa paragem inativa dá 422. As já registadas mantêm o `elemento_id` e encerram-se normalmente.
+- Trincos (sem versão nem 409 de versão; os nomes seguem "o último a escrever ganha"): desativar uma paragem faz `FOR UPDATE` na paragem e só depois verifica as linhas ativas; criar uma linha e substituir a sequência leem as paragens com `FOR SHARE`; substituir a sequência faz `FOR UPDATE` na linha (a criação de viagens e a mudança das horas, na parte B, leem-na com `FOR SHARE`). Em memória, o `repositorio._TRINCO_REDE` (um `threading.Lock`).
+- `repositorio._depois_de_alterar_rede(ligacao, acao, paragem_id=…, linha_id=…, campos=…)` é o ponto único, dentro da transação, do `RedeAlterada` no outbox (`core.rede.alterada`, `eventos.rede_alterada`, lista fixa `acao`, `paragem_id`, `linha_id`, `campos`; ver `docs/convencao-eventos.md`). "Publicada" = transação confirmada, sem rascunho.
+- Auditoria (`main._auditoria_rede`): `sub`, `acao`, o ID e `sem_alteracao`; nunca os nomes nem o token.
+- Testes: `test_rf15_paragens.py`, `test_rf16_linhas.py`, `test_rf15_rf16_rede_alterada.py` e `tests/integracao/test_integracao_rf15_rf16.py` (dois modos, atomicidade e trincos). A fixture autouse `rede_isolada` de `tests/conftest.py` dá a cada teste uma cópia (`deepcopy`) de `LINHAS`, `PARAGENS`, `PARAGENS_POR_LINHA`, `VIAGENS`, `TIPOS_DIA` e `CALENDARIO_EXCECOES`. Em memória, cada sequência de `PARAGENS_POR_LINHA` guarda o nome da paragem: mudar o nome muda-o lá também.
+
+Pressupostos novos da #91, a registar na parte 1 do relatório:
+
+- **P-a.** A sequência das paragens de uma linha só se substitui enquanto a linha não tiver viagens (ativas ou inativas); com viagens, `PUT /linhas/{id}/paragens` dá 409. Um percurso novo é uma linha nova, e a antiga desativa-se. Motivo: as horas das viagens estão guardadas por ordem (`viagem_horas (viagem_id, ordem)`, FK para `linha_paragens (linha_id, ordem)`); mudar a paragem numa ordem mudava o significado das horas, também nas viagens antigas.
+- **P-b.** Desativar uma paragem que está na sequência de uma linha ativa dá 409. Desativar é tirá-la da rede de vez; um fecho temporário regista-se como perturbação (desvio com paragens não servidas, A-08). Assim, nenhuma linha ativa tem uma paragem inativa.
+
 ## Eventos e outbox (RF-13, RF-22, RNF-04, RNF-01)
 
-Dois serviços publicam eventos, com o mesmo mecanismo: o Core (`PerturbacaoAlterada`, #16) e o Bilhetes (`BilheteEmitido`, #59; `BilheteValidado`, #86).
+Dois serviços publicam eventos, com o mesmo mecanismo: o Core (`PerturbacaoAlterada`, #16; `RedeAlterada`, #91) e o Bilhetes (`BilheteEmitido`, #59; `BilheteValidado`, #86).
 
-- **Cópias partilhadas (Core e Bilhetes):** `app/envelope.py` (exchange, envelope, `instante_utc` e `escrever_no_outbox`), `app/relay.py`, `tests/test_relay.py` e `tests/integracao/apoio_rabbitmq.py` (fila de teste, proxy TCP, leitura do outbox). Quem alterar um destes altera os dois; o `scripts/verificar-copias.sh` compara-os (lista `iguais_com_eventos`). O que é de cada serviço fica no seu `app/eventos.py` (`ORIGEM`, os tipos, `ROUTING_KEYS` e o construtor dos `dados`) e no `dados.OUTBOX` (memória). Cada serviço testa o seu `ROUTING_KEYS` literal à parte (`test_rf13_outbox.py`, `test_rf22_bilhete_emitido.py`).
+- **Cópias partilhadas (Core e Bilhetes):** `app/envelope.py` (exchange, envelope, `instante_utc` e `escrever_no_outbox`), `app/relay.py`, `tests/test_relay.py` e `tests/integracao/apoio_rabbitmq.py` (fila de teste, proxy TCP, leitura do outbox). Quem alterar um destes altera os dois; o `scripts/verificar-copias.sh` compara-os (lista `iguais_com_eventos`). O que é de cada serviço fica no seu `app/eventos.py` (`ORIGEM`, os tipos, `ROUTING_KEYS` e o construtor dos `dados`) e no `dados.OUTBOX` (memória). Cada serviço testa o seu `ROUTING_KEYS` literal à parte (`test_rf15_rf16_rede_alterada.py` no Core, `test_rf22_bilhete_emitido.py`); o primeiro tipo do Core continua a ser o `PerturbacaoAlterada` (o `test_relay.py` usa-o).
 - **Tabela:** `outbox` (`evento_id`, `tipo`, `conteudo` JSONB, `criado_em`, `publicado_em`), igual nas duas bases: `init-db/02-horarios-perturbacoes.sql` no Core, `init-db-bilhetes/04-outbox.sql` no Bilhetes (aplica-se antes do deploy do Bilhetes da #59: sem ela, a compra dá 500).
 - **Escrita no Core:** `_depois_de_escrever` chama `envelope.escrever_no_outbox` na mesma transação da perturbação: se a transação falhar, não fica nem a perturbação nem o evento. Uma linha por escrita (`registada`, `alterada`, `encerrada`); o encerrar idempotente não escreve. Em memória, a linha vai para `dados.OUTBOX` (os testes isolam-no com a fixture autouse de `tests/conftest.py`, nos dois serviços).
 - **Escrita no Bilhetes:** `_depois_de_emitir` faz o mesmo na transação da compra, só nas compras novas. `BilheteEmitido`, routing key `bilhetes.bilhete.emitido`, `ocorrido_em` = `comprado_em`, `dados` = `bilhete_id`, `tipo_bilhete_id`, `preco_pago_centimos` (lista fixa). Nunca o código (é a credencial do QR), a chave de idempotência nem o `passageiro_id` (RNF-11, A-19; decidido na #59).
