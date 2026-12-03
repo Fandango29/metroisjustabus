@@ -168,11 +168,15 @@ describe('#70: entradas do menu', () => {
     await screen.findByText('Ainda não há linhas na rede.')
   })
 
-  it('só staff: sem o grupo Gestão (ainda não há páginas de staff)', async () => {
+  it('staff: o grupo Gestão com a atividade de validação', async () => {
     const { utilizador } = renderNaRota('/', { sessao: soStaff() })
     const nav = await abrirMenu(utilizador)
 
-    expect(within(nav).queryByRole('heading', { name: 'Gestão' })).not.toBeInTheDocument()
+    expect(within(nav).getByRole('heading', { name: 'Gestão' })).toBeVisible()
+    expect(within(nav).getByRole('link', { name: 'Atividade de validação' })).toHaveAttribute(
+      'href',
+      '/gestao/validacoes',
+    )
   })
 })
 
