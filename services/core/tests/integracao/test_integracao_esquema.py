@@ -73,6 +73,8 @@ def test_rnf18_scripts_criam_as_tabelas_numa_base_vazia(base):
         "perturbacoes",
         "perturbacao_paragens_nao_servidas",
         "outbox",
+        "ocupacao_viagens",
+        "eventos_processados",
     }
 
 
