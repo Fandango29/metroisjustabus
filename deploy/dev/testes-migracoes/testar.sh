@@ -143,7 +143,7 @@ existe_tabela() {
 }
 
 CORE_TODOS="01-rede.sql:%s,02-horarios-perturbacoes.sql:%s,03-linhas-ativas.sql:%s"
-BILHETES_TODOS="01-bilhetes.sql:%s,02-tipos-ilimitados-so-passes.sql:%s,03-primeira-validacao.sql:%s,04-outbox.sql:%s"
+BILHETES_TODOS="01-bilhetes.sql:%s,02-tipos-ilimitados-so-passes.sql:%s,03-primeira-validacao.sql:%s,04-outbox.sql:%s,05-validacoes.sql:%s"
 
 # --- Casos ---
 
@@ -161,9 +161,9 @@ caso_1() {
     migrar bilhetes "$bilhetes"
     saiu_bem
     # shellcheck disable=SC2059
-    igual "registos do Bilhetes" "$(printf "$BILHETES_TODOS" aplicada aplicada aplicada aplicada)" "$(registos bilhetes-db)"
-    igual "objetos do Bilhetes (tipos, restrição, coluna, outbox)" "4|1|1|t" \
-        "$(consulta bilhetes-db "SELECT (SELECT count(*) FROM tipos_bilhete), (SELECT count(*) FROM pg_constraint WHERE conname = 'tipos_bilhete_ilimitado_so_passes'), (SELECT count(*) FROM information_schema.columns WHERE table_name = 'bilhetes' AND column_name = 'primeira_validacao_em'), to_regclass('public.outbox') IS NOT NULL;")"
+    igual "registos do Bilhetes" "$(printf "$BILHETES_TODOS" aplicada aplicada aplicada aplicada aplicada)" "$(registos bilhetes-db)"
+    igual "objetos do Bilhetes (tipos, restrição, coluna, outbox, validacoes)" "4|1|1|t|t" \
+        "$(consulta bilhetes-db "SELECT (SELECT count(*) FROM tipos_bilhete), (SELECT count(*) FROM pg_constraint WHERE conname = 'tipos_bilhete_ilimitado_so_passes'), (SELECT count(*) FROM information_schema.columns WHERE table_name = 'bilhetes' AND column_name = 'primeira_validacao_em'), to_regclass('public.outbox') IS NOT NULL, to_regclass('public.validacoes') IS NOT NULL;")"
 }
 
 caso_2() {
@@ -181,11 +181,12 @@ caso_2() {
     # shellcheck disable=SC2059
     igual "registos do Core" "$(printf "$CORE_TODOS" "linha de base" "linha de base" "linha de base")" "$(registos core-db)"
     igual "linha apagada à mão" "0" "$(consulta core-db "SELECT count(*) FROM calendario_excecoes WHERE data = '2027-01-01';")"
+    # O 05 (#86) é posterior ao mecanismo: não entra na linha de base e aplica-se
     migrar bilhetes "$bilhetes"
     saiu_bem
-    contem "Nada a aplicar"
+    contem "Aplicado: 05-validacoes.sql"
     # shellcheck disable=SC2059
-    igual "registos do Bilhetes" "$(printf "$BILHETES_TODOS" "linha de base" "linha de base" "linha de base" "linha de base")" "$(registos bilhetes-db)"
+    igual "registos do Bilhetes" "$(printf "$BILHETES_TODOS" "linha de base" "linha de base" "linha de base" "linha de base" aplicada)" "$(registos bilhetes-db)"
 }
 
 caso_3() {
@@ -212,7 +213,7 @@ caso_4() {
     migrar bilhetes "$bilhetes"
     saiu_bem
     # shellcheck disable=SC2059
-    igual "registos do Bilhetes" "$(printf "$BILHETES_TODOS" "linha de base" aplicada aplicada aplicada)" "$(registos bilhetes-db)"
+    igual "registos do Bilhetes" "$(printf "$BILHETES_TODOS" "linha de base" aplicada aplicada aplicada aplicada)" "$(registos bilhetes-db)"
     igual "validade do SIMPLES antigo (início na compra, 60 min)" "t" \
         "$(consulta bilhetes-db "SELECT inicio_validade = comprado_em AND fim_validade = comprado_em + interval '60 minutes' FROM bilhetes WHERE codigo = 'simples';")"
     igual "fim_validade do passe" "NULL" \
@@ -267,15 +268,15 @@ caso_7() {
     TITULO="script com erro: nada dele fica, os seguintes não correm"
     local bilhetes
     bilhetes=$(copia bilhetes)
-    printf 'CREATE TABLE teste_erro (id INTEGER);\nSELECT 1/0;\n' >"$bilhetes/05-erro.sql"
-    printf 'CREATE TABLE teste_depois (id INTEGER);\n' >"$bilhetes/06-depois.sql"
+    printf 'CREATE TABLE teste_erro (id INTEGER);\nSELECT 1/0;\n' >"$bilhetes/06-erro.sql"
+    printf 'CREATE TABLE teste_depois (id INTEGER);\n' >"$bilhetes/07-depois.sql"
     migrar bilhetes "$bilhetes"
     saiu_com_erro
-    contem "O script 05-erro.sql falhou"
-    igual "tabela do 05" "f" "$(existe_tabela bilhetes-db teste_erro)"
-    igual "tabela do 06" "f" "$(existe_tabela bilhetes-db teste_depois)"
+    contem "O script 06-erro.sql falhou"
+    igual "tabela do 06" "f" "$(existe_tabela bilhetes-db teste_erro)"
+    igual "tabela do 07" "f" "$(existe_tabela bilhetes-db teste_depois)"
     # shellcheck disable=SC2059
-    igual "registos (só 01 a 04)" "$(printf "$BILHETES_TODOS" aplicada aplicada aplicada aplicada)" "$(registos bilhetes-db)"
+    igual "registos (só 01 a 05)" "$(printf "$BILHETES_TODOS" aplicada aplicada aplicada aplicada aplicada)" "$(registos bilhetes-db)"
 }
 
 caso_8() {

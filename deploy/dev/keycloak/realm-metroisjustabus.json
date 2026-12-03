@@ -32,6 +32,10 @@
         }
       },
       {
+        "name": "validador",
+        "description": "Validador de bilhetes (conta de serviço do cliente validador): só valida bilhetes (RF-30 a RF-34)"
+      },
+      {
         "name": "offline_access",
         "description": "${role_offline-access}"
       },
@@ -73,6 +77,31 @@
         "post.logout.redirect.uris": "http://localhost:5173/*##http://10.17.0.189:8003/*"
       },
       "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "email", "basic"]
+    },
+    {
+      "clientId": "validador",
+      "name": "Validadores de bilhetes (e simulador)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "defaultClientScopes": ["roles", "basic"],
+      "optionalClientScopes": []
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-validador",
+      "enabled": true,
+      "serviceAccountClientId": "validador",
+      "realmRoles": ["validador"]
     }
   ],
   "components": {

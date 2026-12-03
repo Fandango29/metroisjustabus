@@ -55,6 +55,10 @@ TIPOS_BILHETE = [
 # Cada compra põe aqui uma lista nova (os testes isolam-na com uma fixture autouse).
 BILHETES = []
 
+# Validações aceites sem base de dados (RF-33, #86): começa vazio, como a tabela validacoes.
+# Cada validação aceite nova põe aqui uma lista nova (os testes isolam-na com uma fixture autouse).
+VALIDACOES = []
+
 # Outbox sem base de dados (RF-22, RNF-04): os eventos escritos por app/envelope.py, com os
 # campos da tabela outbox. Os testes isolam-no com uma fixture autouse.
 OUTBOX = []

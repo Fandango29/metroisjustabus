@@ -33,14 +33,19 @@ def protegido(utilizador: Annotated[Utilizador, Depends(exigir_papel("staff"))])
     return {"sub": utilizador.sub}
 
 
+@app_teste.get("/so-validador")
+def so_validador(utilizador: Annotated[Utilizador, Depends(exigir_papel("validador"))]):
+    return {"sub": utilizador.sub}
+
+
 cliente = TestClient(app_teste)
 NAO_AUTENTICADO = {"detail": "Autenticação necessária"}
 
 
-def _pedir(token=None, cabecalhos=None):
+def _pedir(token=None, cabecalhos=None, caminho="/protegido"):
     if token is not None:
         cabecalhos = {"Authorization": f"Bearer {token}"}
-    return cliente.get("/protegido", headers=cabecalhos or {})
+    return cliente.get(caminho, headers=cabecalhos or {})
 
 
 def _b64(dados: bytes) -> str:
@@ -199,6 +204,46 @@ def test_rnf09_cliente_configuravel(emissor, monkeypatch):
     monkeypatch.setenv("KEYCLOAK_CLIENTE", "backoffice")
     _assert_401(_pedir(emissor.token()))
     assert _pedir(emissor.token(azp="backoffice")).status_code == 200
+
+
+# Cliente dos validadores (#86): cada cliente só traz os seus papéis
+
+
+def test_rnf09_token_do_validador_com_o_papel_validador_da_200(emissor):
+    token = emissor.token(papeis=("validador",), azp="validador")
+    assert _pedir(token, caminho="/so-validador").status_code == 200
+
+
+def test_rnf09_token_da_web_com_o_papel_validador_nao_valida(emissor):
+    token = emissor.token(papeis=("validador", "staff"), azp="web")
+    assert _pedir(token, caminho="/so-validador").status_code == 403
+    assert _pedir(token).status_code == 200  # o staff continua a valer na Web App
+
+
+def test_rnf09_token_do_validador_nao_serve_nas_rotas_do_staff(emissor):
+    # A conta de serviço recebe os papéis por omissão (passageiro); um staff a mais não conta
+    token = emissor.token(papeis=("validador", "staff", "passageiro"), azp="validador")
+    assert _pedir(token).status_code == 403
+    assert _pedir(token, caminho="/so-validador").status_code == 200
+
+
+def test_rnf09_token_do_validador_sem_o_papel_da_403(emissor):
+    token = emissor.token(papeis=("staff",), azp="validador")
+    assert _pedir(token, caminho="/so-validador").status_code == 403
+
+
+def test_rnf09_cliente_do_validador_configuravel(emissor, monkeypatch):
+    monkeypatch.setenv("KEYCLOAK_CLIENTE_VALIDADOR", "simulador")
+    _assert_401(_pedir(emissor.token(papeis=("validador",), azp="validador")))
+    token = emissor.token(papeis=("validador",), azp="simulador")
+    assert _pedir(token, caminho="/so-validador").status_code == 200
+
+
+def test_rnf09_clientes_iguais_falha_fechada_com_503(emissor, monkeypatch):
+    monkeypatch.setenv("KEYCLOAK_CLIENTE_VALIDADOR", "web")
+    resposta = _pedir(emissor.token())
+    assert resposta.status_code == 503
+    assert resposta.json() == {"detail": "Autenticação indisponível"}
 
 
 def test_rnf09_id_token_nao_serve(emissor):

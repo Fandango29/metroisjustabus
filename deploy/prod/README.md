@@ -356,6 +356,15 @@ O Keycloak de produção guarda tudo na `keycloak-db`, que tem volume. O `--impo
 
 3. Confirmar com `kc get …`, como em `deploy/dev/keycloak/README.md`.
 
+**Cliente `validador` (#86).** Depois do `partialImport` da tabela (papel `validador`, cliente `validador` e a sua conta de serviço), dar o papel à conta de serviço e confirmá-lo. O `add-roles` é idempotente e cobre o caso de o Keycloak ter criado a conta antes de o import a encontrar:
+
+```bash
+kc add-roles -r metroisjustabus --uusername service-account-validador --rolename validador </dev/null
+kc get-roles -r metroisjustabus --uusername service-account-validador --effective --fields name </dev/null
+```
+
+Nenhum destes comandos mostra o segredo do cliente. Nunca correr `kc get clients` sem `--fields`, porque a representação do cliente traz o segredo. Só quando for preciso (o simulador, RF-36) se lê com `kc get clients/<id>/client-secret`, e o valor vai diretamente para um segredo do GitHub, nunca para o repositório nem para um log.
+
 **Nunca usar `partialImport` com `ifResourceExists=OVERWRITE`.** Foi testado contra o Keycloak 26.4.7: o `OVERWRITE` apaga e recria os papéis do realm, com IDs novos, e os utilizadores perdem todos os papéis, incluindo o `default-roles-metroisjustabus` (o papel `passageiro`). Em produção isso tirava o acesso a todos os passageiros.
 
 ## Ativar o HTTPS

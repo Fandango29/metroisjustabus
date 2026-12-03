@@ -15,11 +15,19 @@ INTERVALO_RENOVACAO_S. Valida-se `exp`, `iat` e `nbf` (com TOLERANCIA_S), `iss`,
 access tokens) e `azp` (o cliente que pediu o token). O `aud` não se valida, porque o realm não
 tem mapper de audiência (ver deploy/dev/keycloak/README.md).
 
+Clientes aceites no `azp` (#86): o da Web App (KEYCLOAK_CLIENTE) e o dos validadores
+(KEYCLOAK_CLIENTE_VALIDADOR, client credentials). Cada um só traz os seus papéis: num token do
+cliente dos validadores só conta o papel `validador`; num token da Web App conta tudo menos o
+`validador`. Assim um token da Web App nunca valida bilhetes, e um token de um validador nunca
+serve nas rotas do passageiro nem do staff (mesmo que a conta de serviço tenha esses papéis).
+
 Configuração (variáveis de ambiente, lidas em cada pedido):
 - KEYCLOAK_ISSUER: o issuer tal como vem nos tokens, isto é, o URL público do realm;
 - KEYCLOAK_JWKS_URL: de onde o serviço lê as chaves (o URL interno, na rede do Docker);
-- KEYCLOAK_CLIENTE: o cliente aceite no `azp` (por omissão `web`).
-Sem KEYCLOAK_ISSUER ou KEYCLOAK_JWKS_URL, as rotas protegidas respondem 503 (falha fechada).
+- KEYCLOAK_CLIENTE: o cliente da Web App aceite no `azp` (por omissão `web`);
+- KEYCLOAK_CLIENTE_VALIDADOR: o cliente dos validadores (por omissão `validador`).
+Sem KEYCLOAK_ISSUER ou KEYCLOAK_JWKS_URL, ou com os dois clientes iguais, as rotas protegidas
+respondem 503 (falha fechada).
 
 Respostas: sem token, ou com um token inválido por qualquer motivo, 401 sempre com a mesma
 mensagem (não se diz porque falhou); token válido sem o papel, 403. Nunca se regista o token
@@ -47,6 +55,8 @@ VALIDADE_JWKS_S = 600
 INTERVALO_RENOVACAO_S = 30
 TIMEOUT_JWKS_S = 3
 CLIENTE_POR_OMISSAO = "web"
+CLIENTE_VALIDADOR_POR_OMISSAO = "validador"
+PAPEL_VALIDADOR = "validador"
 _OBRIGATORIOS = ["exp", "iat", "iss", "sub"]
 
 MENSAGEM_401 = "Autenticação necessária"
@@ -67,6 +77,7 @@ class _Configuracao:
     issuer: str
     jwks_url: str
     cliente: str
+    cliente_validador: str
 
 
 class TokenInvalido(Exception):
@@ -87,7 +98,20 @@ def _configuracao() -> _Configuracao:
     if not issuer or not jwks_url:
         logger.error("autenticação sem configuração: faltam KEYCLOAK_ISSUER ou KEYCLOAK_JWKS_URL")
         raise AutenticacaoIndisponivel
-    return _Configuracao(issuer, jwks_url, os.getenv("KEYCLOAK_CLIENTE") or CLIENTE_POR_OMISSAO)
+    cliente = os.getenv("KEYCLOAK_CLIENTE") or CLIENTE_POR_OMISSAO
+    validador = os.getenv("KEYCLOAK_CLIENTE_VALIDADOR") or CLIENTE_VALIDADOR_POR_OMISSAO
+    if cliente == validador:
+        # Não se saberia que papéis contam: falha fechada
+        logger.error("autenticação mal configurada: KEYCLOAK_CLIENTE igual ao do validador")
+        raise AutenticacaoIndisponivel
+    return _Configuracao(issuer, jwks_url, cliente, validador)
+
+
+def _papeis_do_cliente(papeis: frozenset[str], azp: str, configuracao: _Configuracao):
+    """#86: só os papéis que o cliente do token pode usar (o validador só no seu cliente)."""
+    if azp == configuracao.cliente_validador:
+        return papeis & {PAPEL_VALIDADOR}
+    return papeis - {PAPEL_VALIDADOR}
 
 
 def _obter_jwks(url: str) -> dict:
@@ -191,10 +215,11 @@ def validar_token(token: str) -> Utilizador:
         )
     except jwt.PyJWTError as erro:
         raise TokenInvalido(type(erro).__name__) from None
-    # Só access tokens (o ID token tem typ "ID") pedidos pelo cliente configurado
+    # Só access tokens (o ID token tem typ "ID") pedidos por um dos clientes configurados
     if conteudo.get("typ") != "Bearer":
         raise TokenInvalido("typ")
-    if conteudo.get("azp") != configuracao.cliente:
+    azp = conteudo.get("azp")
+    if azp not in (configuracao.cliente, configuracao.cliente_validador):
         raise TokenInvalido("azp")
     sub = conteudo.get("sub")
     if not isinstance(sub, str) or not sub:
@@ -203,7 +228,8 @@ def validar_token(token: str) -> Utilizador:
     papeis = acesso.get("roles") if isinstance(acesso, dict) else None
     if not isinstance(papeis, list):
         papeis = []
-    return Utilizador(sub=sub, papeis=frozenset(p for p in papeis if isinstance(p, str)))
+    lidos = frozenset(p for p in papeis if isinstance(p, str))
+    return Utilizador(sub=sub, papeis=_papeis_do_cliente(lidos, azp, configuracao))
 
 
 _portador = HTTPBearer(

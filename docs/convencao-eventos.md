@@ -35,6 +35,16 @@
 ## Versões
 - Acrescentar campos não muda a versão. Remover ou mudar o significado de um campo → `versao` + 1.
 
+## BilheteValidado: `dados` (#86)
+- Origem `bilhetes`, routing key `bilhetes.bilhete.validado`. Um evento por validação aceite nova (RF-34); nunca numa recusada, na repetição do mesmo pedido (RF-33) nem na revalidação na mesma viagem (A-03).
+- `ocorrido_em` = o instante da validação (o que o validador enviou).
+- `dados`, uma lista fixa:
+  - `validacao_id`: UUID da validação (para a idempotência de quem consome, além do `id_evento`);
+  - `tipo_bilhete_id`;
+  - `linha_id`, `viagem_id`, `data_servico` (AAAA-MM-DD, a data da viagem no Core, A-17) e `paragem_id`, tal como vieram no pedido (IDs da rede do Core, não confirmados com o Core);
+  - `validado_em`: o mesmo instante, em UTC com `Z`.
+- Ficam de fora o código do bilhete (a credencial do QR), o `passageiro_id`, o `validador_id` e o `bilhete_id`: juntar o `bilhete_id` às viagens permitiria seguir as deslocações de uma pessoa (A-19), e a lotação não precisa dele.
+
 ## PerturbacaoAlterada: `dados` (a confirmar com o modelo da #8)
 - `perturbacao_id`
 - `acao`: registada | alterada | encerrada
