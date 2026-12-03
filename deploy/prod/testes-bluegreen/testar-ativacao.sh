@@ -414,6 +414,21 @@ case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) PERMISSOES_VERIFICAVEIS=false ;;
 
 # --- Casos ---
 
+# Lista esperada do esquema_migracoes ("nome modo", separada por vírgulas, por ordem de nome):
+# os $2 primeiros scripts da pasta $1 são a linha de base (o estado de partida já os tinha) e
+# todos os seguintes têm de aparecer como "aplicada". Sai das pastas do repositório, por isso
+# um script novo não obriga a mexer na prova; um em falta, a mais ou fora de ordem faz falhar o "igual".
+migracoes_esperadas() {
+    local pasta=$1 base=$2 f i=0 lista=()
+    while IFS= read -r f; do
+        i=$((i + 1))
+        if ((i <= base)); then lista+=("${f} linha de base"); else lista+=("${f} aplicada"); fi
+    done < <(cd "$pasta" && LC_ALL=C ls -1 -- *.sql)
+    ((i >= base)) || falhar "a pasta ${pasta} tem menos de ${base} scripts"
+    local IFS=,
+    printf '%s' "${lista[*]}"
+}
+
 caso_a() {
     local copias n dump base saida linhas fonte copias_norm
     arrancar_com_trafego --core "${SHA[core_a]}" --bilhetes "${SHA[bilhetes_a]}" \
@@ -422,12 +437,17 @@ caso_a() {
     igual "código de saída" "0" "$RC"
 
     # Migrações
+    # Linha de base: core 01 a 03, bilhetes 01 (o estado de partida); o resto da pasta, "aplicada".
+    # As notificações: sem nada a detetar, o 01 corre sem efeito e fica "aplicada", tal como os seguintes.
     igual "esquema_migracoes do core" \
-        "01-rede.sql linha de base,02-horarios-perturbacoes.sql linha de base,03-linhas-ativas.sql linha de base" \
+        "$(migracoes_esperadas "$REPO/deploy/dev/init-db" 3)" \
         "$(psql_base core-db <<<"SELECT nome || ' ' || modo FROM esquema_migracoes ORDER BY nome;" | paste -sd, -)"
     igual "esquema_migracoes do bilhetes" \
-        "01-bilhetes.sql linha de base,02-tipos-ilimitados-so-passes.sql aplicada,03-primeira-validacao.sql aplicada,04-outbox.sql aplicada" \
+        "$(migracoes_esperadas "$REPO/deploy/dev/init-db-bilhetes" 1)" \
         "$(psql_base bilhetes-db <<<"SELECT nome || ' ' || modo FROM esquema_migracoes ORDER BY nome;" | paste -sd, -)"
+    igual "esquema_migracoes das notificações" \
+        "$(migracoes_esperadas "$REPO/deploy/dev/init-db-notificacoes" 0)" \
+        "$(psql_base notificacoes-db <<<"SELECT nome || ' ' || modo FROM esquema_migracoes ORDER BY nome;" | paste -sd, -)"
 
     # Cores, contentores e montagens
     for s in core bilhetes notificacoes web; do
