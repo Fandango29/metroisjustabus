@@ -69,8 +69,9 @@ services:
       <<: *keycloak
       # Ainda não usado pelo código: fica pronto para as subscrições (onda 2).
       DATABASE_URL: postgresql://${NOTIFICACOES_DB_USER:-}:${NOTIFICACOES_DB_PASSWORD:-}@notificacoes-db:5432/${NOTIFICACOES_DB_NAME:-}
-      # Ainda não usado pelo código: fica pronto para consumir os eventos do Core e do Bilhetes.
+      # Consumo dos eventos do Core (RF-60, #96) e leituras públicas do Core (paragens, horários)
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-}:${RABBITMQ_DEFAULT_PASS:-}@rabbitmq:5672/
+      CORE_URL: http://core:8000
     depends_on:
       notificacoes-db:
         condition: service_healthy

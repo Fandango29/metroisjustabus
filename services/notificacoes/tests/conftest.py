@@ -62,9 +62,10 @@ def staff(emissor):
 
 @pytest.fixture(autouse=True)
 def subscricoes_isoladas(monkeypatch):
-    """RF-52, RF-54: cada teste começa sem subscrições nem preferências em memória."""
+    """RF-52, RF-54, RF-61: cada teste começa sem subscrições, preferências e notificações."""
     monkeypatch.setattr(dados, "SUBSCRICOES", [])
     monkeypatch.setattr(dados, "PREFERENCIAS", {})
+    monkeypatch.setattr(dados, "NOTIFICACOES", [])
 
 
 @pytest.fixture

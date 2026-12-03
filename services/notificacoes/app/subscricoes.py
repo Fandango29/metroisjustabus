@@ -58,6 +58,11 @@ def ler_subscricao(corpo: dict) -> tuple[str, str]:
     return tipo, alvo_id
 
 
+def alvo_valido(tipo: str, valor) -> bool:
+    """RF-60: o valor tem o formato de um ID do tipo dado (linha, paragem ou viagem)."""
+    return isinstance(valor, str) and _FORMATO_ALVO[tipo].fullmatch(valor) is not None
+
+
 def ler_id(texto: str) -> int | None:
     """RF-53: ID de subscrição do caminho; o que não for um ID possível é None (404)."""
     if not (texto.isascii() and texto.isdigit()) or len(texto) > 10:
@@ -90,4 +95,44 @@ def representacao(subscricao: dict) -> dict:
         "alvo_id": subscricao["alvo_id"],
         "ativa": subscricao["ativa"],
         "criada_em": subscricao["criada_em"].isoformat(),
+    }
+
+
+LIMITE_POR_OMISSAO = 50
+MAX_LIMITE = 100
+MAX_PAGINA = 100000
+
+
+def ler_paginacao(itens) -> tuple[int, int]:
+    """RF-61: (limite, pagina) da query string; só estes dois, sem repetir, inteiros no intervalo.
+    Outra coisa dá 422 sem repetir o valor."""
+    lidos = {}
+    for nome, valor in itens:
+        if nome not in ("limite", "pagina"):
+            raise DadosInvalidos("Parâmetro desconhecido. Aceites: limite, pagina")
+        if nome in lidos:
+            raise DadosInvalidos(f"O parâmetro {nome} só pode aparecer uma vez")
+        lidos[nome] = valor
+    resultado = []
+    for nome, maximo, omissao in (
+        ("limite", MAX_LIMITE, LIMITE_POR_OMISSAO),
+        ("pagina", MAX_PAGINA, 1),
+    ):
+        texto = lidos.get(nome)
+        if texto is None:
+            resultado.append(omissao)
+        elif texto.isascii() and texto.isdigit() and len(texto) <= 6 and 1 <= int(texto) <= maximo:
+            resultado.append(int(texto))
+        else:
+            raise DadosInvalidos(f"{nome} inválido: usar um inteiro de 1 a {maximo}")
+    return resultado[0], resultado[1]
+
+
+def representacao_notificacao(notificacao: dict) -> dict:
+    """RF-61: a notificação como a API a devolve (nunca o passageiro_id)."""
+    return {
+        "id": notificacao["id"],
+        "tipo_evento": notificacao["tipo_evento"],
+        "texto": notificacao["texto"],
+        "criada_em": notificacao["criada_em"].isoformat(),
     }
