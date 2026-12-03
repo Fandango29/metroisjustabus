@@ -1,7 +1,7 @@
-"""RF-22, RF-25, RF-26: o bilhete em si, sem base de dados.
+"""RF-22, RF-25, RF-26, RF-31: o bilhete em si, sem base de dados.
 
-Ponto único do código, da validade e do estado do bilhete. Este módulo não importa nada da app,
-para o repositório o poder usar.
+Ponto único do código, da validade, do estado do bilhete e da decisão da validação. Este módulo
+não importa nada da app, para o repositório o poder usar.
 
 Estado (RF-25, A-01): nunca é lido da base, é sempre calculado por calcular_estado a partir dos
 dados do bilhete e do instante (o `expirado` depende do relógio). A coluna `estado` da tabela só
@@ -15,14 +15,15 @@ Validade (A-01 e os pressupostos da #27):
 - validade_minutos soma-se em tempo real (24 h reais também no dia da mudança de hora); o mês
   civil vai até às 00:00 do dia 1 do mês seguinte, em hora de Lisboa (A-17). O fim é exclusivo.
 
-Ponto da validação (RF-34, onda 2): uma validação aceite só muda dados, nunca o estado. Na
-primeira, escreve primeira_validacao_em e, nos passes, inicio_validade = instante e
-fim_validade = fim_da_validade(tipo, instante); nos bilhetes com viagens, tira uma a
-viagens_restantes. O estado muda sozinho, por calcular_estado.
+Validação (RF-31, RF-34, #86): decidida só por decidir_validacao. Uma validação aceite só muda
+dados, nunca o estado. Na primeira, escreve primeira_validacao_em e, nos passes,
+inicio_validade = instante e fim_validade = fim_da_validade(tipo, instante); nos bilhetes com
+viagens, tira uma a viagens_restantes. O estado muda sozinho, por calcular_estado.
 """
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 # A-17: as horas da rede são de Lisboa
@@ -37,6 +38,10 @@ EXPIRADO = "expirado"
 
 # RF-26, A-11: 16 bytes aleatórios (128 bits), 22 caracteres URL-safe (cabe no VARCHAR(64))
 BYTES_CODIGO = 16
+
+# RF-24, RF-35: o maior ID de bilhete possível (coluna INTEGER); acima dele o PostgreSQL daria
+# erro (500)
+MAX_ID_BILHETE = 2**31 - 1
 
 
 def agora() -> datetime:
@@ -103,6 +108,70 @@ def calcular_estado(bilhete, instante: datetime) -> str:
     if bilhete["primeira_validacao_em"] is None:
         return EMITIDO
     return ATIVO
+
+
+# RF-31, RF-32: resultado da validação e motivos da recusa
+ACEITE = "aceite"
+RECUSADA = "recusada"
+INEXISTENTE = "inexistente"
+ANTES_DA_COMPRA = "antes_da_compra"
+
+
+class Decisao(NamedTuple):
+    """RF-31: o que decidir_validacao decidiu.
+
+    `alteracoes` são as colunas do bilhete a escrever numa validação aceite nova (pode ser {}:
+    um passe já ativo não muda nada, mas a validação regista-se). É None quando não se escreve
+    nada: nas recusadas e na revalidação (A-03).
+    """
+
+    resultado: str
+    motivo: str | None
+    alteracoes: dict | None
+    revalidacao: bool
+
+
+def decidir_validacao(bilhete, tipo, instante: datetime, ja_validado_na_viagem: bool) -> Decisao:
+    """RF-31, RF-34, A-03: decide a validação do bilhete no instante da utilização.
+
+    Ponto único da regra; não escreve nada. `bilhete` é None se o código não existe; `tipo` é o
+    tipo atual do bilhete (só se usa a validade, na primeira validação de um passe);
+    `ja_validado_na_viagem` diz se já há uma validação aceite deste bilhete nesta viagem e
+    data de serviço. A ordem é esta, e conta:
+
+    (a) código desconhecido: recusada, `inexistente`;
+    (b) já validado nesta viagem e data: aceite como revalidação (A-03), sem alterações. Vem
+        **antes** do esgotado e do expirado: um simples que acabou de ser validado fica
+        esgotado, e validá-lo outra vez na mesma viagem tem de continuar a ser aceite;
+    (c) instante anterior à compra: recusada, `antes_da_compra`;
+    (d) calcular_estado(bilhete, instante) esgotado ou expirado: recusada com esse motivo;
+    (e) aceite. Na primeira validação, primeira_validacao_em = instante; nos passes, a
+        validade começa aí (inicio_validade = instante, fim_validade = fim_da_validade do tipo
+        atual); nos bilhetes com viagens contadas, uma viagem a menos. A coluna estado nunca
+        se toca (o estado é sempre calculado).
+    """
+    if instante.tzinfo is None:
+        raise ValueError("instante sem fuso horário")
+    if bilhete is None:
+        return Decisao(RECUSADA, INEXISTENTE, None, False)
+    if ja_validado_na_viagem:
+        return Decisao(ACEITE, None, None, True)
+    if instante.astimezone(UTC) < bilhete["comprado_em"].astimezone(UTC):
+        return Decisao(RECUSADA, ANTES_DA_COMPRA, None, False)
+    estado = calcular_estado(bilhete, instante)
+    if estado in (ESGOTADO, EXPIRADO):
+        return Decisao(RECUSADA, estado, None, False)
+    alteracoes = {}
+    if bilhete["primeira_validacao_em"] is None:
+        alteracoes["primeira_validacao_em"] = instante
+        if not comeca_na_compra(bilhete["viagens_restantes"]):
+            alteracoes["inicio_validade"] = instante
+            alteracoes["fim_validade"] = fim_da_validade(
+                tipo["validade_tipo"], tipo["validade_minutos"], instante
+            )
+    if bilhete["viagens_restantes"] is not None:
+        alteracoes["viagens_restantes"] = bilhete["viagens_restantes"] - 1
+    return Decisao(ACEITE, None, alteracoes, False)
 
 
 def _em_lisboa(instante):
