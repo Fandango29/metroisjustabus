@@ -12,11 +12,13 @@ from app.envelope import instante_utc
 ORIGEM = "core"
 PERTURBACAO_ALTERADA = "PerturbacaoAlterada"
 REDE_ALTERADA = "RedeAlterada"
+HORARIO_ALTERADO = "HorarioAlterado"
 
 # Routing key de cada tipo de evento: <serviço>.<entidade>.<ação> (a ação vai em dados.acao)
 ROUTING_KEYS = {
     PERTURBACAO_ALTERADA: "core.perturbacao.alterada",
     REDE_ALTERADA: "core.rede.alterada",
+    HORARIO_ALTERADO: "core.horario.alterado",
 }
 
 ACOES = ("registada", "alterada", "encerrada")
@@ -24,6 +26,11 @@ ACOES = ("registada", "alterada", "encerrada")
 # RF-15, RF-16: ações do RedeAlterada; as de paragem levam paragem_id, as outras linha_id
 ACOES_PARAGEM = ("paragem_criada", "paragem_alterada", "paragem_desativada")
 ACOES_LINHA = ("linha_criada", "linha_alterada", "linha_desativada", "sequencia_alterada")
+
+# RF-17, RF-18: ações do HorarioAlterado
+ACOES_VIAGEM = ("viagem_criada", "viagem_alterada", "viagem_desativada")
+ACOES_TIPO_DIA = ("tipo_dia_criado", "tipo_dia_alterado")
+ACAO_EXCECAO = "excecao_definida"
 
 
 def perturbacao_alterada(acao: str, perturbacao) -> dict:
@@ -72,3 +79,34 @@ def rede_alterada(acao: str, ocorrido_em, *, paragem_id=None, linha_id=None, cam
         "campos": sorted(campos),
     }
     return envelope.novo(ORIGEM, REDE_ALTERADA, ocorrido_em, dados)
+
+
+def horario_alterado(
+    acao: str, ocorrido_em, *, viagem_id=None, linha_id=None, tipo_dia_id=None, data=None, campos=()
+) -> dict:
+    """RF-17, RF-18: envelope do HorarioAlterado para uma escrita dos horários pelo staff.
+
+    Lista fixa de dados (a ação, `viagem_id`, `linha_id`, `tipo_dia_id`, `data` e os nomes dos
+    campos escritos); os que não se aplicam à ação vão a null. As ações da viagem levam a
+    viagem, a linha e o tipo de dia; as do tipo de dia só o tipo de dia; a exceção do calendário
+    o tipo de dia e a data (`date`, escrita AAAA-MM-DD). Sem nomes, horas nem o sub.
+    """
+    if acao in ACOES_VIAGEM:
+        valido = None not in (viagem_id, linha_id, tipo_dia_id) and data is None
+    elif acao in ACOES_TIPO_DIA:
+        valido = tipo_dia_id is not None and None is viagem_id is linha_id is data
+    elif acao == ACAO_EXCECAO:
+        valido = tipo_dia_id is not None and data is not None and None is viagem_id is linha_id
+    else:
+        raise ValueError(f"Ação desconhecida: {acao}")
+    if not valido:
+        raise ValueError(f"IDs errados para a ação {acao}")
+    dados = {
+        "acao": acao,
+        "viagem_id": viagem_id,
+        "linha_id": linha_id,
+        "tipo_dia_id": tipo_dia_id,
+        "data": data.isoformat() if data is not None else None,
+        "campos": sorted(campos),
+    }
+    return envelope.novo(ORIGEM, HORARIO_ALTERADO, ocorrido_em, dados)

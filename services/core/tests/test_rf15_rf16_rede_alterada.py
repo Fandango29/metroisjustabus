@@ -22,6 +22,7 @@ def test_rf15_rf16_routing_keys_do_core():
     assert eventos.ROUTING_KEYS == {
         "PerturbacaoAlterada": "core.perturbacao.alterada",
         "RedeAlterada": "core.rede.alterada",
+        "HorarioAlterado": "core.horario.alterado",
     }
 
 
