@@ -193,7 +193,7 @@ def _contagens(base):
     return {tabela: base.valor(f"SELECT count(*) FROM {tabela}") for tabela in tabelas}
 
 
-def test_rnf18_scripts_02_a_04_voltam_a_correr_sem_duplicar(base):
+def test_rnf18_scripts_02_a_05_voltam_a_correr_sem_duplicar(base):
     antes = _contagens(base)
     scripts = {script.name: script for script in scripts_init_db()}
     with psycopg.connect(base.url, autocommit=True) as ligacao:
@@ -201,6 +201,7 @@ def test_rnf18_scripts_02_a_04_voltam_a_correr_sem_duplicar(base):
             "02-horarios-perturbacoes.sql",
             "03-linhas-ativas.sql",
             "04-paragens-ativas.sql",
+            "05-lotacao.sql",
         ):
             correr_script(ligacao, scripts[nome])
     assert _contagens(base) == antes

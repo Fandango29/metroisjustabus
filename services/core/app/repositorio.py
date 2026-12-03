@@ -1630,9 +1630,10 @@ _HORAS_E_PARAGENS = "As horas têm de ser uma por paragem da linha, pela ordem d
 
 _SQL_LINHA_PARA_PARTILHA = "SELECT id, ativa FROM linhas WHERE id = %s FOR SHARE"
 _SQL_NUMERO_DE_PARAGENS = "SELECT count(*) AS n FROM linha_paragens WHERE linha_id = %s"
-_COLUNAS_VIAGEM = "id, linha_id, tipo_dia_id, partida_min, ativa"
+_COLUNAS_VIAGEM = "id, linha_id, tipo_dia_id, partida_min, capacidade, ativa"
 _SQL_INSERIR_VIAGEM = (
-    "INSERT INTO viagens (id, linha_id, tipo_dia_id, partida_min) VALUES (%s, %s, %s, %s)"
+    "INSERT INTO viagens (id, linha_id, tipo_dia_id, partida_min, capacidade)"
+    " VALUES (%s, %s, %s, %s, %s)"
     " ON CONFLICT (id) DO NOTHING RETURNING " + _COLUNAS_VIAGEM
 )
 _SQL_INSERIR_HORA = (
@@ -1643,7 +1644,8 @@ _SQL_VIAGEM_PARA_ESCRITA = (
 )
 _SQL_HORAS_DA_VIAGEM = "SELECT minutos FROM viagem_horas WHERE viagem_id = %s ORDER BY ordem"
 _SQL_MUDAR_VIAGEM = (
-    "UPDATE viagens SET tipo_dia_id = %s, partida_min = %s WHERE id = %s RETURNING "
+    "UPDATE viagens SET tipo_dia_id = %s, partida_min = %s, capacidade = %s WHERE id = %s"
+    " RETURNING "
     + _COLUNAS_VIAGEM
 )
 _SQL_MUDAR_HORA = "UPDATE viagem_horas SET minutos = %s WHERE viagem_id = %s AND ordem = %s"
@@ -1658,6 +1660,7 @@ def _viagem_do_staff(viagem, horas) -> dict:
         "id": viagem["id"],
         "linha_id": viagem["linha_id"],
         "tipo_dia_id": viagem["tipo_dia_id"],
+        "capacidade": viagem["capacidade"],
         "ativa": viagem["ativa"],
         "horas": list(horas),
     }
@@ -1701,9 +1704,13 @@ def criar_viagem(nova):
 
     A linha e o tipo de dia têm de existir (DadosInvalidos), as horas têm de ser tantas como as
     paragens (DadosInvalidos), a linha tem de estar ativa e o ID de ser novo (Conflito). A
-    capacidade fica com o valor por omissão (RF-40 é da #93). Devolve a viagem com as horas.
+    capacidade (RF-40) é a dada pelo staff ou a por omissão (80). Devolve a viagem com as horas.
     """
     url = _url_base_dados()
+    capacidade = nova.get("capacidade", dados.CAPACIDADE_OMISSAO)
+    campos_novos = ["horas", "linha_id", "tipo_dia_id"]
+    if "capacidade" in nova:
+        campos_novos.insert(0, "capacidade")
     if not url:
         with _TRINCO_REDE:
             linha = next((li for li in dados.LINHAS if li["id"] == nova["linha_id"]), None)
@@ -1718,7 +1725,12 @@ def criar_viagem(nova):
             if any(v["id"] == nova["id"] for v in dados.VIAGENS):
                 raise Conflito(_VIAGEM_JA_EXISTE)
             viagem = _viagem_em_memoria_com(
-                {"id": nova["id"], "linha_id": linha["id"], "capacidade": 80, "ativa": True},
+                {
+                    "id": nova["id"],
+                    "linha_id": linha["id"],
+                    "capacidade": capacidade,
+                    "ativa": True,
+                },
                 nova["tipo_dia_id"],
                 nova["horas"],
             )
@@ -1728,7 +1740,7 @@ def criar_viagem(nova):
                 viagem_id=viagem["id"],
                 linha_id=viagem["linha_id"],
                 tipo_dia_id=viagem["tipo_dia_id"],
-                campos=["horas", "linha_id", "tipo_dia_id"],
+                campos=campos_novos,
             )
             _guardar_viagem_em_memoria(viagem)
         return _viagem_do_staff(viagem, nova["horas"])
@@ -1746,7 +1758,7 @@ def criar_viagem(nova):
             raise Conflito(_LINHA_INATIVA)
         viagem = ligacao.execute(
             _SQL_INSERIR_VIAGEM,
-            (nova["id"], linha["id"], nova["tipo_dia_id"], nova["horas"][0]),
+            (nova["id"], linha["id"], nova["tipo_dia_id"], nova["horas"][0], capacidade),
         ).fetchone()
         if viagem is None:
             raise Conflito(_VIAGEM_JA_EXISTE)
@@ -1761,7 +1773,7 @@ def criar_viagem(nova):
             viagem_id=viagem["id"],
             linha_id=viagem["linha_id"],
             tipo_dia_id=viagem["tipo_dia_id"],
-            campos=["horas", "linha_id", "tipo_dia_id"],
+            campos=campos_novos,
         )
     return _viagem_do_staff(viagem, nova["horas"])
 
@@ -1772,11 +1784,14 @@ def _campos_da_viagem(atual, horas_atuais, alteracoes) -> list[str]:
         campos.append("tipo_dia_id")
     if "horas" in alteracoes and alteracoes["horas"] != horas_atuais:
         campos.append("horas")
+    if "capacidade" in alteracoes and alteracoes["capacidade"] != atual["capacidade"]:
+        campos.append("capacidade")
     return campos
 
 
 def alterar_viagem(viagem_id: str, alteracoes):
-    """RF-17: muda o tipo de dia e/ou as horas (todas, de uma vez) de uma viagem ativa.
+    """RF-17, RF-40: muda o tipo de dia, as horas (todas, de uma vez) e/ou a capacidade de uma
+    viagem ativa.
 
     Devolve (viagem, se mudou); sem diferenças não escreve nem gera evento. Lança
     RecursoNaoEncontrado; DadosInvalidos (tipo de dia inexistente, horas em número diferente do
@@ -1806,6 +1821,7 @@ def alterar_viagem(viagem_id: str, alteracoes):
             viagem = _viagem_em_memoria_com(
                 atual, alteracoes.get("tipo_dia_id", atual["tipo_dia_id"]), horas
             )
+            viagem["capacidade"] = alteracoes.get("capacidade", atual["capacidade"])
             _depois_de_alterar_horario(
                 None,
                 "viagem_alterada",
@@ -1844,7 +1860,12 @@ def alterar_viagem(viagem_id: str, alteracoes):
         horas = alteracoes.get("horas", horas_atuais)
         viagem = ligacao.execute(
             _SQL_MUDAR_VIAGEM,
-            (alteracoes.get("tipo_dia_id", atual["tipo_dia_id"]), horas[0], viagem_id),
+            (
+                alteracoes.get("tipo_dia_id", atual["tipo_dia_id"]),
+                horas[0],
+                alteracoes.get("capacidade", atual["capacidade"]),
+                viagem_id,
+            ),
         ).fetchone()
         if "horas" in campos:
             with ligacao.cursor() as cursor:
@@ -1905,3 +1926,89 @@ def desativar_viagem(viagem_id: str):
             campos=["ativa"],
         )
     return _viagem_do_staff(viagem, horas), True
+
+
+# ---- Lotação (RF-41, RF-42, RF-44) ----
+
+_SQL_REGISTAR_EVENTO = (
+    "INSERT INTO eventos_processados (id_evento) VALUES (%s)"
+    " ON CONFLICT (id_evento) DO NOTHING RETURNING id_evento"
+)
+_SQL_VIAGEM_EXISTE = "SELECT 1 FROM viagens WHERE id = %s"
+_SQL_SOMAR_OCUPACAO = (
+    "INSERT INTO ocupacao_viagens (viagem_id, data_servico, ocupacao) VALUES (%s, %s, 1)"
+    " ON CONFLICT (viagem_id, data_servico)"
+    " DO UPDATE SET ocupacao = ocupacao_viagens.ocupacao + 1"
+)
+_SQL_CAPACIDADE_E_OCUPACAO = (
+    "SELECT v.capacidade, coalesce(o.ocupacao, 0) AS ocupacao FROM viagens v"
+    " LEFT JOIN ocupacao_viagens o ON o.viagem_id = v.id AND o.data_servico = %s"
+    " WHERE v.id = %s"
+)
+
+# Resultados de contar_validacao
+CONTADA = "contada"
+REPETIDA = "repetida"
+VIAGEM_DESCONHECIDA = "viagem_desconhecida"
+
+_TRINCO_LOTACAO = threading.Lock()
+
+
+def contar_validacao(id_evento: str, viagem_id: str, data_servico: date) -> str:
+    """RF-41, RF-44: conta uma validação aceite na ocupação da viagem nesse dia de serviço.
+
+    Numa só transação: regista o id_evento (ON CONFLICT DO NOTHING) e, só se a linha for nova,
+    soma 1 à ocupação (upsert). Devolve CONTADA, REPETIDA (o evento já tinha sido tratado: nada
+    muda) ou VIAGEM_DESCONHECIDA (o evento fica registado como tratado e a ocupação não muda).
+    O commit acontece à saída: quem consome só confirma a mensagem depois de esta função voltar.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_LOTACAO:
+            if id_evento in dados.EVENTOS_PROCESSADOS:
+                return REPETIDA
+            dados.EVENTOS_PROCESSADOS.add(id_evento)
+            if not any(v["id"] == viagem_id for v in dados.VIAGENS):
+                return VIAGEM_DESCONHECIDA
+            chave = (viagem_id, data_servico)
+            dados.OCUPACAO = {**dados.OCUPACAO, chave: dados.OCUPACAO.get(chave, 0) + 1}
+            return CONTADA
+    with psycopg.connect(url) as ligacao, ligacao.transaction():
+        if ligacao.execute(_SQL_REGISTAR_EVENTO, (id_evento,)).fetchone() is None:
+            return REPETIDA
+        if ligacao.execute(_SQL_VIAGEM_EXISTE, (viagem_id,)).fetchone() is None:
+            return VIAGEM_DESCONHECIDA
+        ligacao.execute(_SQL_SOMAR_OCUPACAO, (viagem_id, data_servico))
+        return CONTADA
+
+
+def obter_ocupacao(viagem_id: str, data_servico: date) -> dict:
+    """RF-42: capacidade, ocupação e lugares disponíveis de uma viagem num dia de serviço.
+
+    Viagem inexistente: RecursoNaoEncontrado. Uma viagem desativada consulta-se na mesma (nada se
+    apaga, A-15). `disponivel` nunca é negativo; a `percentagem` pode passar de 100 (a ocupação
+    é uma estimativa a partir das validações).
+    """
+    url = _url_base_dados()
+    if not url:
+        viagem = next((v for v in dados.VIAGENS if v["id"] == viagem_id), None)
+        if viagem is None:
+            raise RecursoNaoEncontrado(VIAGEM_NAO_ENCONTRADA)
+        capacidade = viagem["capacidade"]
+        ocupacao = dados.OCUPACAO.get((viagem_id, data_servico), 0)
+    else:
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            linha = ligacao.execute(
+                _SQL_CAPACIDADE_E_OCUPACAO, (data_servico, viagem_id)
+            ).fetchone()
+        if linha is None:
+            raise RecursoNaoEncontrado(VIAGEM_NAO_ENCONTRADA)
+        capacidade, ocupacao = linha["capacidade"], linha["ocupacao"]
+    return {
+        "viagem_id": viagem_id,
+        "data": data_servico.isoformat(),
+        "capacidade": capacidade,
+        "ocupacao": ocupacao,
+        "disponivel": max(0, capacidade - ocupacao),
+        "percentagem": round(ocupacao * 100 / capacidade, 1),
+    }

@@ -119,6 +119,7 @@ _FORMATO_DATA = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _FORMATO_HORA = re.compile(r"\d{2}:\d{2}", re.ASCII)
 MAX_DESCRICAO = 200  # VARCHAR(200)
 MAX_MINUTOS = 48 * 60 - 1  # 47:59 (A-17)
+MAX_CAPACIDADE = 2000  # RF-40
 
 _MENSAGEM_ID_HORARIO = "id inválido: usar de 1 a 20 letras, algarismos, - ou _"
 
@@ -182,23 +183,38 @@ def _ler_horas(valor) -> list[int]:
     return minutos
 
 
+def _ler_capacidade(valor) -> int:
+    """RF-40: inteiro de 1 a 2000 (um booleano, um decimal ou um texto não são inteiros)."""
+    if type(valor) is not int or not 1 <= valor <= MAX_CAPACIDADE:
+        raise DadosInvalidos(
+            f"capacidade inválida: usar um número inteiro de 1 a {MAX_CAPACIDADE}"
+        )
+    return valor
+
+
 def validar_viagem_nova(corpo: dict) -> dict:
-    """RF-17: {id, linha_id, tipo_dia_id, horas}; as horas vêm em minutos desde o início do dia
-    de serviço."""
-    _so_estes_campos(corpo, ("id", "linha_id", "tipo_dia_id", "horas"))
-    return {
+    """RF-17, RF-40: {id, linha_id, tipo_dia_id, horas, capacidade?}; as horas vêm em minutos
+    desde o início do dia de serviço. Sem capacidade, fica a por omissão (80)."""
+    capacidade = corpo.get("capacidade")
+    obrigatorios = ("id", "linha_id", "tipo_dia_id", "horas")
+    _so_estes_campos({c: v for c, v in corpo.items() if c != "capacidade"}, obrigatorios)
+    nova = {
         "id": _ler_id_horario(corpo["id"]),
         "linha_id": _ler_id(corpo["linha_id"]),
         "tipo_dia_id": _ler_id_horario(corpo["tipo_dia_id"]),
         "horas": _ler_horas(corpo["horas"]),
     }
+    if "capacidade" in corpo:
+        nova["capacidade"] = _ler_capacidade(capacidade)
+    return nova
 
 
 def validar_viagem_alteracoes(corpo: dict) -> dict:
-    """RF-17: {tipo_dia_id?, horas?}, pelo menos um; a linha da viagem não muda."""
-    if not corpo or any(campo not in ("tipo_dia_id", "horas") for campo in corpo):
+    """RF-17, RF-40: {tipo_dia_id?, horas?, capacidade?}, pelo menos um; a linha não muda."""
+    if not corpo or any(campo not in ("tipo_dia_id", "horas", "capacidade") for campo in corpo):
         raise DadosInvalidos(
-            "O pedido tem de ter pelo menos um dos campos tipo_dia_id e horas, e mais nenhum"
+            "O pedido tem de ter pelo menos um dos campos tipo_dia_id, horas e capacidade,"
+            " e mais nenhum"
         )
     if any(valor is None for valor in corpo.values()):
         raise DadosInvalidos("Os campos do pedido não podem ser nulos")
@@ -207,6 +223,8 @@ def validar_viagem_alteracoes(corpo: dict) -> dict:
         alteracoes["tipo_dia_id"] = _ler_id_horario(corpo["tipo_dia_id"])
     if "horas" in corpo:
         alteracoes["horas"] = _ler_horas(corpo["horas"])
+    if "capacidade" in corpo:
+        alteracoes["capacidade"] = _ler_capacidade(corpo["capacidade"])
     return alteracoes
 
 
@@ -230,6 +248,7 @@ def representacao_viagem(viagem) -> dict:
         "id": viagem["id"],
         "linha_id": viagem["linha_id"],
         "tipo_dia_id": viagem["tipo_dia_id"],
+        "capacidade": viagem["capacidade"],
         "ativa": viagem["ativa"],
         "horas": [f"{m // 60:02d}:{m % 60:02d}" for m in viagem["horas"]],
     }
