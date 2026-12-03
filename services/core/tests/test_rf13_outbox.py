@@ -148,8 +148,13 @@ def test_rf13_ocorrido_em_e_o_instante_da_escrita_em_utc():
 
 
 def test_rf13_routing_key_do_perturbacao_alterada():
-    """O relay (cópia partilhada) publica com eventos.ROUTING_KEYS: este é o valor do Core."""
-    assert eventos.ROUTING_KEYS == {"PerturbacaoAlterada": "core.perturbacao.alterada"}
+    """O relay (cópia partilhada) publica com eventos.ROUTING_KEYS: este é o valor do Core.
+
+    A lista completa das routing keys do Core está em test_rf15_rf16_rede_alterada.py.
+    """
+    assert eventos.ROUTING_KEYS["PerturbacaoAlterada"] == "core.perturbacao.alterada"
+    # O primeiro tipo é o que o test_relay.py (cópia partilhada) usa
+    assert next(iter(eventos.ROUTING_KEYS)) == "PerturbacaoAlterada"
 
 
 def test_rf13_acao_desconhecida_e_recusada():

@@ -1,5 +1,6 @@
 """Fixtures das rotas protegidas (RNF-09): JWKS falso e tokens assinados nos testes."""
 
+import copy
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,22 @@ from tests.tokens import EMISSOR, URL_JWKS, Emissor, jwk_publico, nova_chave
 def outbox_isolado(monkeypatch):
     """RF-13: cada teste começa com o outbox em memória vazio e numa lista própria."""
     monkeypatch.setattr(dados, "OUTBOX", [])
+
+
+@pytest.fixture(autouse=True)
+def rede_isolada(monkeypatch):
+    """RF-15, RF-16: cada teste começa com uma cópia própria da rede e dos horários de exemplo,
+    para as escritas em memória não passarem para outros testes."""
+    for nome in (
+        "LINHAS",
+        "PARAGENS",
+        "PARAGENS_POR_LINHA",
+        "VIAGENS",
+        "TIPOS_DIA",
+        "CALENDARIO_EXCECOES",
+        "DESCRICOES_EXCECOES",
+    ):
+        monkeypatch.setattr(dados, nome, copy.deepcopy(getattr(dados, nome)))
 
 
 @pytest.fixture(scope="session")

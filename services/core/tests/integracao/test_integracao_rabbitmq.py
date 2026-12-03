@@ -155,3 +155,37 @@ def test_rf13_duas_instancias_do_relay_nao_publicam_a_mesma_linha(base, fila, ur
     # As duas publicaram: houve mesmo concorrência
     assert all(instancia.publicador.publicadas > 0 for instancia in instancias)
     assert sum(instancia.publicador.publicadas for instancia in instancias) == quantas
+
+
+@pytest.fixture
+def fila_rede_e_horarios(url_broker):
+    """Fila de teste para o RedeAlterada e o HorarioAlterado (e mais nada do Core)."""
+    fila = apoio.FilaDeTeste(url_broker, "core.rede.*")
+    fila.canal.queue_bind(fila.nome, "metro.eventos", "core.horario.*")
+    yield fila
+    fila.fechar()
+
+
+def test_rf18_relay_publica_a_rede_alterada_e_o_horario_alterado(
+    base, fila_rede_e_horarios, url_broker
+):
+    repositorio.criar_paragem({"id": "P10", "nome": "Mercado"})
+    repositorio.criar_tipo_dia({"id": "verao", "nome": "Verão"})
+    relay = apoio.relay_de_teste(base.url, url_broker)
+    try:
+        relay.passo()
+        relay.passo()  # um segundo passo não volta a publicar
+    finally:
+        relay.publicador.fechar()
+    mensagens = fila_rede_e_horarios.receber(2)
+    assert fila_rede_e_horarios.vazia()
+    por_chave = {m.routing_key: (propriedades, corpo) for m, propriedades, corpo in mensagens}
+    assert set(por_chave) == {"core.rede.alterada", "core.horario.alterado"}
+    propriedades, corpo = por_chave["core.rede.alterada"]
+    assert propriedades.type == corpo["tipo"] == "RedeAlterada"
+    assert corpo["dados"]["acao"] == "paragem_criada"
+    propriedades, corpo = por_chave["core.horario.alterado"]
+    assert propriedades.type == corpo["tipo"] == "HorarioAlterado"
+    assert corpo["dados"]["acao"] == "tipo_dia_criado"
+    assert propriedades.message_id == corpo["id_evento"]
+    assert apoio.por_publicar(base.url) == []

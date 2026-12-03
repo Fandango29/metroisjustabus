@@ -18,6 +18,11 @@ def test_a15_linhas_de_exemplo_estao_ativas():
     assert all(linha["ativa"] is True for linha in dados.LINHAS)
 
 
+def test_rf15_paragens_de_exemplo_estao_ativas():
+    assert dados.PARAGENS
+    assert all(paragem["ativa"] is True for paragem in dados.PARAGENS)
+
+
 def test_rf03_paragens_das_linhas_existem_em_paragens():
     paragens = {p["id"]: p["nome"] for p in dados.PARAGENS}
     assert len(paragens) == len(dados.PARAGENS)

@@ -6,6 +6,7 @@ Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 
 import logging
 import os
+import threading
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -38,6 +39,22 @@ class PerturbacaoNaoEncontrada(Exception):
 
 class PerturbacaoEncerrada(Exception):
     """RF-11: a perturbação já está encerrada e não se altera (409)."""
+
+
+class RecursoNaoEncontrado(Exception):
+    """RF-15, RF-16: a paragem ou a linha não existe (404); a mensagem não repete o ID."""
+
+    def __init__(self, mensagem: str):
+        super().__init__(mensagem)
+        self.mensagem = mensagem
+
+
+class Conflito(Exception):
+    """RF-15, RF-16: a escrita choca com o estado da rede (409), p. ex. um ID que já existe."""
+
+    def __init__(self, mensagem: str):
+        super().__init__(mensagem)
+        self.mensagem = mensagem
 
 
 def _url_base_dados():
@@ -804,9 +821,10 @@ _SQL_TIRAR_PARAGENS = "DELETE FROM perturbacao_paragens_nao_servidas WHERE pertu
 _SQL_POR_PARAGEM = (
     "INSERT INTO perturbacao_paragens_nao_servidas (perturbacao_id, paragem_id) VALUES (%s, %s)"
 )
+# Uma paragem inativa conta como inexistente (RF-15): as perturbações novas não a referem
 _SQL_ELEMENTO_EXISTE = {
     "linha": "SELECT 1 FROM linhas WHERE id = %s",
-    "paragem": "SELECT 1 FROM paragens WHERE id = %s",
+    "paragem": "SELECT 1 FROM paragens WHERE id = %s AND ativa",
     "viagem": "SELECT 1 FROM viagens WHERE id = %s",
 }
 _SQL_PARAGENS_DO_AMBITO = {
@@ -820,7 +838,7 @@ _SQL_PARAGENS_DO_AMBITO = {
         WHERE vh.viagem_id = %s AND lp.paragem_id = ANY(%s)
     """,
 }
-_SQL_PARAGENS_EXISTENTES = "SELECT id AS paragem_id FROM paragens WHERE id = ANY(%s)"
+_SQL_PARAGENS_EXISTENTES = "SELECT id AS paragem_id FROM paragens WHERE id = ANY(%s) AND ativa"
 
 _MENSAGEM_ELEMENTO = {
     "linha": "A linha do âmbito não existe",
@@ -854,9 +872,13 @@ def _validar_coerencia(perturbacao) -> None:
 
 
 def _elemento_existe(ambito: str, elemento_id: str, ligacao) -> bool:
+    """O elemento existe; uma paragem só conta se estiver ativa (RF-15)."""
     if ligacao is None:
         fonte = {"linha": dados.LINHAS, "paragem": dados.PARAGENS, "viagem": dados.VIAGENS}
-        return any(elemento["id"] == elemento_id for elemento in fonte[ambito])
+        return any(
+            elemento["id"] == elemento_id and (ambito != "paragem" or elemento["ativa"])
+            for elemento in fonte[ambito]
+        )
     return ligacao.execute(_SQL_ELEMENTO_EXISTE[ambito], (elemento_id,)).fetchone() is not None
 
 
@@ -872,7 +894,7 @@ def _paragens_do_ambito(ambito: str, elemento_id, pedidas, ligacao) -> set:
             viagem = next(v for v in dados.VIAGENS if v["id"] == elemento_id)
             ids = {h["paragem_id"] for h in viagem["horas"]}
         else:
-            ids = {p["id"] for p in dados.PARAGENS}
+            ids = {p["id"] for p in dados.PARAGENS if p["ativa"]}
         return ids & set(pedidas)
     if ambito == "periodo":
         registos = ligacao.execute(_SQL_PARAGENS_EXISTENTES, (list(pedidas),)).fetchall()
@@ -910,6 +932,38 @@ def _depois_de_escrever(ligacao, acao: str, perturbacao) -> None:
 
 def _agora_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def _depois_de_alterar_rede(ligacao, acao: str, *, paragem_id=None, linha_id=None, campos=()):
+    """RF-15, RF-16: ponto único onde se escreve o evento RedeAlterada no outbox.
+
+    Como _depois_de_escrever: uma vez por escrita que muda a rede, dentro da transação e antes
+    do commit (`ligacao` None em memória). As escritas que não mudam nada não o chamam.
+    """
+    evento = eventos.rede_alterada(
+        acao, _agora_utc(), paragem_id=paragem_id, linha_id=linha_id, campos=campos
+    )
+    envelope.escrever_no_outbox(ligacao, evento)
+
+
+def _depois_de_alterar_horario(
+    ligacao, acao: str, *, viagem_id=None, linha_id=None, tipo_dia_id=None, data=None, campos=()
+):
+    """RF-17, RF-18: ponto único onde se escreve o evento HorarioAlterado no outbox.
+
+    Como _depois_de_alterar_rede: uma vez por escrita que muda os horários, dentro da transação
+    e antes do commit (`ligacao` None em memória). As que não mudam nada não o chamam.
+    """
+    evento = eventos.horario_alterado(
+        acao,
+        _agora_utc(),
+        viagem_id=viagem_id,
+        linha_id=linha_id,
+        tipo_dia_id=tipo_dia_id,
+        data=data,
+        campos=campos,
+    )
+    envelope.escrever_no_outbox(ligacao, evento)
 
 
 def _em_memoria(perturbacao_id: int):
@@ -1051,3 +1105,803 @@ def encerrar_perturbacao(perturbacao_id: int):
         perturbacao["paragens_nao_servidas"] = atual["paragens_nao_servidas"]
         _depois_de_escrever(ligacao, "encerrada", perturbacao)
     return perturbacao, True
+
+
+# Escrita da rede pelo staff (RF-15, RF-16)
+#
+# Cada escrita corre numa transação, com os trincos que garantem as regras entre recursos:
+# desativar uma paragem bloqueia-a (FOR UPDATE), e quem põe paragens numa sequência lê-as com
+# FOR SHARE; substituir a sequência bloqueia a linha (FOR UPDATE). Os nomes seguem "o último a
+# escrever ganha", como as perturbações. Cada escrita que muda a rede chama
+# _depois_de_alterar_rede antes do commit; as que não mudam nada (desativar de novo, o mesmo
+# nome) não escrevem nem geram evento. Nada se apaga: paragens e linhas desativam-se (A-15).
+# Em memória, um trinco do módulo faz o papel da transação.
+
+_TRINCO_REDE = threading.Lock()
+
+PARAGEM_NAO_ENCONTRADA = "Paragem não encontrada"
+_PARAGEM_JA_EXISTE = "Já existe uma paragem com esse ID"
+_PARAGEM_EM_LINHA_ATIVA = (
+    "A paragem está na sequência de uma linha ativa e não se desativa. Desativar é tirá-la da"
+    " rede de vez: um fecho temporário regista-se como perturbação (desvio com paragens não"
+    " servidas)"
+)
+
+_COLUNAS_PARAGEM = "id, nome, ativa"
+_SQL_INSERIR_PARAGEM = (
+    "INSERT INTO paragens (id, nome) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING"
+    " RETURNING " + _COLUNAS_PARAGEM
+)
+_SQL_PARAGEM_PARA_ESCRITA = "SELECT " + _COLUNAS_PARAGEM + " FROM paragens WHERE id = %s FOR UPDATE"
+_SQL_NOME_PARAGEM = "UPDATE paragens SET nome = %s WHERE id = %s RETURNING " + _COLUNAS_PARAGEM
+_SQL_DESATIVAR_PARAGEM = (
+    "UPDATE paragens SET ativa = FALSE WHERE id = %s RETURNING " + _COLUNAS_PARAGEM
+)
+_SQL_PARAGEM_EM_LINHA_ATIVA = """
+    SELECT 1
+    FROM linha_paragens lp
+    JOIN linhas l ON l.id = lp.linha_id
+    WHERE lp.paragem_id = %s AND l.ativa
+    LIMIT 1
+"""
+
+
+def _paragem_em_memoria(paragem_id: str):
+    paragem = next((p for p in dados.PARAGENS if p["id"] == paragem_id), None)
+    if paragem is None:
+        raise RecursoNaoEncontrado(PARAGEM_NAO_ENCONTRADA)
+    return paragem
+
+
+def _paragem_para_escrita(ligacao, paragem_id: str):
+    """Lê e bloqueia a paragem até ao fim da transação."""
+    paragem = ligacao.execute(_SQL_PARAGEM_PARA_ESCRITA, (paragem_id,)).fetchone()
+    if paragem is None:
+        raise RecursoNaoEncontrado(PARAGEM_NAO_ENCONTRADA)
+    return paragem
+
+
+def _substituir_paragem_em_memoria(paragem) -> None:
+    """Põe a paragem em listas novas, sem mexer nos dicionários que lá estão; o nome também
+    muda nas sequências das linhas (em memória, cada sequência guarda o nome)."""
+    dados.PARAGENS = [paragem if p["id"] == paragem["id"] else p for p in dados.PARAGENS]
+    dados.PARAGENS_POR_LINHA = {
+        linha_id: [
+            {**p, "nome": paragem["nome"]} if p["id"] == paragem["id"] else p for p in sequencia
+        ]
+        for linha_id, sequencia in dados.PARAGENS_POR_LINHA.items()
+    }
+
+
+def criar_paragem(nova):
+    """RF-15: cria uma paragem ativa com o id e o nome dados; um id que já existe dá Conflito."""
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            if any(p["id"] == nova["id"] for p in dados.PARAGENS):
+                raise Conflito(_PARAGEM_JA_EXISTE)
+            paragem = {"id": nova["id"], "nome": nova["nome"], "ativa": True}
+            _depois_de_alterar_rede(
+                None, "paragem_criada", paragem_id=paragem["id"], campos=["nome"]
+            )
+            dados.PARAGENS = [*dados.PARAGENS, paragem]
+        return paragem
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        # ON CONFLICT: dois pedidos com o mesmo id ao mesmo tempo dão um 201 e um 409, sem 500
+        paragem = ligacao.execute(_SQL_INSERIR_PARAGEM, (nova["id"], nova["nome"])).fetchone()
+        if paragem is None:
+            raise Conflito(_PARAGEM_JA_EXISTE)
+        _depois_de_alterar_rede(
+            ligacao, "paragem_criada", paragem_id=paragem["id"], campos=["nome"]
+        )
+    return paragem
+
+
+def alterar_paragem(paragem_id: str, alteracoes):
+    """RF-15: muda o nome da paragem (também de uma inativa: não a reativa).
+
+    Devolve (paragem, se mudou); o mesmo nome não escreve nem gera evento. Lança
+    RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _paragem_em_memoria(paragem_id)
+            if atual["nome"] == alteracoes["nome"]:
+                return atual, False
+            paragem = {**atual, "nome": alteracoes["nome"]}
+            _depois_de_alterar_rede(
+                None, "paragem_alterada", paragem_id=paragem_id, campos=["nome"]
+            )
+            _substituir_paragem_em_memoria(paragem)
+        return paragem, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = _paragem_para_escrita(ligacao, paragem_id)
+        if atual["nome"] == alteracoes["nome"]:
+            return atual, False
+        paragem = ligacao.execute(_SQL_NOME_PARAGEM, (alteracoes["nome"], paragem_id)).fetchone()
+        _depois_de_alterar_rede(ligacao, "paragem_alterada", paragem_id=paragem_id, campos=["nome"])
+    return paragem, True
+
+
+def desativar_paragem(paragem_id: str):
+    """RF-15: desativa a paragem (nunca a apaga, A-15); devolve (paragem, se mudou).
+
+    Desativar uma já inativa não muda nada (idempotente, RNF-03). Uma paragem na sequência de
+    uma linha ativa dá Conflito (pressuposto novo da #91). Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _paragem_em_memoria(paragem_id)
+            if not atual["ativa"]:
+                return atual, False
+            if any(
+                linha["ativa"]
+                and any(p["id"] == paragem_id for p in dados.PARAGENS_POR_LINHA[linha["id"]])
+                for linha in dados.LINHAS
+            ):
+                raise Conflito(_PARAGEM_EM_LINHA_ATIVA)
+            paragem = {**atual, "ativa": False}
+            _depois_de_alterar_rede(
+                None, "paragem_desativada", paragem_id=paragem_id, campos=["ativa"]
+            )
+            _substituir_paragem_em_memoria(paragem)
+        return paragem, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        # Depois do FOR UPDATE, nenhuma sequência nova a pode incluir (lêem-na com FOR SHARE), e
+        # esta consulta já vê as sequências confirmadas enquanto se esperava pelo trinco
+        atual = _paragem_para_escrita(ligacao, paragem_id)
+        if not atual["ativa"]:
+            return atual, False
+        if ligacao.execute(_SQL_PARAGEM_EM_LINHA_ATIVA, (paragem_id,)).fetchone() is not None:
+            raise Conflito(_PARAGEM_EM_LINHA_ATIVA)
+        paragem = ligacao.execute(_SQL_DESATIVAR_PARAGEM, (paragem_id,)).fetchone()
+        _depois_de_alterar_rede(
+            ligacao, "paragem_desativada", paragem_id=paragem_id, campos=["ativa"]
+        )
+    return paragem, True
+
+
+LINHA_NAO_ENCONTRADA = "Linha não encontrada"
+_LINHA_JA_EXISTE = "Já existe uma linha com esse ID"
+_PARAGENS_DA_SEQUENCIA = "As paragens da sequência têm de existir e estar ativas"
+_SEQUENCIA_COM_VIAGENS = (
+    "A linha já tem viagens e a sequência das paragens já não se muda: as horas das viagens"
+    " estão guardadas pela ordem das paragens. Um percurso novo é uma linha nova (e esta"
+    " desativa-se)"
+)
+
+_COLUNAS_LINHA = "id, nome, ativa"
+_SQL_INSERIR_LINHA = (
+    "INSERT INTO linhas (id, nome) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING"
+    " RETURNING " + _COLUNAS_LINHA
+)
+_SQL_LINHA_PARA_ESCRITA = "SELECT " + _COLUNAS_LINHA + " FROM linhas WHERE id = %s FOR UPDATE"
+_SQL_NOME_LINHA = "UPDATE linhas SET nome = %s WHERE id = %s RETURNING " + _COLUNAS_LINHA
+_SQL_DESATIVAR_LINHA = "UPDATE linhas SET ativa = FALSE WHERE id = %s RETURNING " + _COLUNAS_LINHA
+# FOR SHARE: enquanto a transação durar, nenhuma destas paragens se desativa (FOR UPDATE)
+_SQL_PARAGENS_PARA_SEQUENCIA = (
+    "SELECT id, nome, ativa FROM paragens WHERE id = ANY(%s) ORDER BY id FOR SHARE"
+)
+_SQL_SEQUENCIA = """
+    SELECT p.id, p.nome, lp.ordem
+    FROM linha_paragens lp
+    JOIN paragens p ON p.id = lp.paragem_id
+    WHERE lp.linha_id = %s
+    ORDER BY lp.ordem
+"""
+_SQL_LINHA_TEM_VIAGENS = "SELECT 1 FROM viagens WHERE linha_id = %s LIMIT 1"
+_SQL_TIRAR_SEQUENCIA = "DELETE FROM linha_paragens WHERE linha_id = %s"
+_SQL_POR_NA_SEQUENCIA = (
+    "INSERT INTO linha_paragens (linha_id, paragem_id, ordem) VALUES (%s, %s, %s)"
+)
+
+
+def _sequencia(ids, paragens) -> list:
+    """A sequência {id, nome, ordem} pela ordem pedida (ordem = posição, de 1 a n).
+
+    `paragens` são as encontradas, por ID; uma em falta ou inativa dá DadosInvalidos (422).
+    """
+    if any(i not in paragens or not paragens[i]["ativa"] for i in ids):
+        raise DadosInvalidos(_PARAGENS_DA_SEQUENCIA)
+    return [
+        {"id": i, "nome": paragens[i]["nome"], "ordem": ordem} for ordem, i in enumerate(ids, 1)
+    ]
+
+
+def _sequencia_na_base(ligacao, ids) -> list:
+    """Lê as paragens pedidas com FOR SHARE, dentro da transação, e monta a sequência."""
+    registos = ligacao.execute(_SQL_PARAGENS_PARA_SEQUENCIA, (list(ids),)).fetchall()
+    return _sequencia(ids, {registo["id"]: registo for registo in registos})
+
+
+def _escrever_sequencia(ligacao, linha_id: str, sequencia, substituir: bool) -> None:
+    """Escreve a sequência; ao substituir, tira primeiro a anterior (só sem viagens: a FK
+    das horas das viagens recusava apagar uma ordem que uma viagem usa)."""
+    if substituir:
+        ligacao.execute(_SQL_TIRAR_SEQUENCIA, (linha_id,))
+    with ligacao.cursor() as cursor:
+        cursor.executemany(
+            _SQL_POR_NA_SEQUENCIA, [(linha_id, p["id"], p["ordem"]) for p in sequencia]
+        )
+
+
+def _linha_em_memoria(linha_id: str):
+    linha = next((li for li in dados.LINHAS if li["id"] == linha_id), None)
+    if linha is None:
+        raise RecursoNaoEncontrado(LINHA_NAO_ENCONTRADA)
+    return linha
+
+
+def _com_sequencia_em_memoria(linha):
+    return {**linha, "paragens": [dict(p) for p in dados.PARAGENS_POR_LINHA[linha["id"]]]}
+
+
+def _linha_para_escrita(ligacao, linha_id: str):
+    """Lê e bloqueia a linha até ao fim da transação."""
+    linha = ligacao.execute(_SQL_LINHA_PARA_ESCRITA, (linha_id,)).fetchone()
+    if linha is None:
+        raise RecursoNaoEncontrado(LINHA_NAO_ENCONTRADA)
+    return linha
+
+
+def _com_sequencia(ligacao, linha):
+    return {**linha, "paragens": ligacao.execute(_SQL_SEQUENCIA, (linha["id"],)).fetchall()}
+
+
+def _guardar_linha_em_memoria(linha, sequencia=None) -> None:
+    """Põe a linha (e a sequência, se vier) em listas novas, sem mexer nas que lá estão."""
+    outras = [li for li in dados.LINHAS if li["id"] != linha["id"]]
+    dados.LINHAS = sorted([*outras, linha], key=lambda li: li["id"])
+    if sequencia is not None:
+        dados.PARAGENS_POR_LINHA = {**dados.PARAGENS_POR_LINHA, linha["id"]: sequencia}
+
+
+def criar_linha(nova):
+    """RF-16: cria uma linha ativa com o id, o nome e a sequência das paragens.
+
+    As paragens têm de existir e estar ativas (DadosInvalidos); um id que já existe dá
+    Conflito. Devolve a linha com a sequência.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            sequencia = _sequencia(nova["paragens"], {p["id"]: p for p in dados.PARAGENS})
+            if any(li["id"] == nova["id"] for li in dados.LINHAS):
+                raise Conflito(_LINHA_JA_EXISTE)
+            linha = {"id": nova["id"], "nome": nova["nome"], "ativa": True}
+            _depois_de_alterar_rede(
+                None, "linha_criada", linha_id=linha["id"], campos=["nome", "paragens"]
+            )
+            _guardar_linha_em_memoria(linha, sequencia)
+        return {**linha, "paragens": sequencia}
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        sequencia = _sequencia_na_base(ligacao, nova["paragens"])
+        linha = ligacao.execute(_SQL_INSERIR_LINHA, (nova["id"], nova["nome"])).fetchone()
+        if linha is None:
+            raise Conflito(_LINHA_JA_EXISTE)
+        _escrever_sequencia(ligacao, linha["id"], sequencia, False)
+        _depois_de_alterar_rede(
+            ligacao, "linha_criada", linha_id=linha["id"], campos=["nome", "paragens"]
+        )
+    return {**linha, "paragens": sequencia}
+
+
+def alterar_linha(linha_id: str, alteracoes):
+    """RF-16: muda o nome da linha (também de uma inativa: não a reativa).
+
+    Devolve (linha com a sequência, se mudou); o mesmo nome não escreve nem gera evento.
+    Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _linha_em_memoria(linha_id)
+            if atual["nome"] == alteracoes["nome"]:
+                return _com_sequencia_em_memoria(atual), False
+            linha = {**atual, "nome": alteracoes["nome"]}
+            _depois_de_alterar_rede(None, "linha_alterada", linha_id=linha_id, campos=["nome"])
+            _guardar_linha_em_memoria(linha)
+        return _com_sequencia_em_memoria(linha), True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = _linha_para_escrita(ligacao, linha_id)
+        if atual["nome"] == alteracoes["nome"]:
+            return _com_sequencia(ligacao, atual), False
+        linha = ligacao.execute(_SQL_NOME_LINHA, (alteracoes["nome"], linha_id)).fetchone()
+        _depois_de_alterar_rede(ligacao, "linha_alterada", linha_id=linha_id, campos=["nome"])
+        return _com_sequencia(ligacao, linha), True
+
+
+def desativar_linha(linha_id: str):
+    """RF-16, A-15: desativa a linha (nunca a apaga); devolve (linha com a sequência, se mudou).
+
+    Desativar uma já inativa não muda nada (idempotente, RNF-03). As viagens ficam como estão:
+    as consultas já não mostram as de linhas inativas. Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _linha_em_memoria(linha_id)
+            if not atual["ativa"]:
+                return _com_sequencia_em_memoria(atual), False
+            linha = {**atual, "ativa": False}
+            _depois_de_alterar_rede(None, "linha_desativada", linha_id=linha_id, campos=["ativa"])
+            _guardar_linha_em_memoria(linha)
+        return _com_sequencia_em_memoria(linha), True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = _linha_para_escrita(ligacao, linha_id)
+        if not atual["ativa"]:
+            return _com_sequencia(ligacao, atual), False
+        linha = ligacao.execute(_SQL_DESATIVAR_LINHA, (linha_id,)).fetchone()
+        _depois_de_alterar_rede(ligacao, "linha_desativada", linha_id=linha_id, campos=["ativa"])
+        return _com_sequencia(ligacao, linha), True
+
+
+def substituir_sequencia(linha_id: str, ids):
+    """RF-16: substitui a sequência das paragens da linha, numa só transação.
+
+    A ordem de cada paragem é a sua posição na lista. As paragens têm de existir e estar ativas
+    (DadosInvalidos). A mesma sequência não muda nada (devolve mudou False, sem evento). Uma
+    linha com viagens, ativas ou inativas, dá Conflito (pressuposto novo da #91): as horas das
+    viagens estão guardadas pela ordem. Devolve (linha com a sequência, se mudou).
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _linha_em_memoria(linha_id)
+            sequencia = _sequencia(ids, {p["id"]: p for p in dados.PARAGENS})
+            if [p["id"] for p in dados.PARAGENS_POR_LINHA[linha_id]] == list(ids):
+                return _com_sequencia_em_memoria(atual), False
+            if any(v["linha_id"] == linha_id for v in dados.VIAGENS):
+                raise Conflito(_SEQUENCIA_COM_VIAGENS)
+            _depois_de_alterar_rede(
+                None, "sequencia_alterada", linha_id=linha_id, campos=["paragens"]
+            )
+            _guardar_linha_em_memoria(atual, sequencia)
+        return {**atual, "paragens": sequencia}, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        # FOR UPDATE na linha: quem cria uma viagem ou muda as horas lê-a com FOR SHARE (#91,
+        # parte B), por isso a verificação das viagens abaixo não fica desatualizada
+        atual = _linha_para_escrita(ligacao, linha_id)
+        sequencia = _sequencia_na_base(ligacao, ids)
+        anterior = ligacao.execute(_SQL_SEQUENCIA, (linha_id,)).fetchall()
+        if [p["id"] for p in anterior] == list(ids):
+            return {**atual, "paragens": anterior}, False
+        if ligacao.execute(_SQL_LINHA_TEM_VIAGENS, (linha_id,)).fetchone() is not None:
+            raise Conflito(_SEQUENCIA_COM_VIAGENS)
+        _escrever_sequencia(ligacao, linha_id, sequencia, True)
+        _depois_de_alterar_rede(
+            ligacao, "sequencia_alterada", linha_id=linha_id, campos=["paragens"]
+        )
+    return {**atual, "paragens": sequencia}, True
+
+
+# Escrita dos horários pelo staff (RF-17, RF-18): como a da rede, cada escrita numa transação
+# (em memória, sob o _TRINCO_REDE), publicada logo ("publicada" = transação confirmada) com um
+# HorarioAlterado no outbox. As que não mudam nada não escrevem nem geram evento. Nada se apaga.
+
+TIPO_DIA_NAO_ENCONTRADO = "Tipo de dia não encontrado"
+_TIPO_DIA_JA_EXISTE = "Já existe um tipo de dia com esse ID"
+_TIPO_DIA_INEXISTENTE = "O tipo de dia não existe"
+
+_SQL_INSERIR_TIPO_DIA = (
+    "INSERT INTO tipos_dia (id, nome) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING"
+    " RETURNING id, nome"
+)
+_SQL_TIPO_DIA_PARA_ESCRITA = "SELECT id, nome FROM tipos_dia WHERE id = %s FOR UPDATE"
+_SQL_NOME_TIPO_DIA = "UPDATE tipos_dia SET nome = %s WHERE id = %s RETURNING id, nome"
+# FOR SHARE: enquanto a transação durar, o tipo de dia não muda de ID nem desaparece
+_SQL_TIPO_DIA_EXISTE = "SELECT id FROM tipos_dia WHERE id = %s FOR SHARE"
+_SQL_EXCECAO_PARA_ESCRITA = (
+    "SELECT tipo_dia_id, descricao FROM calendario_excecoes WHERE data = %s FOR UPDATE"
+)
+_SQL_DEFINIR_EXCECAO = """
+    INSERT INTO calendario_excecoes (data, tipo_dia_id, descricao) VALUES (%s, %s, %s)
+    ON CONFLICT (data) DO UPDATE SET tipo_dia_id = EXCLUDED.tipo_dia_id,
+                                     descricao = EXCLUDED.descricao
+"""
+
+
+def _tipo_dia_em_memoria(tipo_dia_id: str):
+    tipo = next((t for t in dados.TIPOS_DIA if t["id"] == tipo_dia_id), None)
+    if tipo is None:
+        raise RecursoNaoEncontrado(TIPO_DIA_NAO_ENCONTRADO)
+    return tipo
+
+
+def criar_tipo_dia(novo):
+    """RF-17: cria um tipo de dia com o id e o nome dados; um id que já existe dá Conflito."""
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            if any(t["id"] == novo["id"] for t in dados.TIPOS_DIA):
+                raise Conflito(_TIPO_DIA_JA_EXISTE)
+            tipo = {"id": novo["id"], "nome": novo["nome"]}
+            _depois_de_alterar_horario(
+                None, "tipo_dia_criado", tipo_dia_id=tipo["id"], campos=["nome"]
+            )
+            dados.TIPOS_DIA = [*dados.TIPOS_DIA, tipo]
+        return tipo
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        tipo = ligacao.execute(_SQL_INSERIR_TIPO_DIA, (novo["id"], novo["nome"])).fetchone()
+        if tipo is None:
+            raise Conflito(_TIPO_DIA_JA_EXISTE)
+        _depois_de_alterar_horario(
+            ligacao, "tipo_dia_criado", tipo_dia_id=tipo["id"], campos=["nome"]
+        )
+    return tipo
+
+
+def alterar_tipo_dia(tipo_dia_id: str, alteracoes):
+    """RF-17: muda o nome do tipo de dia; devolve (tipo de dia, se mudou).
+
+    O mesmo nome não escreve nem gera evento. Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _tipo_dia_em_memoria(tipo_dia_id)
+            if atual["nome"] == alteracoes["nome"]:
+                return atual, False
+            tipo = {**atual, "nome": alteracoes["nome"]}
+            _depois_de_alterar_horario(
+                None, "tipo_dia_alterado", tipo_dia_id=tipo_dia_id, campos=["nome"]
+            )
+            dados.TIPOS_DIA = [tipo if t["id"] == tipo_dia_id else t for t in dados.TIPOS_DIA]
+        return tipo, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = ligacao.execute(_SQL_TIPO_DIA_PARA_ESCRITA, (tipo_dia_id,)).fetchone()
+        if atual is None:
+            raise RecursoNaoEncontrado(TIPO_DIA_NAO_ENCONTRADO)
+        if atual["nome"] == alteracoes["nome"]:
+            return atual, False
+        tipo = ligacao.execute(_SQL_NOME_TIPO_DIA, (alteracoes["nome"], tipo_dia_id)).fetchone()
+        _depois_de_alterar_horario(
+            ligacao, "tipo_dia_alterado", tipo_dia_id=tipo_dia_id, campos=["nome"]
+        )
+    return tipo, True
+
+
+def _campos_da_excecao(anterior, nova) -> list[str]:
+    """Os campos da exceção que mudam; todos se ainda não havia exceção nessa data."""
+    if anterior is None:
+        return ["tipo_dia_id", "descricao"]
+    return [campo for campo in ("tipo_dia_id", "descricao") if anterior[campo] != nova[campo]]
+
+
+def definir_excecao(data: date, nova):
+    """RF-17, A-07: cria ou substitui a exceção do calendário dessa data.
+
+    Devolve (exceção, se mudou); a mesma exceção não escreve nem gera evento. Um tipo de dia que
+    não existe dá DadosInvalidos. Nada se apaga: corrige-se com outro pedido.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            if not any(t["id"] == nova["tipo_dia_id"] for t in dados.TIPOS_DIA):
+                raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+            tipo_antes = dados.CALENDARIO_EXCECOES.get(data)
+            anterior = (
+                None
+                if tipo_antes is None
+                else {
+                    "tipo_dia_id": tipo_antes,
+                    "descricao": dados.DESCRICOES_EXCECOES.get(data),
+                }
+            )
+            campos = _campos_da_excecao(anterior, nova)
+            if campos:
+                _depois_de_alterar_horario(
+                    None,
+                    "excecao_definida",
+                    tipo_dia_id=nova["tipo_dia_id"],
+                    data=data,
+                    campos=campos,
+                )
+                dados.CALENDARIO_EXCECOES = {**dados.CALENDARIO_EXCECOES, data: nova["tipo_dia_id"]}
+                dados.DESCRICOES_EXCECOES = {**dados.DESCRICOES_EXCECOES, data: nova["descricao"]}
+        return dict(nova), bool(campos)
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        if ligacao.execute(_SQL_TIPO_DIA_EXISTE, (nova["tipo_dia_id"],)).fetchone() is None:
+            raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+        anterior = ligacao.execute(_SQL_EXCECAO_PARA_ESCRITA, (data,)).fetchone()
+        campos = _campos_da_excecao(anterior, nova)
+        if campos:
+            ligacao.execute(
+                _SQL_DEFINIR_EXCECAO, (data, nova["tipo_dia_id"], nova["descricao"])
+            )
+            _depois_de_alterar_horario(
+                ligacao,
+                "excecao_definida",
+                tipo_dia_id=nova["tipo_dia_id"],
+                data=data,
+                campos=campos,
+            )
+    return dict(nova), bool(campos)
+
+
+VIAGEM_NAO_ENCONTRADA = "Viagem não encontrada"
+_VIAGEM_JA_EXISTE = "Já existe uma viagem com esse ID"
+_LINHA_INEXISTENTE = "A linha não existe"
+_LINHA_INATIVA = "A linha está desativada: as suas viagens já não se criam nem se mudam"
+_VIAGEM_INATIVA = "A viagem está desativada e já não se altera"
+_HORAS_E_PARAGENS = "As horas têm de ser uma por paragem da linha, pela ordem da sequência"
+
+_SQL_LINHA_PARA_PARTILHA = "SELECT id, ativa FROM linhas WHERE id = %s FOR SHARE"
+_SQL_NUMERO_DE_PARAGENS = "SELECT count(*) AS n FROM linha_paragens WHERE linha_id = %s"
+_COLUNAS_VIAGEM = "id, linha_id, tipo_dia_id, partida_min, ativa"
+_SQL_INSERIR_VIAGEM = (
+    "INSERT INTO viagens (id, linha_id, tipo_dia_id, partida_min) VALUES (%s, %s, %s, %s)"
+    " ON CONFLICT (id) DO NOTHING RETURNING " + _COLUNAS_VIAGEM
+)
+_SQL_INSERIR_HORA = (
+    "INSERT INTO viagem_horas (viagem_id, linha_id, ordem, minutos) VALUES (%s, %s, %s, %s)"
+)
+_SQL_VIAGEM_PARA_ESCRITA = (
+    "SELECT " + _COLUNAS_VIAGEM + " FROM viagens WHERE id = %s FOR UPDATE"
+)
+_SQL_HORAS_DA_VIAGEM = "SELECT minutos FROM viagem_horas WHERE viagem_id = %s ORDER BY ordem"
+_SQL_MUDAR_VIAGEM = (
+    "UPDATE viagens SET tipo_dia_id = %s, partida_min = %s WHERE id = %s RETURNING "
+    + _COLUNAS_VIAGEM
+)
+_SQL_MUDAR_HORA = "UPDATE viagem_horas SET minutos = %s WHERE viagem_id = %s AND ordem = %s"
+_SQL_DESATIVAR_VIAGEM = (
+    "UPDATE viagens SET ativa = FALSE WHERE id = %s RETURNING " + _COLUNAS_VIAGEM
+)
+
+
+def _viagem_do_staff(viagem, horas) -> dict:
+    """A viagem como o staff a vê, com as horas (minutos desde o início do dia) pela ordem."""
+    return {
+        "id": viagem["id"],
+        "linha_id": viagem["linha_id"],
+        "tipo_dia_id": viagem["tipo_dia_id"],
+        "ativa": viagem["ativa"],
+        "horas": list(horas),
+    }
+
+
+def _horas_da_viagem_em_memoria(viagem) -> list[int]:
+    return [h["minutos"] for h in sorted(viagem["horas"], key=lambda h: h["ordem"])]
+
+
+def _viagem_em_memoria(viagem_id: str):
+    viagem = next((v for v in dados.VIAGENS if v["id"] == viagem_id), None)
+    if viagem is None:
+        raise RecursoNaoEncontrado(VIAGEM_NAO_ENCONTRADA)
+    return viagem
+
+
+def _guardar_viagem_em_memoria(viagem) -> None:
+    """Põe a viagem numa lista nova (acrescenta ou substitui), sem mexer na que lá está."""
+    if any(v["id"] == viagem["id"] for v in dados.VIAGENS):
+        dados.VIAGENS = [viagem if v["id"] == viagem["id"] else v for v in dados.VIAGENS]
+    else:
+        dados.VIAGENS = [*dados.VIAGENS, viagem]
+
+
+def _viagem_em_memoria_com(viagem, tipo_dia_id, horas):
+    """A viagem com o tipo de dia e as horas (minutos), nas paragens da sequência da linha."""
+    paragens = dados.PARAGENS_POR_LINHA[viagem["linha_id"]]
+    return {
+        **viagem,
+        "tipo_dia_id": tipo_dia_id,
+        "partida_min": horas[0],
+        "horas": [
+            {"paragem_id": p["id"], "ordem": p["ordem"], "minutos": m}
+            for p, m in zip(paragens, horas, strict=True)
+        ],
+    }
+
+
+def criar_viagem(nova):
+    """RF-17: cria uma viagem ativa na linha, com uma hora por paragem da sequência.
+
+    A linha e o tipo de dia têm de existir (DadosInvalidos), as horas têm de ser tantas como as
+    paragens (DadosInvalidos), a linha tem de estar ativa e o ID de ser novo (Conflito). A
+    capacidade fica com o valor por omissão (RF-40 é da #93). Devolve a viagem com as horas.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            linha = next((li for li in dados.LINHAS if li["id"] == nova["linha_id"]), None)
+            if linha is None:
+                raise DadosInvalidos(_LINHA_INEXISTENTE)
+            if not any(t["id"] == nova["tipo_dia_id"] for t in dados.TIPOS_DIA):
+                raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+            if len(nova["horas"]) != len(dados.PARAGENS_POR_LINHA[linha["id"]]):
+                raise DadosInvalidos(_HORAS_E_PARAGENS)
+            if not linha["ativa"]:
+                raise Conflito(_LINHA_INATIVA)
+            if any(v["id"] == nova["id"] for v in dados.VIAGENS):
+                raise Conflito(_VIAGEM_JA_EXISTE)
+            viagem = _viagem_em_memoria_com(
+                {"id": nova["id"], "linha_id": linha["id"], "capacidade": 80, "ativa": True},
+                nova["tipo_dia_id"],
+                nova["horas"],
+            )
+            _depois_de_alterar_horario(
+                None,
+                "viagem_criada",
+                viagem_id=viagem["id"],
+                linha_id=viagem["linha_id"],
+                tipo_dia_id=viagem["tipo_dia_id"],
+                campos=["horas", "linha_id", "tipo_dia_id"],
+            )
+            _guardar_viagem_em_memoria(viagem)
+        return _viagem_do_staff(viagem, nova["horas"])
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        # FOR SHARE na linha: a sequência não se substitui enquanto esta viagem se cria
+        linha = ligacao.execute(_SQL_LINHA_PARA_PARTILHA, (nova["linha_id"],)).fetchone()
+        if linha is None:
+            raise DadosInvalidos(_LINHA_INEXISTENTE)
+        if ligacao.execute(_SQL_TIPO_DIA_EXISTE, (nova["tipo_dia_id"],)).fetchone() is None:
+            raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+        paragens = ligacao.execute(_SQL_NUMERO_DE_PARAGENS, (linha["id"],)).fetchone()["n"]
+        if len(nova["horas"]) != paragens:
+            raise DadosInvalidos(_HORAS_E_PARAGENS)
+        if not linha["ativa"]:
+            raise Conflito(_LINHA_INATIVA)
+        viagem = ligacao.execute(
+            _SQL_INSERIR_VIAGEM,
+            (nova["id"], linha["id"], nova["tipo_dia_id"], nova["horas"][0]),
+        ).fetchone()
+        if viagem is None:
+            raise Conflito(_VIAGEM_JA_EXISTE)
+        with ligacao.cursor() as cursor:
+            cursor.executemany(
+                _SQL_INSERIR_HORA,
+                [(viagem["id"], linha["id"], ordem, m) for ordem, m in enumerate(nova["horas"], 1)],
+            )
+        _depois_de_alterar_horario(
+            ligacao,
+            "viagem_criada",
+            viagem_id=viagem["id"],
+            linha_id=viagem["linha_id"],
+            tipo_dia_id=viagem["tipo_dia_id"],
+            campos=["horas", "linha_id", "tipo_dia_id"],
+        )
+    return _viagem_do_staff(viagem, nova["horas"])
+
+
+def _campos_da_viagem(atual, horas_atuais, alteracoes) -> list[str]:
+    campos = []
+    if "tipo_dia_id" in alteracoes and alteracoes["tipo_dia_id"] != atual["tipo_dia_id"]:
+        campos.append("tipo_dia_id")
+    if "horas" in alteracoes and alteracoes["horas"] != horas_atuais:
+        campos.append("horas")
+    return campos
+
+
+def alterar_viagem(viagem_id: str, alteracoes):
+    """RF-17: muda o tipo de dia e/ou as horas (todas, de uma vez) de uma viagem ativa.
+
+    Devolve (viagem, se mudou); sem diferenças não escreve nem gera evento. Lança
+    RecursoNaoEncontrado; DadosInvalidos (tipo de dia inexistente, horas em número diferente do
+    das paragens); Conflito (viagem desativada, ou horas novas numa linha desativada).
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _viagem_em_memoria(viagem_id)
+            if not atual["ativa"]:
+                raise Conflito(_VIAGEM_INATIVA)
+            horas_atuais = _horas_da_viagem_em_memoria(atual)
+            if "tipo_dia_id" in alteracoes and not any(
+                t["id"] == alteracoes["tipo_dia_id"] for t in dados.TIPOS_DIA
+            ):
+                raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+            if "horas" in alteracoes:
+                if len(alteracoes["horas"]) != len(horas_atuais):
+                    raise DadosInvalidos(_HORAS_E_PARAGENS)
+                linha = next(li for li in dados.LINHAS if li["id"] == atual["linha_id"])
+                if not linha["ativa"]:
+                    raise Conflito(_LINHA_INATIVA)
+            campos = _campos_da_viagem(atual, horas_atuais, alteracoes)
+            if not campos:
+                return _viagem_do_staff(atual, horas_atuais), False
+            horas = alteracoes.get("horas", horas_atuais)
+            viagem = _viagem_em_memoria_com(
+                atual, alteracoes.get("tipo_dia_id", atual["tipo_dia_id"]), horas
+            )
+            _depois_de_alterar_horario(
+                None,
+                "viagem_alterada",
+                viagem_id=viagem_id,
+                linha_id=viagem["linha_id"],
+                tipo_dia_id=viagem["tipo_dia_id"],
+                campos=campos,
+            )
+            _guardar_viagem_em_memoria(viagem)
+        return _viagem_do_staff(viagem, horas), True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = ligacao.execute(_SQL_VIAGEM_PARA_ESCRITA, (viagem_id,)).fetchone()
+        if atual is None:
+            raise RecursoNaoEncontrado(VIAGEM_NAO_ENCONTRADA)
+        if not atual["ativa"]:
+            raise Conflito(_VIAGEM_INATIVA)
+        horas_atuais = [
+            r["minutos"] for r in ligacao.execute(_SQL_HORAS_DA_VIAGEM, (viagem_id,)).fetchall()
+        ]
+        if (
+            "tipo_dia_id" in alteracoes
+            and ligacao.execute(_SQL_TIPO_DIA_EXISTE, (alteracoes["tipo_dia_id"],)).fetchone()
+            is None
+        ):
+            raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+        if "horas" in alteracoes:
+            # FOR SHARE na linha: a sequência não se substitui enquanto as horas mudam
+            linha = ligacao.execute(_SQL_LINHA_PARA_PARTILHA, (atual["linha_id"],)).fetchone()
+            if len(alteracoes["horas"]) != len(horas_atuais):
+                raise DadosInvalidos(_HORAS_E_PARAGENS)
+            if not linha["ativa"]:
+                raise Conflito(_LINHA_INATIVA)
+        campos = _campos_da_viagem(atual, horas_atuais, alteracoes)
+        if not campos:
+            return _viagem_do_staff(atual, horas_atuais), False
+        horas = alteracoes.get("horas", horas_atuais)
+        viagem = ligacao.execute(
+            _SQL_MUDAR_VIAGEM,
+            (alteracoes.get("tipo_dia_id", atual["tipo_dia_id"]), horas[0], viagem_id),
+        ).fetchone()
+        if "horas" in campos:
+            with ligacao.cursor() as cursor:
+                cursor.executemany(
+                    _SQL_MUDAR_HORA, [(m, viagem_id, ordem) for ordem, m in enumerate(horas, 1)]
+                )
+        _depois_de_alterar_horario(
+            ligacao,
+            "viagem_alterada",
+            viagem_id=viagem_id,
+            linha_id=viagem["linha_id"],
+            tipo_dia_id=viagem["tipo_dia_id"],
+            campos=campos,
+        )
+    return _viagem_do_staff(viagem, horas), True
+
+
+def desativar_viagem(viagem_id: str):
+    """RF-17, A-15: desativa a viagem (nunca a apaga: o viagem_id está nas validações, na
+    lotação e nas subscrições); devolve (viagem, se mudou).
+
+    Desativar uma já inativa não muda nada (idempotente, RNF-03). Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _viagem_em_memoria(viagem_id)
+            horas = _horas_da_viagem_em_memoria(atual)
+            if not atual["ativa"]:
+                return _viagem_do_staff(atual, horas), False
+            viagem = {**atual, "ativa": False}
+            _depois_de_alterar_horario(
+                None,
+                "viagem_desativada",
+                viagem_id=viagem_id,
+                linha_id=viagem["linha_id"],
+                tipo_dia_id=viagem["tipo_dia_id"],
+                campos=["ativa"],
+            )
+            _guardar_viagem_em_memoria(viagem)
+        return _viagem_do_staff(viagem, horas), True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = ligacao.execute(_SQL_VIAGEM_PARA_ESCRITA, (viagem_id,)).fetchone()
+        if atual is None:
+            raise RecursoNaoEncontrado(VIAGEM_NAO_ENCONTRADA)
+        horas = [
+            r["minutos"] for r in ligacao.execute(_SQL_HORAS_DA_VIAGEM, (viagem_id,)).fetchall()
+        ]
+        if not atual["ativa"]:
+            return _viagem_do_staff(atual, horas), False
+        viagem = ligacao.execute(_SQL_DESATIVAR_VIAGEM, (viagem_id,)).fetchone()
+        _depois_de_alterar_horario(
+            ligacao,
+            "viagem_desativada",
+            viagem_id=viagem_id,
+            linha_id=viagem["linha_id"],
+            tipo_dia_id=viagem["tipo_dia_id"],
+            campos=["ativa"],
+        )
+    return _viagem_do_staff(viagem, horas), True
