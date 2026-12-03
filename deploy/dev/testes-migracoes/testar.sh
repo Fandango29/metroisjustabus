@@ -142,7 +142,7 @@ existe_tabela() {
     consulta "$1" "SELECT to_regclass('public.$2') IS NOT NULL;"
 }
 
-CORE_TODOS="01-rede.sql:%s,02-horarios-perturbacoes.sql:%s,03-linhas-ativas.sql:%s"
+CORE_TODOS="01-rede.sql:%s,02-horarios-perturbacoes.sql:%s,03-linhas-ativas.sql:%s,04-paragens-ativas.sql:%s"
 BILHETES_TODOS="01-bilhetes.sql:%s,02-tipos-ilimitados-so-passes.sql:%s,03-primeira-validacao.sql:%s,04-outbox.sql:%s,05-validacoes.sql:%s"
 
 # --- Casos ---
@@ -155,9 +155,9 @@ caso_1() {
     migrar core "$core"
     saiu_bem
     # shellcheck disable=SC2059
-    igual "registos do Core" "$(printf "$CORE_TODOS" aplicada aplicada aplicada)" "$(registos core-db)"
-    igual "objetos do Core (linhas.ativa, outbox, viagens)" "1|t|12" \
-        "$(consulta core-db "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'linhas' AND column_name = 'ativa'), to_regclass('public.outbox') IS NOT NULL, (SELECT count(*) FROM viagens);")"
+    igual "registos do Core" "$(printf "$CORE_TODOS" aplicada aplicada aplicada aplicada)" "$(registos core-db)"
+    igual "objetos do Core (linhas.ativa, outbox, viagens, paragens.ativa)" "1|t|12|1" \
+        "$(consulta core-db "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'linhas' AND column_name = 'ativa'), to_regclass('public.outbox') IS NOT NULL, (SELECT count(*) FROM viagens), (SELECT count(*) FROM information_schema.columns WHERE table_name = 'paragens' AND column_name = 'ativa');")"
     migrar bilhetes "$bilhetes"
     saiu_bem
     # shellcheck disable=SC2059
@@ -167,7 +167,7 @@ caso_1() {
 }
 
 caso_2() {
-    TITULO="linha de base dev: nada corre"
+    TITULO="linha de base dev: os scripts anteriores ao mecanismo não correm"
     local core bilhetes
     core=$(copia core)
     bilhetes=$(copia bilhetes)
@@ -175,11 +175,12 @@ caso_2() {
     a_mao bilhetes-db "$bilhetes"/0[1-4]-*.sql
     # Uma linha de exemplo apagada à mão: se o 02 voltasse a correr, o INSERT repunha-a
     consulta core-db "DELETE FROM calendario_excecoes WHERE data = '2027-01-01';" >/dev/null
+    # O 04 (#91) é posterior ao mecanismo: não entra na linha de base e aplica-se
     migrar core "$core"
     saiu_bem
-    contem "Nada a aplicar"
+    contem "Aplicado: 04-paragens-ativas.sql"
     # shellcheck disable=SC2059
-    igual "registos do Core" "$(printf "$CORE_TODOS" "linha de base" "linha de base" "linha de base")" "$(registos core-db)"
+    igual "registos do Core" "$(printf "$CORE_TODOS" "linha de base" "linha de base" "linha de base" aplicada)" "$(registos core-db)"
     igual "linha apagada à mão" "0" "$(consulta core-db "SELECT count(*) FROM calendario_excecoes WHERE data = '2027-01-01';")"
     # O 05 (#86) é posterior ao mecanismo: não entra na linha de base e aplica-se
     migrar bilhetes "$bilhetes"
@@ -286,14 +287,14 @@ caso_8() {
     migrar core "$core"
     saiu_bem
     printf -- '-- comentário acrescentado depois de aplicado\n' >>"$core/01-rede.sql"
-    printf 'CREATE TABLE teste_novo (id INTEGER);\n' >"$core/04-novo.sql"
+    printf 'CREATE TABLE teste_novo (id INTEGER);\n' >"$core/05-novo.sql"
     migrar core "$core"
     saiu_com_erro
     contem "O script 01-rede.sql já foi aplicado em"
     contem "com outro conteúdo. Os scripts aplicados não se editam: cria um script novo."
-    igual "tabela do 04 (não aplicado)" "f" "$(existe_tabela core-db teste_novo)"
+    igual "tabela do 05 (não aplicado)" "f" "$(existe_tabela core-db teste_novo)"
     # shellcheck disable=SC2059
-    igual "registos" "$(printf "$CORE_TODOS" aplicada aplicada aplicada)" "$(registos core-db)"
+    igual "registos" "$(printf "$CORE_TODOS" aplicada aplicada aplicada aplicada)" "$(registos core-db)"
 }
 
 caso_9() {
@@ -303,7 +304,7 @@ caso_9() {
     migrar core "$core"
     saiu_bem
     sed -i 's/$/\r/' "$core"/*.sql
-    igual "ficheiros com CRLF" "3" "$(grep -l $'\r' "$core"/*.sql | wc -l | tr -d ' ')"
+    igual "ficheiros com CRLF" "4""$(grep -l $'\r' "$core"/*.sql | wc -l | tr -d ' ')"
     migrar core "$core"
     saiu_bem
     contem "Nada a aplicar"
@@ -317,7 +318,7 @@ caso_10() {
     saiu_bem
     contem "Aplicado: 02-tipos-ilimitados-so-passes.sql"
     core=$(copia core)
-    cat >"$core/04-bloco.sql" <<'SQL'
+    cat >"$core/05-bloco.sql" <<'SQL'
 -- COMMIT; num comentário
 /* ROLLBACK; num comentário /* encaixado */ */
 DO $$ BEGIN PERFORM 1; END; $$;
@@ -330,17 +331,17 @@ SELECT 'BEGIN; COMMIT;';
 SQL
     migrar core "$core"
     saiu_bem
-    contem "Aplicado: 04-bloco.sql"
-    printf 'CREATE TABLE teste_antes (id INTEGER);\n' >"$core/05-antes.sql"
-    printf 'CREATE TABLE teste_commit (id INTEGER);\nCOMMIT;\n' >"$core/06-commit.sql"
+    contem "Aplicado: 05-bloco.sql"
+    printf 'CREATE TABLE teste_antes (id INTEGER);\n' >"$core/06-antes.sql"
+    printf 'CREATE TABLE teste_commit (id INTEGER);\nCOMMIT;\n' >"$core/07-commit.sql"
     migrar core "$core"
     saiu_com_erro
-    contem "06-commit.sql, linha 2: COMMIT: os scripts não podem abrir nem fechar transações"
+    contem "07-commit.sql, linha 2: COMMIT: os scripts não podem abrir nem fechar transações"
     contem "Nenhum script foi aplicado."
-    igual "tabela do 05 (válido, mas nada se aplica)" "f" "$(existe_tabela core-db teste_antes)"
-    igual "tabela do 06" "f" "$(existe_tabela core-db teste_commit)"
+    igual "tabela do 06 (válido, mas nada se aplica)" "f" "$(existe_tabela core-db teste_antes)"
+    igual "tabela do 07" "f" "$(existe_tabela core-db teste_commit)"
     # shellcheck disable=SC2059
-    igual "registos" "$(printf "$CORE_TODOS" aplicada aplicada aplicada),04-bloco.sql:aplicada" "$(registos core-db)"
+    igual "registos" "$(printf "$CORE_TODOS" aplicada aplicada aplicada aplicada),05-bloco.sql:aplicada" "$(registos core-db)"
 }
 
 # --- Proteção da limpeza: recusa outra base e não apaga nada ---

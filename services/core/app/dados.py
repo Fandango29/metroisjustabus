@@ -1,7 +1,7 @@
 """Dados de exemplo da rede, usados quando não há base de dados configurada (testes e pipeline).
 
-São os mesmos dados de deploy/dev/init-db/01-rede.sql, 02-horarios-perturbacoes.sql
-e 03-linhas-ativas.sql.
+São os mesmos dados de deploy/dev/init-db/01-rede.sql, 02-horarios-perturbacoes.sql,
+03-linhas-ativas.sql e 04-paragens-ativas.sql.
 """
 
 from datetime import UTC, date, datetime
@@ -12,12 +12,13 @@ LINHAS = [
     {"id": "L2", "nome": "Universidade - Praia", "ativa": True},
 ]
 
+# As paragens também nunca se apagam: desativam-se (RF-15, 04-paragens-ativas.sql)
 PARAGENS = [
-    {"id": "P01", "nome": "Estação Central"},
-    {"id": "P02", "nome": "Praça da República"},
-    {"id": "P03", "nome": "Hospital"},
-    {"id": "P04", "nome": "Universidade"},
-    {"id": "P05", "nome": "Praia"},
+    {"id": "P01", "nome": "Estação Central", "ativa": True},
+    {"id": "P02", "nome": "Praça da República", "ativa": True},
+    {"id": "P03", "nome": "Hospital", "ativa": True},
+    {"id": "P04", "nome": "Universidade", "ativa": True},
+    {"id": "P05", "nome": "Praia", "ativa": True},
 ]
 
 PARAGENS_POR_LINHA = {

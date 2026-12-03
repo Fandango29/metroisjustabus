@@ -47,10 +47,11 @@ def test_rnf18_protecao_aceita_a_base_de_testes(base):
 def test_rnf18_scripts_correm_por_ordem_do_nome():
     nomes = [script.name for script in scripts_init_db()]
     assert nomes == sorted(nomes)
-    assert nomes[:3] == [
+    assert nomes[:4] == [
         "01-rede.sql",
         "02-horarios-perturbacoes.sql",
         "03-linhas-ativas.sql",
+        "04-paragens-ativas.sql",
     ]
 
 
@@ -86,11 +87,22 @@ def test_a15_script_03_acrescenta_linhas_ativa_por_omissao_verdadeiro(base):
     assert (tipo, nulo, omissao) == ("boolean", "NO", "true")
 
 
+def test_rf15_script_04_acrescenta_paragens_ativa_por_omissao_verdadeiro(base):
+    [(tipo, nulo, omissao)] = base.sql(
+        """
+        SELECT data_type, is_nullable, column_default
+        FROM information_schema.columns
+        WHERE table_name = 'paragens' AND column_name = 'ativa'
+        """
+    )
+    assert (tipo, nulo, omissao) == ("boolean", "NO", "true")
+
+
 def test_rf01_rf02_rede_de_exemplo_igual_a_da_memoria(base):
     linhas = base.sql("SELECT id, nome, ativa FROM linhas ORDER BY id")
     assert linhas == [(li["id"], li["nome"], li["ativa"]) for li in dados.LINHAS]
-    paragens = base.sql("SELECT id, nome FROM paragens ORDER BY id")
-    assert paragens == [(p["id"], p["nome"]) for p in dados.PARAGENS]
+    paragens = base.sql("SELECT id, nome, ativa FROM paragens ORDER BY id")
+    assert paragens == [(p["id"], p["nome"], p["ativa"]) for p in dados.PARAGENS]
     percursos = base.sql(
         "SELECT linha_id, paragem_id, ordem FROM linha_paragens ORDER BY linha_id, ordem"
     )
@@ -181,10 +193,14 @@ def _contagens(base):
     return {tabela: base.valor(f"SELECT count(*) FROM {tabela}") for tabela in tabelas}
 
 
-def test_rnf18_scripts_02_e_03_voltam_a_correr_sem_duplicar(base):
+def test_rnf18_scripts_02_a_04_voltam_a_correr_sem_duplicar(base):
     antes = _contagens(base)
     scripts = {script.name: script for script in scripts_init_db()}
     with psycopg.connect(base.url, autocommit=True) as ligacao:
-        for nome in ("02-horarios-perturbacoes.sql", "03-linhas-ativas.sql"):
+        for nome in (
+            "02-horarios-perturbacoes.sql",
+            "03-linhas-ativas.sql",
+            "04-paragens-ativas.sql",
+        ):
             correr_script(ligacao, scripts[nome])
     assert _contagens(base) == antes
