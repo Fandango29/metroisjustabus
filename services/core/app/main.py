@@ -433,3 +433,71 @@ async def desativar_paragem(paragem_id: str, utilizador: Staff):
     paragem, mudou = await run_in_threadpool(repositorio.desativar_paragem, paragem_id)
     _auditoria_rede(utilizador, "paragem_desativada", mudou, paragem_id=paragem_id)
     return rede.representacao_paragem(paragem)
+
+
+def _ler_id_linha(texto: str) -> str:
+    """ID de linha do caminho; fora do formato dá 404 sem o repetir."""
+    if not rede.id_valido(texto):
+        raise repositorio.RecursoNaoEncontrado(repositorio.LINHA_NAO_ENCONTRADA)
+    return texto
+
+
+@app.post("/linhas", status_code=201)
+async def criar_linha(pedido: Request, utilizador: Staff):
+    """RF-16: o staff cria uma linha com o ID, o nome e a sequência das paragens.
+
+    Só com o papel staff (RNF-09). Corpo {id, nome, paragens}: paragens é a lista ordenada dos
+    IDs (a ordem é a posição), com pelo menos 2 paragens, sem repetições, todas existentes e
+    ativas. Devolve 201 com a linha, ativa, e a sequência. Dados inválidos dão 422; um ID que
+    já existe dá 409. Gera um RedeAlterada (linha_criada).
+    """
+    nova = rede.validar_linha_nova(await perturbacoes.ler_corpo(pedido))
+    linha = await run_in_threadpool(repositorio.criar_linha, nova)
+    _auditoria_rede(utilizador, "linha_criada", linha_id=linha["id"])
+    return rede.representacao_linha(linha)
+
+
+@app.patch("/linhas/{linha_id}")
+async def alterar_linha(linha_id: str, pedido: Request, utilizador: Staff):
+    """RF-16: o staff muda o nome de uma linha (corpo {nome}).
+
+    Só com o papel staff (RNF-09). Inexistente dá 404; formato inválido 422. O mesmo nome não
+    muda nada nem gera evento; um nome novo gera um RedeAlterada (linha_alterada). Também se
+    muda o nome de uma linha inativa, sem a reativar.
+    """
+    linha_id = _ler_id_linha(linha_id)
+    alteracoes = rede.validar_nome(await perturbacoes.ler_corpo(pedido))
+    linha, mudou = await run_in_threadpool(repositorio.alterar_linha, linha_id, alteracoes)
+    _auditoria_rede(utilizador, "linha_alterada", mudou, linha_id=linha_id)
+    return rede.representacao_linha(linha)
+
+
+@app.post("/linhas/{linha_id}/desativar")
+async def desativar_linha(linha_id: str, utilizador: Staff):
+    """RF-16: o staff desativa uma linha; nunca se apaga (A-15).
+
+    Só com o papel staff (RNF-09). Inexistente dá 404. A linha e as suas viagens deixam de
+    aparecer no horário, nas viagens, nas próximas passagens e nas linhas de uma paragem.
+    Desativar de novo não dá erro nem gera evento (idempotente, RNF-03).
+    """
+    linha_id = _ler_id_linha(linha_id)
+    linha, mudou = await run_in_threadpool(repositorio.desativar_linha, linha_id)
+    _auditoria_rede(utilizador, "linha_desativada", mudou, linha_id=linha_id)
+    return rede.representacao_linha(linha)
+
+
+@app.put("/linhas/{linha_id}/paragens")
+async def substituir_sequencia(linha_id: str, pedido: Request, utilizador: Staff):
+    """RF-16: o staff substitui a sequência das paragens de uma linha, numa só transação.
+
+    Só com o papel staff (RNF-09). Corpo {paragens}, com as regras da criação. Só numa linha
+    sem viagens (ativas ou inativas): com viagens dá 409, porque as horas estão guardadas pela
+    ordem das paragens, e um percurso novo é uma linha nova (pressuposto novo da #91). A mesma
+    sequência não muda nada nem gera evento; uma nova gera um RedeAlterada
+    (sequencia_alterada). Inexistente dá 404; dados inválidos 422.
+    """
+    linha_id = _ler_id_linha(linha_id)
+    paragens = rede.validar_sequencia(await perturbacoes.ler_corpo(pedido))
+    linha, mudou = await run_in_threadpool(repositorio.substituir_sequencia, linha_id, paragens)
+    _auditoria_rede(utilizador, "sequencia_alterada", mudou, linha_id=linha_id)
+    return rede.representacao_linha(linha)

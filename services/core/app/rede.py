@@ -14,6 +14,9 @@ from app.repositorio import DadosInvalidos
 # IDs de linhas e paragens: o tamanho máximo é o das colunas (VARCHAR(10))
 _FORMATO_ID = re.compile(r"[A-Za-z0-9_-]{1,10}", re.ASCII)
 MAX_NOME = 100  # VARCHAR(100)
+# RF-16: uma linha liga pelo menos duas paragens; o máximo só limita o tamanho do pedido
+MIN_PARAGENS = 2
+MAX_PARAGENS = 100
 
 _MENSAGEM_ID = "id inválido: usar de 1 a 10 letras, algarismos, - ou _"
 
@@ -59,6 +62,50 @@ def validar_nome(corpo: dict) -> dict:
     return {"nome": _ler_nome(corpo["nome"])}
 
 
+def _ler_sequencia(valor) -> list[str]:
+    """RF-16: lista ordenada de IDs de paragens; a ordem de cada uma é a posição (1..n)."""
+    if (
+        not isinstance(valor, list)
+        or not MIN_PARAGENS <= len(valor) <= MAX_PARAGENS
+        or not all(id_valido(p) for p in valor)
+    ):
+        raise DadosInvalidos(
+            f"paragens inválido: usar uma lista de {MIN_PARAGENS} a {MAX_PARAGENS} IDs de"
+            " paragens, pela ordem do percurso"
+        )
+    if len(set(valor)) != len(valor):
+        raise DadosInvalidos("paragens inválido: a mesma paragem não pode repetir-se")
+    return list(valor)
+
+
+def validar_linha_nova(corpo: dict) -> dict:
+    """RF-16: {id, nome, paragens} de uma linha nova, já com a sequência."""
+    _so_estes_campos(corpo, ("id", "nome", "paragens"))
+    return {
+        "id": _ler_id(corpo["id"]),
+        "nome": _ler_nome(corpo["nome"]),
+        "paragens": _ler_sequencia(corpo["paragens"]),
+    }
+
+
+def validar_sequencia(corpo: dict) -> list[str]:
+    """RF-16: {paragens}, a sequência que substitui a da linha."""
+    _so_estes_campos(corpo, ("paragens",))
+    return _ler_sequencia(corpo["paragens"])
+
+
 def representacao_paragem(paragem) -> dict:
     """RF-15: a paragem como as escritas do staff a devolvem."""
     return {"id": paragem["id"], "nome": paragem["nome"], "ativa": paragem["ativa"]}
+
+
+def representacao_linha(linha) -> dict:
+    """RF-16: a linha como as escritas do staff a devolvem, com a sequência pela ordem."""
+    return {
+        "id": linha["id"],
+        "nome": linha["nome"],
+        "ativa": linha["ativa"],
+        "paragens": [
+            {"id": p["id"], "nome": p["nome"], "ordem": p["ordem"]} for p in linha["paragens"]
+        ],
+    }

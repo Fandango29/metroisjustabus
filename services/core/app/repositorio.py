@@ -1241,3 +1241,217 @@ def desativar_paragem(paragem_id: str):
             ligacao, "paragem_desativada", paragem_id=paragem_id, campos=["ativa"]
         )
     return paragem, True
+
+
+LINHA_NAO_ENCONTRADA = "Linha não encontrada"
+_LINHA_JA_EXISTE = "Já existe uma linha com esse ID"
+_PARAGENS_DA_SEQUENCIA = "As paragens da sequência têm de existir e estar ativas"
+_SEQUENCIA_COM_VIAGENS = (
+    "A linha já tem viagens e a sequência das paragens já não se muda: as horas das viagens"
+    " estão guardadas pela ordem das paragens. Um percurso novo é uma linha nova (e esta"
+    " desativa-se)"
+)
+
+_COLUNAS_LINHA = "id, nome, ativa"
+_SQL_INSERIR_LINHA = (
+    "INSERT INTO linhas (id, nome) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING"
+    " RETURNING " + _COLUNAS_LINHA
+)
+_SQL_LINHA_PARA_ESCRITA = "SELECT " + _COLUNAS_LINHA + " FROM linhas WHERE id = %s FOR UPDATE"
+_SQL_NOME_LINHA = "UPDATE linhas SET nome = %s WHERE id = %s RETURNING " + _COLUNAS_LINHA
+_SQL_DESATIVAR_LINHA = "UPDATE linhas SET ativa = FALSE WHERE id = %s RETURNING " + _COLUNAS_LINHA
+# FOR SHARE: enquanto a transação durar, nenhuma destas paragens se desativa (FOR UPDATE)
+_SQL_PARAGENS_PARA_SEQUENCIA = (
+    "SELECT id, nome, ativa FROM paragens WHERE id = ANY(%s) ORDER BY id FOR SHARE"
+)
+_SQL_SEQUENCIA = """
+    SELECT p.id, p.nome, lp.ordem
+    FROM linha_paragens lp
+    JOIN paragens p ON p.id = lp.paragem_id
+    WHERE lp.linha_id = %s
+    ORDER BY lp.ordem
+"""
+_SQL_LINHA_TEM_VIAGENS = "SELECT 1 FROM viagens WHERE linha_id = %s LIMIT 1"
+_SQL_TIRAR_SEQUENCIA = "DELETE FROM linha_paragens WHERE linha_id = %s"
+_SQL_POR_NA_SEQUENCIA = (
+    "INSERT INTO linha_paragens (linha_id, paragem_id, ordem) VALUES (%s, %s, %s)"
+)
+
+
+def _sequencia(ids, paragens) -> list:
+    """A sequência {id, nome, ordem} pela ordem pedida (ordem = posição, de 1 a n).
+
+    `paragens` são as encontradas, por ID; uma em falta ou inativa dá DadosInvalidos (422).
+    """
+    if any(i not in paragens or not paragens[i]["ativa"] for i in ids):
+        raise DadosInvalidos(_PARAGENS_DA_SEQUENCIA)
+    return [
+        {"id": i, "nome": paragens[i]["nome"], "ordem": ordem} for ordem, i in enumerate(ids, 1)
+    ]
+
+
+def _sequencia_na_base(ligacao, ids) -> list:
+    """Lê as paragens pedidas com FOR SHARE, dentro da transação, e monta a sequência."""
+    registos = ligacao.execute(_SQL_PARAGENS_PARA_SEQUENCIA, (list(ids),)).fetchall()
+    return _sequencia(ids, {registo["id"]: registo for registo in registos})
+
+
+def _escrever_sequencia(ligacao, linha_id: str, sequencia, substituir: bool) -> None:
+    """Escreve a sequência; ao substituir, tira primeiro a anterior (só sem viagens: a FK
+    das horas das viagens recusava apagar uma ordem que uma viagem usa)."""
+    if substituir:
+        ligacao.execute(_SQL_TIRAR_SEQUENCIA, (linha_id,))
+    with ligacao.cursor() as cursor:
+        cursor.executemany(
+            _SQL_POR_NA_SEQUENCIA, [(linha_id, p["id"], p["ordem"]) for p in sequencia]
+        )
+
+
+def _linha_em_memoria(linha_id: str):
+    linha = next((li for li in dados.LINHAS if li["id"] == linha_id), None)
+    if linha is None:
+        raise RecursoNaoEncontrado(LINHA_NAO_ENCONTRADA)
+    return linha
+
+
+def _com_sequencia_em_memoria(linha):
+    return {**linha, "paragens": [dict(p) for p in dados.PARAGENS_POR_LINHA[linha["id"]]]}
+
+
+def _linha_para_escrita(ligacao, linha_id: str):
+    """Lê e bloqueia a linha até ao fim da transação."""
+    linha = ligacao.execute(_SQL_LINHA_PARA_ESCRITA, (linha_id,)).fetchone()
+    if linha is None:
+        raise RecursoNaoEncontrado(LINHA_NAO_ENCONTRADA)
+    return linha
+
+
+def _com_sequencia(ligacao, linha):
+    return {**linha, "paragens": ligacao.execute(_SQL_SEQUENCIA, (linha["id"],)).fetchall()}
+
+
+def _guardar_linha_em_memoria(linha, sequencia=None) -> None:
+    """Põe a linha (e a sequência, se vier) em listas novas, sem mexer nas que lá estão."""
+    outras = [li for li in dados.LINHAS if li["id"] != linha["id"]]
+    dados.LINHAS = sorted([*outras, linha], key=lambda li: li["id"])
+    if sequencia is not None:
+        dados.PARAGENS_POR_LINHA = {**dados.PARAGENS_POR_LINHA, linha["id"]: sequencia}
+
+
+def criar_linha(nova):
+    """RF-16: cria uma linha ativa com o id, o nome e a sequência das paragens.
+
+    As paragens têm de existir e estar ativas (DadosInvalidos); um id que já existe dá
+    Conflito. Devolve a linha com a sequência.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            sequencia = _sequencia(nova["paragens"], {p["id"]: p for p in dados.PARAGENS})
+            if any(li["id"] == nova["id"] for li in dados.LINHAS):
+                raise Conflito(_LINHA_JA_EXISTE)
+            linha = {"id": nova["id"], "nome": nova["nome"], "ativa": True}
+            _depois_de_alterar_rede(
+                None, "linha_criada", linha_id=linha["id"], campos=["nome", "paragens"]
+            )
+            _guardar_linha_em_memoria(linha, sequencia)
+        return {**linha, "paragens": sequencia}
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        sequencia = _sequencia_na_base(ligacao, nova["paragens"])
+        linha = ligacao.execute(_SQL_INSERIR_LINHA, (nova["id"], nova["nome"])).fetchone()
+        if linha is None:
+            raise Conflito(_LINHA_JA_EXISTE)
+        _escrever_sequencia(ligacao, linha["id"], sequencia, False)
+        _depois_de_alterar_rede(
+            ligacao, "linha_criada", linha_id=linha["id"], campos=["nome", "paragens"]
+        )
+    return {**linha, "paragens": sequencia}
+
+
+def alterar_linha(linha_id: str, alteracoes):
+    """RF-16: muda o nome da linha (também de uma inativa: não a reativa).
+
+    Devolve (linha com a sequência, se mudou); o mesmo nome não escreve nem gera evento.
+    Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _linha_em_memoria(linha_id)
+            if atual["nome"] == alteracoes["nome"]:
+                return _com_sequencia_em_memoria(atual), False
+            linha = {**atual, "nome": alteracoes["nome"]}
+            _depois_de_alterar_rede(None, "linha_alterada", linha_id=linha_id, campos=["nome"])
+            _guardar_linha_em_memoria(linha)
+        return _com_sequencia_em_memoria(linha), True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = _linha_para_escrita(ligacao, linha_id)
+        if atual["nome"] == alteracoes["nome"]:
+            return _com_sequencia(ligacao, atual), False
+        linha = ligacao.execute(_SQL_NOME_LINHA, (alteracoes["nome"], linha_id)).fetchone()
+        _depois_de_alterar_rede(ligacao, "linha_alterada", linha_id=linha_id, campos=["nome"])
+        return _com_sequencia(ligacao, linha), True
+
+
+def desativar_linha(linha_id: str):
+    """RF-16, A-15: desativa a linha (nunca a apaga); devolve (linha com a sequência, se mudou).
+
+    Desativar uma já inativa não muda nada (idempotente, RNF-03). As viagens ficam como estão:
+    as consultas já não mostram as de linhas inativas. Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _linha_em_memoria(linha_id)
+            if not atual["ativa"]:
+                return _com_sequencia_em_memoria(atual), False
+            linha = {**atual, "ativa": False}
+            _depois_de_alterar_rede(None, "linha_desativada", linha_id=linha_id, campos=["ativa"])
+            _guardar_linha_em_memoria(linha)
+        return _com_sequencia_em_memoria(linha), True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = _linha_para_escrita(ligacao, linha_id)
+        if not atual["ativa"]:
+            return _com_sequencia(ligacao, atual), False
+        linha = ligacao.execute(_SQL_DESATIVAR_LINHA, (linha_id,)).fetchone()
+        _depois_de_alterar_rede(ligacao, "linha_desativada", linha_id=linha_id, campos=["ativa"])
+        return _com_sequencia(ligacao, linha), True
+
+
+def substituir_sequencia(linha_id: str, ids):
+    """RF-16: substitui a sequência das paragens da linha, numa só transação.
+
+    A ordem de cada paragem é a sua posição na lista. As paragens têm de existir e estar ativas
+    (DadosInvalidos). A mesma sequência não muda nada (devolve mudou False, sem evento). Uma
+    linha com viagens, ativas ou inativas, dá Conflito (pressuposto novo da #91): as horas das
+    viagens estão guardadas pela ordem. Devolve (linha com a sequência, se mudou).
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _linha_em_memoria(linha_id)
+            sequencia = _sequencia(ids, {p["id"]: p for p in dados.PARAGENS})
+            if [p["id"] for p in dados.PARAGENS_POR_LINHA[linha_id]] == list(ids):
+                return _com_sequencia_em_memoria(atual), False
+            if any(v["linha_id"] == linha_id for v in dados.VIAGENS):
+                raise Conflito(_SEQUENCIA_COM_VIAGENS)
+            _depois_de_alterar_rede(
+                None, "sequencia_alterada", linha_id=linha_id, campos=["paragens"]
+            )
+            _guardar_linha_em_memoria(atual, sequencia)
+        return {**atual, "paragens": sequencia}, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        # FOR UPDATE na linha: quem cria uma viagem ou muda as horas lê-a com FOR SHARE (#91,
+        # parte B), por isso a verificação das viagens abaixo não fica desatualizada
+        atual = _linha_para_escrita(ligacao, linha_id)
+        sequencia = _sequencia_na_base(ligacao, ids)
+        anterior = ligacao.execute(_SQL_SEQUENCIA, (linha_id,)).fetchall()
+        if [p["id"] for p in anterior] == list(ids):
+            return {**atual, "paragens": anterior}, False
+        if ligacao.execute(_SQL_LINHA_TEM_VIAGENS, (linha_id,)).fetchone() is not None:
+            raise Conflito(_SEQUENCIA_COM_VIAGENS)
+        _escrever_sequencia(ligacao, linha_id, sequencia, True)
+        _depois_de_alterar_rede(
+            ligacao, "sequencia_alterada", linha_id=linha_id, campos=["paragens"]
+        )
+    return {**atual, "paragens": sequencia}, True
