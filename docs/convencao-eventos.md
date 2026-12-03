@@ -47,7 +47,7 @@
 
 ## RedeAlterada: `dados` (#91)
 - Origem `core`, routing key `core.rede.alterada`. Um evento por escrita do staff que muda a rede (RF-15, RF-16); nunca numa escrita recusada nem numa que não muda nada (desativar de novo, o mesmo nome, a mesma sequência).
-- Separado do `HorarioAlterado` (`core.horario.alterado`, parte B da #91): as Notificações tratam as desativações da rede de outra forma (A-15), e cada fila liga-se só ao que lhe interessa.
+- Separado do `HorarioAlterado` (`core.horario.alterado`, ver abaixo): as Notificações tratam as desativações da rede de outra forma (A-15), e cada fila liga-se só ao que lhe interessa.
 - `ocorrido_em` = o instante da escrita (a escrita é publicada logo, sem rascunho).
 - `dados`, uma lista fixa:
   - `acao`: `paragem_criada` | `paragem_alterada` | `paragem_desativada` | `linha_criada` | `linha_alterada` | `linha_desativada` | `sequencia_alterada`;
@@ -55,6 +55,16 @@
   - `linha_id`: nas ações de linha e da sequência; `null` nas outras;
   - `campos`: os nomes dos campos escritos, por ordem alfabética (`nome`; `nome` e `paragens` na criação de uma linha; `ativa` nas desativações; `paragens` na sequência).
 - Sem nomes, sem a sequência e sem o `sub` do staff: o consumidor lê o estado atual pela API pública (`GET /paragens/{id}`, `GET /linhas/{id}/paragens`).
+
+## HorarioAlterado: `dados` (#91)
+- Origem `core`, routing key `core.horario.alterado`. Um evento por escrita do staff que muda os horários (RF-17, RF-18); nunca numa escrita recusada nem numa que não muda nada (o mesmo nome, as mesmas horas, a mesma exceção, desativar de novo). Cada escrita é publicada logo, sem rascunho: "publicada" = transação confirmada.
+- `ocorrido_em` = o instante da escrita.
+- `dados`, uma lista fixa (o que não se aplica à ação vai a `null`):
+  - `acao`: `viagem_criada` | `viagem_alterada` | `viagem_desativada` | `tipo_dia_criado` | `tipo_dia_alterado` | `excecao_definida`;
+  - `viagem_id`, `linha_id` e `tipo_dia_id`: nas ações da viagem (`tipo_dia_id` o da viagem depois da escrita); só o `tipo_dia_id` nas do tipo de dia; nas exceções, o `tipo_dia_id` novo;
+  - `data`: AAAA-MM-DD, só em `excecao_definida`;
+  - `campos`: os nomes dos campos escritos, por ordem alfabética (`nome`; `horas`, `linha_id` e `tipo_dia_id` na criação de uma viagem; os que mudam num PATCH; `ativa` nas desativações; `descricao` e `tipo_dia_id` nas exceções).
+- Sem nomes, sem horas e sem o `sub` do staff: o consumidor lê o estado atual pela API pública (`GET /linhas/{id}/horario`, `GET /viagens/{id}`).
 
 ## PerturbacaoAlterada: `dados` (a confirmar com o modelo da #8)
 - `perturbacao_id`

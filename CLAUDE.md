@@ -26,7 +26,7 @@ Regras da arquitetura:
 
 - Cada serviço tem a sua própria base de dados PostgreSQL. Nenhum serviço lê a base de dados de outro.
 - REST quando quem chama precisa da resposta; eventos (RabbitMQ) nos restantes casos.
-- Eventos: `PerturbaçãoAlterada`, `HorárioAlterado`, `RedeAlterada` (#91), `ViagemCancelada` (Core); `BilheteEmitido`, `BilheteValidado` (Bilhetes).
+- Eventos: `PerturbaçãoAlterada`, `HorarioAlterado` (#91), `RedeAlterada` (#91), `ViagemCancelada` (Core); `BilheteEmitido`, `BilheteValidado` (Bilhetes).
 - Todos os eventos seguem a convenção em `docs/convencao-eventos.md` (exchange, routing keys, envelope, correlation_id, idempotência e versões).
 - Publicação de eventos pelo padrão outbox; entrega pelo menos uma vez; consumidores idempotentes.
 - Pedidos de compra com chave de idempotência (RF-23).
@@ -175,7 +175,7 @@ Próximas passagens (RF-05): cada passagem traz `data_servico` (AAAA-MM-DD), a d
 
 ## Gestão da rede e dos horários (RF-15 a RF-18, #91)
 
-Plano em `.planos/91.md`. Parte A (paragens e linhas, RF-15 e RF-16) feita; a parte B (tipos de dia, exceções do calendário, viagens e o `HorarioAlterado`, RF-17 e RF-18) ainda não.
+Plano em `.planos/91.md`. Parte A (paragens e linhas, RF-15 e RF-16) e parte B (tipos de dia, exceções do calendário, viagens e o `HorarioAlterado`, RF-17 e RF-18) feitas.
 
 - Rotas, só com o `staff` (`Staff` do `main.py`): `POST /paragens` `{id, nome}`, `PATCH /paragens/{id}` `{nome}`, `POST /paragens/{id}/desativar`; `POST /linhas` `{id, nome, paragens}`, `PATCH /linhas/{id}` `{nome}`, `POST /linhas/{id}/desativar` e `PUT /linhas/{id}/paragens` `{paragens}`. Os corpos não aceitam outros campos. O formato valida-se em `app/rede.py` (reutiliza `perturbacoes.ler_corpo`); as regras que precisam da rede, no repositório, dentro da transação.
 - IDs dados pelo staff, `[A-Za-z0-9_-]{1,10}` (o tamanho das colunas). Um ID que já existe dá 409 (`INSERT … ON CONFLICT (id) DO NOTHING`: dois pedidos iguais ao mesmo tempo dão um 201 e um 409, sem 500). Um ID fora do formato no caminho dá 404, como nas perturbações.
@@ -183,10 +183,12 @@ Plano em `.planos/91.md`. Parte A (paragens e linhas, RF-15 e RF-16) feita; a pa
 - **Nada se apaga** (A-15): paragens e linhas desativam-se (`paragens.ativa`, do `init-db/04-paragens-ativas.sql`; `linhas.ativa`). Não há reativação. O PATCH do nome também funciona num recurso inativo e não o reativa. Desativar de novo, o mesmo nome e a mesma sequência devolvem 200 sem escrever nada e sem evento.
 - A sequência é a lista ordenada dos IDs; a `ordem` é a posição (1..n). Pelo menos 2 paragens (máximo 100), sem repetições, todas existentes e **ativas**. Na criação da linha vai no mesmo corpo.
 - Uma paragem inativa conta como inexistente nas perturbações (`_validar_referencias`: o elemento do âmbito e as não servidas do `periodo`), com a mesma mensagem: uma perturbação nova (ou um PATCH a uma já registada) numa paragem inativa dá 422. As já registadas mantêm o `elemento_id` e encerram-se normalmente.
-- Trincos (sem versão nem 409 de versão; os nomes seguem "o último a escrever ganha"): desativar uma paragem faz `FOR UPDATE` na paragem e só depois verifica as linhas ativas; criar uma linha e substituir a sequência leem as paragens com `FOR SHARE`; substituir a sequência faz `FOR UPDATE` na linha (a criação de viagens e a mudança das horas, na parte B, leem-na com `FOR SHARE`). Em memória, o `repositorio._TRINCO_REDE` (um `threading.Lock`).
+- Trincos (sem versão nem 409 de versão; os nomes seguem "o último a escrever ganha"): desativar uma paragem faz `FOR UPDATE` na paragem e só depois verifica as linhas ativas; criar uma linha e substituir a sequência leem as paragens com `FOR SHARE`; substituir a sequência faz `FOR UPDATE` na linha (a criação de viagens e a mudança das horas leem-na com `FOR SHARE`). Em memória, o `repositorio._TRINCO_REDE` (um `threading.Lock`).
 - `repositorio._depois_de_alterar_rede(ligacao, acao, paragem_id=…, linha_id=…, campos=…)` é o ponto único, dentro da transação, do `RedeAlterada` no outbox (`core.rede.alterada`, `eventos.rede_alterada`, lista fixa `acao`, `paragem_id`, `linha_id`, `campos`; ver `docs/convencao-eventos.md`). "Publicada" = transação confirmada, sem rascunho.
 - Auditoria (`main._auditoria_rede`): `sub`, `acao`, o ID e `sem_alteracao`; nunca os nomes nem o token.
 - Testes: `test_rf15_paragens.py`, `test_rf16_linhas.py`, `test_rf15_rf16_rede_alterada.py` e `tests/integracao/test_integracao_rf15_rf16.py` (dois modos, atomicidade e trincos). A fixture autouse `rede_isolada` de `tests/conftest.py` dá a cada teste uma cópia (`deepcopy`) de `LINHAS`, `PARAGENS`, `PARAGENS_POR_LINHA`, `VIAGENS`, `TIPOS_DIA` e `CALENDARIO_EXCECOES`. Em memória, cada sequência de `PARAGENS_POR_LINHA` guarda o nome da paragem: mudar o nome muda-o lá também.
+
+**Horários (RF-17, RF-18), só com o `staff`:** `POST /tipos-dia` `{id, nome}`, `PATCH /tipos-dia/{id}` `{nome}`, `PUT /calendario-excecoes/{data}` `{tipo_dia_id, descricao}` (cria ou substitui, A-07), `POST /viagens` `{id, linha_id, tipo_dia_id, horas}`, `PATCH /viagens/{id}` `{tipo_dia_id?, horas?}` e `POST /viagens/{id}/desativar`. IDs de viagens e tipos de dia `[A-Za-z0-9_-]{1,20}`. As horas são `"HH:MM"` de `00:00` a `47:59` (A-17), uma por paragem da sequência, sem diminuir; a `partida_min` é a primeira; num PATCH substituem-se todas numa transação e a linha da viagem não muda. Linha ou tipo de dia inexistente: 422; ID repetido, linha desativada (criar ou mudar horas), ou PATCH a uma viagem desativada: 409. Nada se apaga: uma exceção errada corrige-se com outro PUT, e as viagens desativam-se (o `viagem_id` está nas validações, na lotação e nas subscrições). Criar uma viagem ou mudar as horas lê a linha com `FOR SHARE`; PATCH e desativar fazem `FOR UPDATE` na viagem. A capacidade fica com o valor por omissão (RF-40 é da #93). `repositorio._depois_de_alterar_horario` é o ponto único do `HorarioAlterado` no outbox (ver `docs/convencao-eventos.md`); as escritas que não mudam nada não geram evento. Cada escrita é publicada logo, sem rascunho (RF-18). Auditoria (`main._auditoria_horario`): `sub`, `acao`, IDs e `sem_alteracao`. Testes: `test_rf17_tipos_dia.py`, `test_rf17_viagens.py`, `test_rf18_eventos_do_horario.py`, `test_rf17_rf18_horario_alterado.py` e `tests/integracao/test_integracao_rf17_rf18.py` (mais o relay com o RabbitMQ em `test_integracao_rabbitmq.py`). Em memória, `dados.DESCRICOES_EXCECOES` guarda as descrições das exceções.
 
 Pressupostos novos da #91, a registar na parte 1 do relatório:
 
@@ -195,7 +197,7 @@ Pressupostos novos da #91, a registar na parte 1 do relatório:
 
 ## Eventos e outbox (RF-13, RF-22, RNF-04, RNF-01)
 
-Dois serviços publicam eventos, com o mesmo mecanismo: o Core (`PerturbacaoAlterada`, #16; `RedeAlterada`, #91) e o Bilhetes (`BilheteEmitido`, #59; `BilheteValidado`, #86).
+Dois serviços publicam eventos, com o mesmo mecanismo: o Core (`PerturbacaoAlterada`, #16; `RedeAlterada` e `HorarioAlterado`, #91) e o Bilhetes (`BilheteEmitido`, #59; `BilheteValidado`, #86).
 
 - **Cópias partilhadas (Core e Bilhetes):** `app/envelope.py` (exchange, envelope, `instante_utc` e `escrever_no_outbox`), `app/relay.py`, `tests/test_relay.py` e `tests/integracao/apoio_rabbitmq.py` (fila de teste, proxy TCP, leitura do outbox). Quem alterar um destes altera os dois; o `scripts/verificar-copias.sh` compara-os (lista `iguais_com_eventos`). O que é de cada serviço fica no seu `app/eventos.py` (`ORIGEM`, os tipos, `ROUTING_KEYS` e o construtor dos `dados`) e no `dados.OUTBOX` (memória). Cada serviço testa o seu `ROUTING_KEYS` literal à parte (`test_rf15_rf16_rede_alterada.py` no Core, `test_rf22_bilhete_emitido.py`); o primeiro tipo do Core continua a ser o `PerturbacaoAlterada` (o `test_relay.py` usa-o).
 - **Tabela:** `outbox` (`evento_id`, `tipo`, `conteudo` JSONB, `criado_em`, `publicado_em`), igual nas duas bases: `init-db/02-horarios-perturbacoes.sql` no Core, `init-db-bilhetes/04-outbox.sql` no Bilhetes (aplica-se antes do deploy do Bilhetes da #59: sem ela, a compra dá 500).
