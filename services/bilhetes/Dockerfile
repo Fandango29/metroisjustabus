@@ -19,6 +19,8 @@ COPY requirements-dev.txt pyproject.toml ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
 
 COPY tests/ ./tests/
+# Simulador de validador (RF-36): só dev e testes, nunca na imagem final
+COPY simulador/ ./simulador/
 
 # ---- Final: a imagem que é publicada e implantada (sem testes nem ferramentas de dev) ----
 FROM base AS final
