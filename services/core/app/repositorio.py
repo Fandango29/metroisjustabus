@@ -912,6 +912,18 @@ def _agora_utc() -> datetime:
     return datetime.now(UTC)
 
 
+def _depois_de_alterar_rede(ligacao, acao: str, *, paragem_id=None, linha_id=None, campos=()):
+    """RF-15, RF-16: ponto único onde se escreve o evento RedeAlterada no outbox.
+
+    Como _depois_de_escrever: uma vez por escrita que muda a rede, dentro da transação e antes
+    do commit (`ligacao` None em memória). As escritas que não mudam nada não o chamam.
+    """
+    evento = eventos.rede_alterada(
+        acao, _agora_utc(), paragem_id=paragem_id, linha_id=linha_id, campos=campos
+    )
+    envelope.escrever_no_outbox(ligacao, evento)
+
+
 def _em_memoria(perturbacao_id: int):
     perturbacao = next((p for p in dados.PERTURBACOES if p["id"] == perturbacao_id), None)
     if perturbacao is None:
