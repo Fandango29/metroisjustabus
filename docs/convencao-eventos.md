@@ -3,7 +3,7 @@
 ## Transporte
 - Exchange `metro.eventos`, do tipo topic, durável.
 - Routing key `<serviço>.<entidade>.<ação>`, em minúsculas e sem acentos. Ex.: `core.perturbacao.alterada`.
-- Cada consumidor tem a sua fila durável, com uma dead-letter queue. Ex.: `notificacoes.perturbacoes`, ligada a `core.perturbacao.*`, e `notificacoes.perturbacoes.dlq`.
+- Cada consumidor tem a sua fila durável, com uma dead-letter queue. Ex.: `notificacoes.eventos`, ligada a `core.perturbacao.alterada`, `core.horario.alterado` e `core.rede.alterada` (sem dead-letter queue por enquanto).
 - Mensagens persistentes (delivery_mode 2), `content_type: application/json`.
 
 ## Nome do evento
@@ -76,3 +76,14 @@
 - `perturbacao_id`
 - `acao`: registada | alterada | encerrada
 - os campos da perturbação tal como estão no modelo: tipo, linhas e paragens afetadas, início, fim, minutos de atraso, descrição
+
+## Consumidor das notificações (#96)
+- As Notificações consomem o `PerturbacaoAlterada`, o `HorarioAlterado` e o `RedeAlterada` numa thread do próprio serviço (`app/consumidor.py`). Fila durável `notificacoes.eventos`, ligada a `core.perturbacao.alterada`, `core.horario.alterado` e `core.rede.alterada` na exchange `metro.eventos`; declarada pelo consumidor em cada ligação (o relay não declara filas). `prefetch` 10 e ack manual **depois** do commit.
+- Os passageiros afetados (RF-60) são os que têm uma subscrição **ativa** num destes alvos:
+  - perturbação (`ambito` `linha`, `paragem` ou `viagem` e `elemento_id`): o próprio elemento; numa linha, também as viagens dessa linha no horário de hoje (`GET /linhas/{id}/horario` do Core); numa paragem, também as linhas que passam nela (`GET /paragens/{id}` do Core, subscrição indireta). O âmbito `periodo` não notifica ninguém;
+  - horário: a `viagem_id` e a `linha_id` do evento (as que não forem `null`);
+  - rede: a `paragem_id` ou a `linha_id` do evento; nas ações `paragem_desativada` e `linha_desativada`, as subscrições desse alvo passam a inativas (A-15) na mesma transação, depois de notificadas.
+- As leituras do Core têm tempo limite de 5 s (`CORE_URL`). Se o Core não responder, a mensagem **não** é confirmada: o broker devolve-a e volta a ser tratada passada a espera (1, 2, 4… até 60 s). Um 404 do Core conta como "nada a acrescentar".
+- Preferências (RF-61): só os tipos `perturbacao`, `horario` e `rede` escolhidos e só os canais escolhidos; sem registo, o valor por omissão (`app`, todos os tipos). `app` grava na caixa de entrada (`GET /notificacoes`); `email` é simulado (estado `simulado`, nada enviado, nenhum endereço guardado). Cada canal é uma classe de `app/envio.py`.
+- Idempotência (RF-62): `UNIQUE (passageiro_id, id_evento, canal)` com `INSERT … ON CONFLICT DO NOTHING` na mesma transação; o canal só é chamado para as notificações novas. Um evento repetido não cria nada nem reenvia.
+- Texto curto só com IDs da rede (p. ex. `Perturbação na linha L1`, `Paragem P1 desativada`), sem dados pessoais. Mensagem malformada, de outro tipo ou de uma `versao` desconhecida (só conhece a 1): aviso só com o motivo e ack.
