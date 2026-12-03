@@ -6,19 +6,21 @@ Configuração do serviço de identidade em dev (issue #22; base de RF-50, RF-51
 | --- | --- |
 | `realm-metroisjustabus.json` | Realm importado automaticamente no arranque (`start-dev --import-realm`) |
 | `criar-utilizadores-teste.sh` | Cria um passageiro e um staff de teste, com passwords vindas de variáveis de ambiente |
+| `criar-validador.sh` | Acrescenta o papel e o cliente `validador` a um realm que já existe (#86), sem nunca mostrar o segredo do cliente |
 
 O `docker-compose.yml` monta esta pasta em `/opt/keycloak/data/import` (só leitura). Se o realm já existir, o import é ignorado.
 
 ## O que o realm tem
 
-- Papéis do realm: `passageiro`, `staff` e `administrador`. O `administrador` inclui `view-users`, `query-users` e `manage-users` do `realm-management`, para gerir as contas de staff (A-18).
+- Papéis do realm: `passageiro`, `staff`, `administrador` e `validador` (#86). O `administrador` inclui `view-users`, `query-users` e `manage-users` do `realm-management`, para gerir as contas de staff (A-18).
 - Registo de contas ativo (RF-50). O formulário só pede nome, email e password (A-19), e o email é o nome de utilizador. Toda a conta nova recebe `passageiro` pelo papel por omissão `default-roles-metroisjustabus`.
 - Cliente `web`: público, Authorization Code com PKCE obrigatório (`S256`). Redirect URIs `http://localhost:5173/*` (Vite) e `http://10.17.0.189:8003/*` (nginx na metro-dev). O IP da metro-dev está desatualizado (a VM mudou de IP e ainda vai mudar quando o DEI o fixar). Quando estiver fixo, atualiza-se aqui. O login por esse endereço também precisa de HTTPS (ver abaixo).
+- Cliente `validador` (#86): confidencial, só client credentials (conta de serviço; sem standard flow nem direct grants). A conta de serviço `service-account-validador` tem só o papel `validador`. É o cliente dos validadores e do simulador (RF-30, RF-36). O ficheiro não tem o segredo: o Keycloak gera-o no import (ver [Cliente validador](#cliente-validador)).
 - Os papéis do realm vão no access token em `realm_access.roles` (client scope `roles`).
 
 ## Como os serviços validam os tokens (RNF-09)
 
-O Core, o Bilhetes e as Notificações usam o mesmo `app/autenticacao.py` (cópia idêntica nos três, ver o `CLAUDE.md`). Cada um aceita só access tokens RS256 assinados com uma chave do JWKS do realm. Valida `exp`/`iat`/`nbf`, o `iss`, o `typ` (`Bearer`, não o ID token) e o `azp`, que tem de ser o cliente `web`. Os papéis vêm de `realm_access.roles`.
+O Core, o Bilhetes e as Notificações usam o mesmo `app/autenticacao.py` (cópia idêntica nos três, ver o `CLAUDE.md`). Cada um aceita só access tokens RS256 assinados com uma chave do JWKS do realm. Valida `exp`/`iat`/`nbf`, o `iss`, o `typ` (`Bearer`, não o ID token) e o `azp`, que tem de ser o cliente `web` ou o cliente `validador`. Os papéis vêm de `realm_access.roles`, filtrados pelo cliente: num token do `validador` só conta o papel `validador`, e num token do `web` conta tudo menos o `validador`. Um token da Web App nunca valida bilhetes, e um token do validador nunca serve nas rotas do passageiro nem do staff. Os nomes dos clientes mudam-se com `KEYCLOAK_CLIENTE` e `KEYCLOAK_CLIENTE_VALIDADOR` (por omissão `web` e `validador`; iguais dão 503).
 
 - **`azp` em vez de `aud`.** O realm não tem mapper de audiência, e o papel por omissão não inclui papéis do cliente `account`. Por isso os tokens do cliente `web` podem não trazer `aud`. O `azp` diz que cliente pediu o token. Se um dia houver um mapper de audiência para os serviços, os serviços podem passar a validar o `aud`. Em produção, uma mudança ao realm segue os passos do `deploy/prod/README.md`.
 - **Issuer e JWKS são URLs diferentes.** O `iss` dos tokens é o URL por onde o browser chegou ao Keycloak. Os serviços leem as chaves pela rede do Docker:
@@ -33,7 +35,7 @@ Em dev o Keycloak corre em `start-dev`, sem hostname fixo, e o `iss` segue o hos
 
 Para experimentar à mão, é preciso um access token pedido pelo cliente `web` (Authorization Code com PKCE, p. ex. através do login da Web App), com `staff@teste.local`. Os tokens da consola de conta (`/realms/metroisjustabus/account`) têm `azp: account-console` e dão 401. O cliente `web` não tem `directAccessGrants`, por isso não há login por password no `curl`. Com o token de um passageiro, a resposta é 403. O token nunca se põe em ficheiros nem em issues.
 
-O ficheiro foi escrito à mão, não exportado com `kc.sh export`. Uma exportação completa traz as chaves privadas do realm e segredos de clientes internos (RNF-10). O Keycloak gera-os no import. O ficheiro não tem utilizadores, passwords nem segredos.
+O ficheiro foi escrito à mão, não exportado com `kc.sh export`. Uma exportação completa traz as chaves privadas do realm e segredos de clientes internos (RNF-10). O Keycloak gera-os no import. O ficheiro não tem passwords nem segredos, e o único utilizador é a conta de serviço do cliente `validador` (sem password), para ficar com o papel `validador` logo no import.
 
 **Para mudar a configuração**, edita-se o JSON. O import só acontece quando o realm não existe, por isso a seguir é preciso recriar o contentor: `docker compose up -d --force-recreate keycloak`.
 
@@ -78,6 +80,24 @@ unset KEYCLOAK_ADMIN_PASSWORD TESTE_PASSAGEIRO_PASSWORD TESTE_STAFF_PASSWORD
 ```
 
 São criados `passageiro@teste.local` (papel `passageiro`) e `staff@teste.local` (papéis `passageiro` e `staff`). Os emails mudam-se com `TESTE_PASSAGEIRO_EMAIL` e `TESTE_STAFF_EMAIL`. O script pode correr várias vezes: não duplica utilizadores, só volta a definir as passwords.
+
+## Cliente validador
+
+O realm só é importado no primeiro arranque. Num Keycloak que já estava a correr antes da #86 (metro-dev, portátil), o papel e o cliente `validador` acrescentam-se com o `criar-validador.sh`, em `deploy/dev`, com o Keycloak a correr e o ficheiro do realm já atualizado (`git pull`):
+
+```bash
+read -rp  "Admin Keycloak: " KEYCLOAK_ADMIN_USER
+read -rsp "Password admin: " KEYCLOAK_ADMIN_PASSWORD; echo
+export KEYCLOAK_ADMIN_USER KEYCLOAK_ADMIN_PASSWORD
+./keycloak/criar-validador.sh
+unset KEYCLOAK_ADMIN_PASSWORD
+```
+
+O script faz um `partialImport` com `ifResourceExists=SKIP` (só acrescenta o que falta; nunca `OVERWRITE`), dá o papel `validador` à conta de serviço e confirma-o. Pode correr várias vezes. Um Keycloak recriado (sem volume) já importa o realm com o cliente e o papel, e não precisa dele.
+
+**O segredo do cliente nunca se mostra nem se guarda no repositório.** O script não o lê e só escreve mensagens fixas. Quando for preciso (o simulador, RF-36), lê-se à parte, por quem tem as credenciais de admin, e vai diretamente para os segredos do GitHub ou para o `.env`, sem passar pelo ecrã. O token obtém-se com `grant_type=client_credentials` no endpoint de tokens do realm, e traz `azp: validador` e `realm_access.roles: ["validador"]`.
+
+Em produção, os mesmos passos estão no `deploy/prod/README.md`, "Aplicar uma alteração ao realm".
 
 ## Verificar o realm
 
