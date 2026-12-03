@@ -88,7 +88,7 @@ jobs:
 
       # Sem segredos PROD_*: só muda a linha da cor inativa no .env que o arranque escreveu.
       # Os inputs vão pelo ambiente (nunca colados no script).
-      # No core e no bilhetes, o esquema e o migrador são os do SHA promovido (não os deste
+      # No core, no bilhetes e nas notificações, o esquema e o migrador são os do SHA promovido (não os deste
       # checkout): o preparar-migracoes.sh extrai-os para uma pasta temporária, apagada no fim.
       # Um SHA anterior à #76 é recusado aí, antes de qualquer mudança na produção.
       - name: Blue-green, verificação e rollback (./deploy/prod/preparar-migracoes.sh e ./deploy/prod/bluegreen.sh)
@@ -99,11 +99,15 @@ jobs:
           SIMULAR_FALHA: ${{ inputs.simular_falha }}
         run: |
           opcoes=(--servico "$SERVICO" --sha "$SHA" --quem "$ATOR")
-          if [[ "$SERVICO" == core || "$SERVICO" == bilhetes ]]; then
+          if [[ "$SERVICO" == core || "$SERVICO" == bilhetes || "$SERVICO" == notificacoes ]]; then
             destino=$(mktemp -d "${RUNNER_TEMP}/migracoes.XXXXXX")
             trap 'rm -rf "$destino"' EXIT
-            ./deploy/prod/preparar-migracoes.sh "$SHA" "$destino"
-            if [[ "$SERVICO" == core ]]; then pasta=init-db; else pasta=init-db-bilhetes; fi
+            ./deploy/prod/preparar-migracoes.sh "$SHA" "$destino" --servico "$SERVICO"
+            case "$SERVICO" in
+              core) pasta=init-db ;;
+              bilhetes) pasta=init-db-bilhetes ;;
+              notificacoes) pasta=init-db-notificacoes ;;
+            esac
             opcoes+=(--migracoes "${destino}/deploy/dev/${pasta}" --migrar "${destino}/deploy/dev/migrar.sh")
           fi
           if [[ "$SIMULAR_FALHA" == true ]]; then

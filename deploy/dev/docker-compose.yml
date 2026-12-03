@@ -141,8 +141,9 @@ services:
       POSTGRES_PASSWORD: ${NOTIFICACOES_DB_PASSWORD:-}
       POSTGRES_DB: ${NOTIFICACOES_DB_NAME:-}
     volumes:
+      # Sem initdb.d (#92): o esquema é aplicado pelo migrar.sh (init-db-notificacoes/), como no
+      # Core e no Bilhetes. No portátil, depois do up, corre-se o migrar.sh à mão.
       - notificacoes-db-dados:/var/lib/postgresql/data
-      - ./init-db-notificacoes:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s

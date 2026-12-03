@@ -3,8 +3,8 @@
 # Usado pelo workflow "Arranque da produção" (.github/workflows/arranque-prod.yml) no runner
 # [self-hosted, prod]. Pode correr outra vez: só recria o que mudou.
 #
-# Os serviços correm em cores (blue-green, RNF-16) e o esquema do Core e do Bilhetes é aplicado
-# pelo migrar.sh (#76). Ver BLUEGREEN.md, "Arranque e ativação".
+# Os serviços correm em cores (blue-green, RNF-16) e o esquema do Core, do Bilhetes e das Notificações
+# é aplicado pelo migrar.sh (#76, #92). Ver BLUEGREEN.md, "Arranque e ativação".
 #
 # A primeira execução com este script é a ativação: o nginx/destinos.conf da pasta fixa ainda
 # não inclui o cores/ativas.conf. Só nessa execução se fazem as cópias de segurança (passo 2),
@@ -20,7 +20,7 @@
 #  5. Escreve o .env (600), com as linhas <SERVIÇO>_BLUE_IMAGE e <SERVIÇO>_GREEN_IMAGE: a cor
 #     ativa fica com o SHA dado; a inativa mantém a imagem que tinha.
 #  6. pull e up da infraestrutura (bases, rabbitmq, keycloak e nginx), à espera dos healthchecks.
-#  7. Migrações do Core e do Bilhetes (deploy/dev/migrar.sh). Se falharem, o nginx não mudou.
+#  7. Migrações do Core, do Bilhetes e das Notificações (deploy/dev/migrar.sh). Se falharem, o nginx não mudou.
 #  8. up das cores ativas. Se falhar, o nginx não mudou.
 #  9. destinos.conf do blue-green (com cópia .anterior), nginx -t e reload.
 # 10. Verifica tudo pelo nginx, como um browser o veria. Se falhar depois de o passo 9 ter trocado
@@ -279,8 +279,7 @@ for ficheiro in "${ORIGEM}/nginx/"*.conf; do
     [[ "$(basename "$ficheiro")" == destinos.conf ]] || cp -f "$ficheiro" "${PASTA}/nginx/"
 done
 cp -f "${ORIGEM}/nginx/conf.d/"* "${PASTA}/nginx/conf.d/"
-# Esquema das bases: uma só fonte, a de dev. O Core e o Bilhetes são aplicados pelo migrar.sh
-# (passo 7); as Notificações pelo initdb.d (o Postgres só o aplica com o volume vazio).
+# Esquema das bases: uma só fonte, a de dev. Todos são aplicados pelo migrar.sh (passo 7).
 cp -f "${ORIGEM_DEV}/init-db/"*.sql "${PASTA}/init-db/"
 cp -f "${ORIGEM_DEV}/init-db-bilhetes/"*.sql "${PASTA}/init-db-bilhetes/"
 cp -f "${ORIGEM_DEV}/init-db-notificacoes/"*.sql "${PASTA}/init-db-notificacoes/"
@@ -376,7 +375,7 @@ done
 
 # --- 6. Infraestrutura: bases, broker, Keycloak e nginx ---
 # Na ativação, o core-db e o bilhetes-db são recriados uma vez (perdem a montagem do initdb.d; o
-# volume fica). Os contentores sem cor continuam a correr e a receber o tráfego.
+# volume fica); o notificacoes-db também, na primeira vez depois da #92. Os contentores sem cor continuam a correr e a receber o tráfego.
 echo "A descarregar as imagens"
 if [[ "$IMAGEM_LOCAL" == true ]]; then
     compose pull --quiet "${INFRAESTRUTURA[@]}" || erro "Falhou o docker compose pull."
@@ -391,8 +390,12 @@ if ! compose up -d --no-build --wait --wait-timeout 300 "${INFRAESTRUTURA[@]}"; 
 fi
 
 # --- 7. Migrações (o nginx ainda não mudou: se falharem, quem servia continua a servir) ---
-for servico in core bilhetes; do
-    if [[ "$servico" == core ]]; then pasta_esquema=init-db; else pasta_esquema=init-db-bilhetes; fi
+for servico in core bilhetes notificacoes; do
+    case "$servico" in
+        core) pasta_esquema=init-db ;;
+        bilhetes) pasta_esquema=init-db-bilhetes ;;
+        notificacoes) pasta_esquema=init-db-notificacoes ;;
+    esac
     echo "A aplicar as migrações do ${servico}"
     bash "${ORIGEM_DEV}/migrar.sh" --servico "$servico" --pasta "${PASTA}/${pasta_esquema}" -- "${COMPOSE[@]}" ||
         erro "As migrações do ${servico} falharam. O nginx não mudou: os serviços que estavam a correr continuam."
@@ -519,7 +522,7 @@ RESUMO=$(
             printf -- '- `%s` (%s bytes)\n' "$(basename "$ficheiro")" "$(wc -c <"$ficheiro" | tr -d ' ')"
         done
     fi
-    for servico in core bilhetes; do
+    for servico in core bilhetes notificacoes; do
         printf '\n`esquema_migracoes` do %s (nome | modo | data em Lisboa):\n\n```\n%s\n```\n' \
             "$servico" "$(esquema "${servico}-db")"
     done

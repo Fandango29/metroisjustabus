@@ -24,6 +24,7 @@ x-base: &base
 services:
   core-db: *base
   bilhetes-db: *base
+  notificacoes-db: *base
 
 networks:
   default:
