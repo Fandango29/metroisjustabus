@@ -7,7 +7,9 @@ Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 import logging
 import os
 import threading
-from datetime import UTC
+import uuid
+from datetime import UTC, datetime
+from typing import NamedTuple
 
 import psycopg
 from psycopg import errors
@@ -52,6 +54,11 @@ class CodigoIndisponivel(Exception):
 class BilheteNaoEncontrado(Exception):
     """RF-24: o passageiro não tem um bilhete com esse ID (404). Também quando o bilhete é de
     outro passageiro: a resposta não revela que existe."""
+
+
+class ChaveValidacaoReutilizada(Exception):
+    """RF-33: a chave de idempotência do validador já foi usada noutro pedido de validação
+    (409)."""
 
 
 def _url_base_dados():
@@ -474,3 +481,267 @@ def obter_bilhete_do_passageiro(passageiro_id: str, bilhete_id: int):
     if bilhete is None:
         raise BilheteNaoEncontrado
     return bilhete
+
+
+# Validação dos bilhetes (RF-30 a RF-34, A-03, RNF-03, #86)
+#
+# Uma transação por pedido. A primeira coisa é ler o bilhete pelo código com FOR UPDATE: dois
+# pedidos sobre o mesmo bilhete ficam em série (o segundo decide já com a viagem gasta pelo
+# primeiro). Só depois do bloqueio se procura a chave do validador e se decide
+# (bilhetes.decidir_validacao). A idempotência (RF-33) vem do UNIQUE (validador_id,
+# chave_idempotencia) com INSERT ... ON CONFLICT DO NOTHING: a mesma chave em bilhetes
+# diferentes, ao mesmo tempo, nunca cria duas validações. O UNIQUE (bilhete_id, viagem_id,
+# data_servico) é a segunda barreira. As recusadas e a revalidação (A-03) não escrevem nada. A
+# validação insere-se antes de atualizar o bilhete: um conflito na chave não deixa nada escrito.
+
+
+class ResultadoValidacao(NamedTuple):
+    """RF-32: o resultado de validar_bilhete.
+
+    `validacao` é a validação registada (a nova, ou a da repetição); None nas recusadas e na
+    revalidação. `bilhete` é o bilhete depois da validação (None se o código não existe; a
+    resposta só o mostra nas aceites, validacao.resposta). `instante` é o
+    da validação (o da repetição é o da validação registada). `nova` diz se se escreveu agora.
+    """
+
+    decisao: bilhetes.Decisao
+    validacao: dict | None
+    bilhete: dict | None
+    instante: datetime
+    nova: bool
+
+
+_COLUNAS_VALIDACAO = (
+    "id, bilhete_id, tipo_bilhete_id, validador_id, chave_idempotencia, linha_id, viagem_id,"
+    " data_servico, paragem_id, validado_em, consumiu_viagem"
+)
+_SQL_BILHETE_PARA_VALIDAR = (
+    "SELECT " + _COLUNAS_BILHETE + " FROM bilhetes WHERE codigo = %s FOR UPDATE"
+)
+_SQL_VALIDACAO_POR_CHAVE = (
+    "SELECT " + _COLUNAS_VALIDACAO + " FROM validacoes"
+    " WHERE validador_id = %s AND chave_idempotencia = %s"
+)
+_SQL_JA_VALIDADO = (
+    "SELECT 1 FROM validacoes WHERE bilhete_id = %s AND viagem_id = %s AND data_servico = %s"
+)
+_SQL_VALIDADE_DO_TIPO = "SELECT validade_tipo, validade_minutos FROM tipos_bilhete WHERE id = %s"
+_SQL_REGISTAR_VALIDACAO = (
+    "INSERT INTO validacoes (bilhete_id, tipo_bilhete_id, validador_id, chave_idempotencia,"
+    " linha_id, viagem_id, data_servico, paragem_id, validado_em, consumiu_viagem)"
+    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    " ON CONFLICT DO NOTHING RETURNING " + _COLUNAS_VALIDACAO
+)
+# A coluna estado nunca se toca: o estado é sempre calculado (RF-25)
+_SQL_ATUALIZAR_BILHETE = (
+    "UPDATE bilhetes SET viagens_restantes = %s, inicio_validade = %s, fim_validade = %s,"
+    " primeira_validacao_em = %s WHERE id = %s RETURNING " + _COLUNAS_BILHETE
+)
+_CAMPOS_PEDIDO = ("linha_id", "viagem_id", "data_servico", "paragem_id")
+
+
+def _depois_de_validar(ligacao, validacao) -> None:
+    """RF-34: ponto único onde se escreve o evento BilheteValidado no outbox (#86).
+
+    É chamado uma vez por validação aceite nova, dentro da transação da validação e antes do
+    commit, com a validação e o bilhete já escritos. `ligacao` é a ligação dessa transação
+    (None em memória). Nunca é chamado numa recusada, numa repetição (RF-33) nem numa
+    revalidação (A-03).
+    """
+    envelope.escrever_no_outbox(ligacao, eventos.bilhete_validado(validacao))
+
+
+def _mesmo_pedido(existente, bilhete, pedido) -> bool:
+    """RF-33: a validação registada com a chave é deste pedido (o mesmo bilhete, viagem,
+    paragem e instante)?"""
+    if bilhete is None or existente["bilhete_id"] != bilhete["id"]:
+        return False
+    if any(existente[campo] != pedido[campo] for campo in _CAMPOS_PEDIDO):
+        return False
+    # Em UTC: com o mesmo fuso, o Python compara horas de relógio
+    return existente["validado_em"].astimezone(UTC) == pedido["instante"].astimezone(UTC)
+
+
+def _repeticao_validacao(existente, bilhete, pedido) -> ResultadoValidacao:
+    """RF-33: a mesma chave com o mesmo pedido devolve a validação já registada, sem escrever;
+    com outro pedido é ChaveValidacaoReutilizada."""
+    if not _mesmo_pedido(existente, bilhete, pedido):
+        raise ChaveValidacaoReutilizada
+    decisao = bilhetes.Decisao(bilhetes.ACEITE, None, None, False)
+    return ResultadoValidacao(decisao, existente, bilhete, existente["validado_em"], False)
+
+
+def _valores_validacao(bilhete, validador_id: str, chave: str, pedido, decisao):
+    """Valores pela ordem de _SQL_REGISTAR_VALIDACAO."""
+    return (
+        bilhete["id"],
+        bilhete["tipo_id"],
+        validador_id,
+        chave,
+        pedido["linha_id"],
+        pedido["viagem_id"],
+        pedido["data_servico"],
+        pedido["paragem_id"],
+        pedido["instante"],
+        "viagens_restantes" in decisao.alteracoes,
+    )
+
+
+def _sem_escrita(decisao, bilhete, pedido) -> ResultadoValidacao:
+    """Recusada ou revalidação: nada escrito, o bilhete fica como estava."""
+    return ResultadoValidacao(decisao, None, bilhete, pedido["instante"], False)
+
+
+def _validar_em_memoria(validador_id: str, chave: str, pedido) -> ResultadoValidacao:
+    codigo = pedido["codigo"]
+    bilhete = next((dict(b) for b in dados.BILHETES if codigo and b["codigo"] == codigo), None)
+    existente = next(
+        (
+            dict(v)
+            for v in dados.VALIDACOES
+            if v["validador_id"] == validador_id and v["chave_idempotencia"] == chave
+        ),
+        None,
+    )
+    if existente is not None:
+        return _repeticao_validacao(existente, bilhete, pedido)
+    ja_validado, tipo = False, None
+    if bilhete is not None:
+        ja_validado = any(
+            v["bilhete_id"] == bilhete["id"]
+            and v["viagem_id"] == pedido["viagem_id"]
+            and v["data_servico"] == pedido["data_servico"]
+            for v in dados.VALIDACOES
+        )
+        tipo = next(t for t in dados.TIPOS_BILHETE if t["id"] == bilhete["tipo_id"])
+    decisao = bilhetes.decidir_validacao(bilhete, tipo, pedido["instante"], ja_validado)
+    if decisao.alteracoes is None:
+        return _sem_escrita(decisao, bilhete, pedido)
+    colunas = [coluna.strip() for coluna in _COLUNAS_VALIDACAO.split(",")]
+    valores = (uuid.uuid4(), *_valores_validacao(bilhete, validador_id, chave, pedido, decisao))
+    validacao = dict(zip(colunas, valores, strict=True))
+    atualizado = {**bilhete, **decisao.alteracoes}
+    _depois_de_validar(None, validacao)
+    dados.VALIDACOES = [*dados.VALIDACOES, validacao]
+    dados.BILHETES = [atualizado if b["id"] == bilhete["id"] else b for b in dados.BILHETES]
+    return ResultadoValidacao(decisao, dict(validacao), dict(atualizado), pedido["instante"], True)
+
+
+def validar_bilhete(validador_id: str, chave: str, pedido) -> ResultadoValidacao:
+    """RF-30 a RF-34, A-03: decide e regista a validação pedida pelo validador.
+
+    `validador_id` é o sub do token; `pedido` vem de validacao.ler_pedido (codigo None: fora
+    do formato, inexistente). A mesma chave do mesmo validador com o mesmo pedido devolve a
+    validação já registada (nova = False), também com pedidos ao mesmo tempo; com outro pedido
+    lança ChaveValidacaoReutilizada. Uma aceite nova atualiza o bilhete e escreve o
+    BilheteValidado no outbox, na mesma transação.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_MEMORIA:
+            return _validar_em_memoria(validador_id, chave, pedido)
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        bilhete = None
+        if pedido["codigo"] is not None:
+            bilhete = ligacao.execute(_SQL_BILHETE_PARA_VALIDAR, (pedido["codigo"],)).fetchone()
+        existente = ligacao.execute(_SQL_VALIDACAO_POR_CHAVE, (validador_id, chave)).fetchone()
+        if existente is not None:
+            return _repeticao_validacao(existente, bilhete, pedido)
+        ja_validado, tipo = False, None
+        if bilhete is not None:
+            ja_validado = (
+                ligacao.execute(
+                    _SQL_JA_VALIDADO,
+                    (bilhete["id"], pedido["viagem_id"], pedido["data_servico"]),
+                ).fetchone()
+                is not None
+            )
+            tipo = ligacao.execute(_SQL_VALIDADE_DO_TIPO, (bilhete["tipo_id"],)).fetchone()
+        decisao = bilhetes.decidir_validacao(bilhete, tipo, pedido["instante"], ja_validado)
+        if decisao.alteracoes is None:
+            return _sem_escrita(decisao, bilhete, pedido)
+        validacao = ligacao.execute(
+            _SQL_REGISTAR_VALIDACAO,
+            _valores_validacao(bilhete, validador_id, chave, pedido, decisao),
+        ).fetchone()
+        if validacao is None:
+            # A mesma chave noutro bilhete, em paralelo, ganhou (o ON CONFLICT esperou pelo
+            # commit dela); o mesmo bilhete não chega aqui, porque está bloqueado
+            ganhou = ligacao.execute(_SQL_VALIDACAO_POR_CHAVE, (validador_id, chave)).fetchone()
+            if ganhou is None:
+                raise ChaveValidacaoReutilizada
+            return _repeticao_validacao(ganhou, bilhete, pedido)
+        novo = {**bilhete, **decisao.alteracoes}
+        atualizado = ligacao.execute(
+            _SQL_ATUALIZAR_BILHETE,
+            (
+                novo["viagens_restantes"],
+                novo["inicio_validade"],
+                novo["fim_validade"],
+                novo["primeira_validacao_em"],
+                bilhete["id"],
+            ),
+        ).fetchone()
+        _depois_de_validar(ligacao, validacao)
+    return ResultadoValidacao(decisao, validacao, atualizado, pedido["instante"], True)
+
+
+# Consulta da atividade de validação pelo staff (RF-35)
+#
+# Só leitura, com filtros opcionais por bilhete, linha, viagem e período (validado_em, com o
+# fim exclusivo). Do mais recente para o mais antigo; o id desempata. Paginação por limite e
+# página: lê-se limite + 1 linhas para saber se há página seguinte, sem COUNT. As colunas são
+# uma lista fixa, sem o validador_id nem a chave (e a tabela não tem o código do bilhete).
+
+_COLUNAS_ATIVIDADE = (
+    "id, bilhete_id, tipo_bilhete_id, linha_id, viagem_id, data_servico, paragem_id, validado_em"
+)
+# Cada filtro junta só texto constante; os valores vão sempre em %s
+_CONDICOES_ATIVIDADE = {
+    "bilhete_id": "bilhete_id = %s",
+    "linha_id": "linha_id = %s",
+    "viagem_id": "viagem_id = %s",
+    "desde": "validado_em >= %s",
+    "ate": "validado_em < %s",
+}
+
+
+def _na_atividade(validacao, filtros) -> bool:
+    """A mesma regra das _CONDICOES_ATIVIDADE, em memória (instantes comparados em UTC)."""
+    for campo in ("bilhete_id", "linha_id", "viagem_id"):
+        if filtros[campo] is not None and validacao[campo] != filtros[campo]:
+            return False
+    instante = validacao["validado_em"].astimezone(UTC)
+    if filtros["desde"] is not None and instante < filtros["desde"].astimezone(UTC):
+        return False
+    return filtros["ate"] is None or instante < filtros["ate"].astimezone(UTC)
+
+
+def listar_validacoes(filtros):
+    """RF-35: as validações que passam nos filtros, numa página; devolve (lista, tem_seguinte).
+
+    `filtros` vem de validacao.ler_filtros. Ordem: validado_em do mais recente para o mais
+    antigo, e o id por ordem crescente nos empates.
+    """
+    limite, inicio = filtros["limite"], (filtros["pagina"] - 1) * filtros["limite"]
+    url = _url_base_dados()
+    if not url:
+        campos = [coluna.strip() for coluna in _COLUNAS_ATIVIDADE.split(",")]
+        escolhidas = [
+            {campo: v[campo] for campo in campos}
+            for v in dados.VALIDACOES
+            if _na_atividade(v, filtros)
+        ]
+        escolhidas.sort(key=lambda v: v["id"])
+        escolhidas.sort(key=lambda v: v["validado_em"].astimezone(UTC), reverse=True)
+        lidas = escolhidas[inicio : inicio + limite + 1]
+    else:
+        ativos = [campo for campo in _CONDICOES_ATIVIDADE if filtros[campo] is not None]
+        sql = "SELECT " + _COLUNAS_ATIVIDADE + " FROM validacoes"
+        if ativos:
+            sql += " WHERE " + " AND ".join(_CONDICOES_ATIVIDADE[campo] for campo in ativos)
+        sql += " ORDER BY validado_em DESC, id LIMIT %s OFFSET %s"
+        valores = (*(filtros[campo] for campo in ativos), limite + 1, inicio)
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            lidas = ligacao.execute(sql, valores).fetchall()
+    return lidas[:limite], len(lidas) > limite

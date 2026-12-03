@@ -99,8 +99,12 @@ def test_rf22_sem_pedido_o_evento_leva_um_correlation_id_novo():
 
 
 def test_rf22_routing_key_bilhetes_bilhete_emitido():
-    """O relay (cópia partilhada) publica com eventos.ROUTING_KEYS: este é o valor do Bilhetes."""
-    assert eventos.ROUTING_KEYS == {"BilheteEmitido": "bilhetes.bilhete.emitido"}
+    """O relay (cópia partilhada) publica com eventos.ROUTING_KEYS: estes são os valores do
+    Bilhetes (o BilheteValidado da #86 também, testado em test_rf34_bilhete_validado.py)."""
+    assert eventos.ROUTING_KEYS == {
+        "BilheteEmitido": "bilhetes.bilhete.emitido",
+        "BilheteValidado": "bilhetes.bilhete.validado",
+    }
 
 
 def test_rnf11_evento_sem_codigo_chave_nem_passageiro(passageiro):

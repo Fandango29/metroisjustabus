@@ -27,6 +27,12 @@ def bilhetes_isolados(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def validacoes_isoladas(monkeypatch):
+    """RF-33: cada teste começa sem validações em memória."""
+    monkeypatch.setattr(dados, "VALIDACOES", [])
+
+
+@pytest.fixture(autouse=True)
 def outbox_isolado(monkeypatch):
     """RF-22: cada teste começa com o outbox em memória vazio e numa lista própria."""
     monkeypatch.setattr(dados, "OUTBOX", [])
@@ -95,3 +101,12 @@ SUB_PASSAGEIRO = "3b9d7c41-0000-4000-8000-000passageiro"
 def passageiro(emissor):
     """Cabeçalhos de um pedido com um token válido só com o papel passageiro (RF-22)."""
     return emissor.cabecalhos(papeis=("passageiro",), sub=SUB_PASSAGEIRO)
+
+
+SUB_VALIDADOR = "9a7e5c3b-0000-4000-8000-000validador"
+
+
+@pytest.fixture
+def validador(emissor):
+    """Cabeçalhos de um pedido com um token da conta de serviço do cliente validador (#86)."""
+    return emissor.cabecalhos(papeis=("validador",), sub=SUB_VALIDADOR, azp="validador")

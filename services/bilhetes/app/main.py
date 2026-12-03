@@ -9,7 +9,16 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import bilhetes, compra, metricas, pagamento, relay, repositorio, tipos_bilhete
+from app import (
+    bilhetes,
+    compra,
+    metricas,
+    pagamento,
+    relay,
+    repositorio,
+    tipos_bilhete,
+    validacao,
+)
 from app.autenticacao import Utilizador, exigir_papel
 from app.metricas import MiddlewareMetricas
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
@@ -43,6 +52,8 @@ app.add_middleware(MiddlewareMetricas, servico="bilhetes")
 Staff = Annotated[Utilizador, Depends(exigir_papel("staff"))]
 # RNF-09: a compra só para o papel passageiro; o passageiro_id é o sub do token
 Passageiro = Annotated[Utilizador, Depends(exigir_papel("passageiro"))]
+# RNF-09, #86: a validação só para o papel validador, que só vale em tokens do cliente validador
+Validador = Annotated[Utilizador, Depends(exigir_papel("validador"))]
 
 
 @app.exception_handler(repositorio.DadosInvalidos)
@@ -81,6 +92,17 @@ async def _chave_reutilizada(_pedido, _erro):
         content={
             "detail": "Esta chave de idempotência já foi usada num pedido de compra diferente: "
             "usar uma chave nova para cada compra"
+        },
+    )
+
+
+@app.exception_handler(repositorio.ChaveValidacaoReutilizada)
+async def _chave_validacao_reutilizada(_pedido, _erro):
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": "Esta chave de idempotência já foi usada num pedido de validação "
+            "diferente: usar uma chave nova para cada validação"
         },
     )
 
@@ -224,17 +246,12 @@ async def comprar_bilhete(pedido: Request, utilizador: Passageiro):
     return corpo if criado else JSONResponse(status_code=200, content=corpo)
 
 
-# RF-24: o maior ID possível (coluna INTEGER); acima dele o PostgreSQL daria erro (500)
-MAX_ID_BILHETE = 2**31 - 1
-
-
 def _ler_id_bilhete(texto: str) -> int:
     """ID de bilhete do caminho; o que não for um ID possível dá 404 sem o repetir."""
-    if texto.isascii() and texto.isdigit() and len(texto) <= 10:
-        valor = int(texto)
-        if 1 <= valor <= MAX_ID_BILHETE:
-            return valor
-    raise repositorio.BilheteNaoEncontrado
+    valor = validacao.id_bilhete(texto)
+    if valor is None:
+        raise repositorio.BilheteNaoEncontrado
+    return valor
 
 
 def _consultado(bilhete, instante) -> dict:
@@ -278,3 +295,93 @@ async def obter_o_meu_bilhete(bilhete_id: str, utilizador: Passageiro):
     )
     _registar_consulta(utilizador, 1)
     return _consultado(bilhete, bilhetes.agora())
+
+
+def _auditoria_validacao(utilizador: Utilizador, resultado) -> None:
+    """RNF-09: quem validou e o que se decidiu; o correlation_id entra pelo formatador.
+
+    Só o sub do validador, o resultado, o motivo e o bilhete_id (None se o código não existe):
+    nunca o código do bilhete, a chave de idempotência nem o token (RNF-10, RNF-11).
+    """
+    decisao = resultado.decisao
+    if resultado.validacao is not None and not resultado.nova:
+        acao = "validacao_repetida"
+    elif decisao.revalidacao:
+        acao = "revalidacao"
+    else:
+        acao = decisao.resultado
+    bilhete_id = None
+    if resultado.validacao is not None:
+        bilhete_id = resultado.validacao["bilhete_id"]
+    elif resultado.bilhete is not None:
+        bilhete_id = resultado.bilhete["id"]
+    logger.info(
+        "bilhete validado" if decisao.resultado == bilhetes.ACEITE else "validação recusada",
+        extra={
+            "dados": {
+                "sub": utilizador.sub,
+                "acao": acao,
+                "resultado": decisao.resultado,
+                "motivo": decisao.motivo,
+                "bilhete_id": bilhete_id,
+            }
+        },
+    )
+
+
+@app.post("/validacoes", status_code=201)
+async def validar_bilhete(pedido: Request, utilizador: Validador):
+    """RF-30 a RF-34, A-03: o validador pede a validação de um bilhete numa viagem.
+
+    Só com o papel validador, num token do cliente validador (RNF-09): sem token 401, sem o
+    papel 403 (um token da Web App nunca valida). Cabeçalho Idempotency-Key (como na compra;
+    sem ele ou inválido 400). Corpo {codigo, linha_id, viagem_id, data_servico, paragem_id,
+    instante}, todos obrigatórios: data_servico AAAA-MM-DD (a data da viagem no Core, A-17) e
+    instante ISO 8601 com segundos e fuso, no máximo 24 h antes e 5 min depois da receção do
+    pedido (senão 422, com a mesma mensagem dos dois lados). Os IDs da rede guardam-se como
+    chegam, sem perguntar ao Core (RNF-01).
+
+    A regra é a de bilhetes.decidir_validacao, no instante do pedido: código desconhecido,
+    recusada inexistente; já validado nesta viagem e data, aceite como revalidação (A-03, antes
+    do esgotado e do expirado: não gasta viagem nem regista nada); antes da compra, recusada
+    antes_da_compra; esgotado ou expirado, recusada com esse motivo; senão aceite, e o bilhete
+    é atualizado (uma viagem a menos, ou o passe ativado na primeira validação, RF-34).
+
+    Respostas (RF-32): 201 numa aceite nova (registada e com o evento BilheteValidado); 200 na
+    repetição do mesmo pedido com a mesma chave (a mesma validação, sem outra, RF-33), na
+    revalidação e nas recusadas (que nunca se registam). A mesma chave noutro pedido dá 409.
+    """
+    chegada = bilhetes.agora()
+    chave = compra.ler_chave(pedido.headers.get(compra.CABECALHO_CHAVE))
+    lido = validacao.ler_pedido(await tipos_bilhete.ler_corpo(pedido), chegada)
+    resultado = await run_in_threadpool(
+        repositorio.validar_bilhete, utilizador.sub, chave, lido
+    )
+    _auditoria_validacao(utilizador, resultado)
+    corpo = validacao.resposta(resultado)
+    return corpo if resultado.nova else JSONResponse(status_code=200, content=corpo)
+
+
+@app.get("/validacoes")
+async def listar_validacoes(pedido: Request, utilizador: Staff):
+    """RF-35: o staff consulta a atividade de validação por bilhete, linha, viagem e período.
+
+    Só com o papel staff (RNF-09). Filtros opcionais na query: bilhete_id, linha_id, viagem_id,
+    desde e ate (ISO 8601 com segundos e fuso; ate exclusivo). Paginação com limite (1 a 100,
+    50 por omissão) e pagina (a partir de 1); tem_seguinte diz se há mais. Ordem: da validação
+    mais recente para a mais antiga. Cada validação tem o bilhete_id, o tipo, a linha, a
+    viagem, a data de serviço, a paragem e o instante; nunca o código do bilhete, o
+    passageiro_id nem o validador_id. Filtros desconhecidos, repetidos ou inválidos dão 422.
+    """
+    filtros = validacao.ler_filtros(pedido.query_params.multi_items())
+    lidas, tem_seguinte = await run_in_threadpool(repositorio.listar_validacoes, filtros)
+    logger.info(
+        "validações consultadas",
+        extra={"dados": {"sub": utilizador.sub, "contagem": len(lidas)}},
+    )
+    return {
+        "validacoes": [validacao.item_da_atividade(v) for v in lidas],
+        "pagina": filtros["pagina"],
+        "limite": filtros["limite"],
+        "tem_seguinte": tem_seguinte,
+    }
