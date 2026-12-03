@@ -74,3 +74,45 @@ export function dataHoraDeInstante(instante) {
 export function dataValida(data) {
   return FORMATO_DATA.test(data ?? '')
 }
+
+const HORA_EM_LISBOA = new Intl.DateTimeFormat('en-GB', {
+  timeZone: FUSO_DA_REDE,
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+})
+
+const FORMATO_LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
+
+// Desfasamento de Lisboa em relação a UTC (ms) num instante
+function desfasamentoDeLisboa(instanteMs) {
+  const p = Object.fromEntries(
+    HORA_EM_LISBOA.formatToParts(new Date(instanteMs)).map(({ type, value }) => [type, value]),
+  )
+  const parede = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+  return parede - Math.floor(instanteMs / 1000) * 1000
+}
+
+/**
+ * Valor de um campo datetime-local ("AAAA-MM-DDTHH:MM", hora de Lisboa) → ISO 8601 com
+ * segundos e o desfasamento de Lisboa ("2026-07-01T08:05:00+01:00"), seja qual for o fuso do
+ * browser. Texto fora do formato dá null.
+ */
+export function instanteDeLisboa(local) {
+  const partes = FORMATO_LOCAL.exec(local ?? '')
+  if (!partes) return null
+  const [, ano, mes, dia, hora, minuto] = partes
+  const naiveMs = Date.UTC(ano, mes - 1, dia, hora, minuto)
+  if (new Date(naiveMs).getUTCMonth() !== Number(mes) - 1) return null
+  const primeiro = desfasamentoDeLisboa(naiveMs)
+  const desfasamento = desfasamentoDeLisboa(naiveMs - primeiro)
+  const minutos = desfasamento / 60_000
+  const sinal = minutos < 0 ? '-' : '+'
+  const h = String(Math.floor(Math.abs(minutos) / 60)).padStart(2, '0')
+  const m = String(Math.abs(minutos) % 60).padStart(2, '0')
+  return `${ano}-${mes}-${dia}T${hora}:${minuto}:00${sinal}${h}:${m}`
+}

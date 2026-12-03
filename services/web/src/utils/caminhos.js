@@ -23,4 +23,6 @@ export const caminhos = {
   comprar: (tipoId) => comQuery('/bilhetes/comprar', { tipo: tipoId }),
   meusBilhetes: () => '/meus-bilhetes',
   bilhete: (bilheteId) => `/meus-bilhetes/${segmento(bilheteId)}`,
+  // #88 (só staff)
+  atividadeValidacao: () => '/gestao/validacoes',
 }

@@ -760,3 +760,94 @@ a.botao {
     padding: 2rem;
   }
 }
+
+/* ---- Atividade de validação (#88): tabela em ecrã largo, cartões em ecrã estreito ---- */
+
+.tabela-responsiva {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tabela-responsiva th,
+.tabela-responsiva td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--borda);
+  overflow-wrap: anywhere;
+}
+
+.tabela-responsiva thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tabela-responsiva,
+.tabela-responsiva tbody,
+.tabela-responsiva tr,
+.tabela-responsiva td {
+  display: block;
+}
+
+.tabela-responsiva tr {
+  margin-bottom: 1rem;
+  padding: 0.5rem 0;
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-cartao);
+  box-shadow: var(--sombra-cartao);
+}
+
+.tabela-responsiva td {
+  border-bottom: 0;
+}
+
+.tabela-responsiva td::before {
+  content: attr(data-rotulo) ': ';
+  font-weight: 600;
+}
+
+.paginacao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+
+@media (min-width: 768px) {
+  .tabela-responsiva {
+    display: table;
+  }
+
+  .tabela-responsiva thead {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
+  .tabela-responsiva tbody {
+    display: table-row-group;
+  }
+
+  .tabela-responsiva tr {
+    display: table-row;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .tabela-responsiva td {
+    display: table-cell;
+  }
+
+  .tabela-responsiva td::before {
+    content: none;
+  }
+}

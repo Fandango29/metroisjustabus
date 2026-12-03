@@ -29,18 +29,20 @@ describe('#70: grupos e entradas do menu por sessão', () => {
     })
   })
 
-  it('só staff: sem "Os meus bilhetes" e sem Gestão (ainda não há páginas de staff)', () => {
+  it('só staff: sem "Os meus bilhetes", com a Gestão', () => {
     expect(resumo(sessao('autenticado', ['staff']))).toEqual({
       Viajar: VIAJAR,
       Bilhetes: ['Bilhetes e preços'],
+      Gestão: ['Atividade de validação'],
       Conta: ['Sair'],
     })
   })
 
-  it('staff que também é passageiro: "Os meus bilhetes", sem Gestão', () => {
+  it('staff que também é passageiro: "Os meus bilhetes" e a Gestão', () => {
     expect(resumo(sessao('autenticado', ['passageiro', 'staff']))).toEqual({
       Viajar: VIAJAR,
       Bilhetes: ['Bilhetes e preços', 'Os meus bilhetes'],
+      Gestão: ['Atividade de validação'],
       Conta: ['Sair'],
     })
   })

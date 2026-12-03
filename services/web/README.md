@@ -251,10 +251,16 @@ Bilhetes locais em memória e do `npm run dev`. Tudo em `127.0.0.1`/`localhost`.
   desliga-se com "reduzir movimento"; a 360 px, o painel ocupa no máximo 85% da largura.
 - **Entradas do menu:** só em `src/navegacao.js`, por grupos (Viajar, Bilhetes, Gestão, Conta).
   Uma entrada com `papel` só aparece a quem o tem, e um grupo sem entradas não aparece (a
-  Gestão, enquanto não houver páginas de staff). É só conforto: a `RotaProtegida` e os serviços
+  Gestão, para quem não é staff). É só conforto: a `RotaProtegida` e os serviços
   continuam a verificar. Os testes confirmam que cada entrada é uma rota de `rotas.jsx`.
 - **Testes:** o jsdom não tem `showModal()`; o `setupTests.js` tem um substituto mínimo (abre,
   fecha, Esc). O foco preso, a animação e o aspeto verificam-se no browser.
+
+## Atividade de validação (#88, RF-35)
+
+- `/gestao/validacoes` (`RotaProtegida papel="staff"`, grupo Gestão do menu): `GET /api/bilhetes/validacoes` por `api/bilhetes.js`, com os filtros `bilhete_id`, `linha_id`, `viagem_id`, `desde` e `ate`, `limite` 50 e `pagina`.
+- Os filtros ficam no URL (os `datetime-local` como escritos, em hora de Lisboa) e o "Procurar" aplica-os; o pedido leva-os em ISO com o offset de Lisboa (`instanteDeLisboa`). O `ate` é exclusivo.
+- Uma só tabela, que a 360 px passa a cartões (CSS). Nunca mostra o código do bilhete: a API não o devolve.
 
 ## Estrutura
 

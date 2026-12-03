@@ -3,6 +3,7 @@
 import { Route, Routes } from 'react-router'
 import RotaProtegida from './autenticacao/RotaProtegida.jsx'
 import Layout from './componentes/Layout.jsx'
+import AtividadeValidacao from './paginas/AtividadeValidacao.jsx'
 import Bilhete from './paginas/Bilhete.jsx'
 import Comprar from './paginas/Comprar.jsx'
 import Inicio from './paginas/Inicio.jsx'
@@ -32,6 +33,10 @@ export default function RotasApp() {
           <Route path="bilhetes/comprar" element={<Comprar />} />
           <Route path="meus-bilhetes" element={<MeusBilhetes />} />
           <Route path="meus-bilhetes/:bilheteId" element={<Bilhete />} />
+        </Route>
+        {/* Só para o staff (RF-35); o Bilhetes valida sempre o token e o papel */}
+        <Route element={<RotaProtegida papel="staff" />}>
+          <Route path="gestao/validacoes" element={<AtividadeValidacao />} />
         </Route>
         <Route path="*" element={<NaoEncontrada />} />
       </Route>

@@ -30,11 +30,12 @@ export const NAVEGACAO = Object.freeze([
     ],
   },
   {
-    // As páginas de staff entram aqui, com papel: 'staff'. Ainda não há nenhuma na Web App,
-    // por isso o grupo nunca aparece.
+    // As páginas de staff entram aqui, com papel: 'staff'; sem staff o grupo não aparece.
     id: 'gestao',
     titulo: 'Gestão',
-    entradas: [],
+    entradas: [
+      { para: caminhos.atividadeValidacao(), texto: 'Atividade de validação', papel: 'staff' },
+    ],
   },
   {
     id: 'conta',

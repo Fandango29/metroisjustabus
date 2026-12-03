@@ -61,3 +61,12 @@ const ERROS_SEM_RESPOSTA_CERTA = new Set(['rede', 'tempo', 'servidor'])
 export function chaveContinuaDepoisDe(erro) {
   return ERROS_SEM_RESPOSTA_CERTA.has(erro?.tipo)
 }
+
+/**
+ * RF-35 (só staff): a atividade de validação, filtrada e paginada. `filtros` são os
+ * parâmetros da query (bilhete_id, linha_id, viagem_id, desde, ate, limite, pagina); o código
+ * do bilhete nunca vem na resposta nem se pede. Dá {validacoes, pagina, limite, tem_seguinte}.
+ */
+export function obterValidacoes(filtros, { sinal } = {}) {
+  return pedirJson(`${BASE}/validacoes`, { parametros: filtros, sinal })
+}
