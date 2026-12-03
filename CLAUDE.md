@@ -228,6 +228,10 @@ Dois serviços publicam eventos, com o mesmo mecanismo: o Core (`PerturbacaoAlte
 - RF-43 (nível de lotação para o passageiro) fora do âmbito.
 - Testes: `test_rf40_capacidade.py`, `test_rf41_rf42_rf44_lotacao.py` e `tests/integracao/test_integracao_lotacao.py` (RabbitMQ e PostgreSQL reais; a fila `core.lotacao` é esvaziada e apagada pelo teste).
 
+## Simulador de validador (RF-36, #87)
+
+`services/bilhetes/simulador/` (`python -m simulador`, só biblioteca padrão), só dev: usa o cliente `validador` (client credentials) e o `POST /validacoes`, nunca a base. O segredo vem só de `VALIDADOR_CLIENT_SECRET`; o segredo e os códigos dos bilhetes (ficheiro `*.codigos`, ignorado pelo Git) nunca vão para a saída. Recusa URLs que não sejam localhost ou IP privado sem `--permitir-producao`; ritmo máximo 20/s. Está só na etapa `teste` do Dockerfile. Uso: `services/bilhetes/README.md`.
+
 ## Logs e ID de correlação (RNF-12)
 
 Cada serviço Python chama `configurar_logs("<serviço>")` e `app.add_middleware(MiddlewareCorrelacao)` no `main.py` (módulo `app/observabilidade.py`). Todas as linhas de log saem no stdout em JSON numa só linha, com `timestamp` (UTC), `nivel`, `servico`, `logger`, `mensagem` e `correlation_id`. Cada pedido HTTP lê o cabeçalho `X-Correlation-ID` (ou gera um UUID), devolve-o na resposta e gera uma linha de acesso (`metodo`, `caminho`, `estado`, `duracao_ms`). Os logs de acesso em texto do uvicorn estão desligados.
