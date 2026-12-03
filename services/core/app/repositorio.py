@@ -946,6 +946,26 @@ def _depois_de_alterar_rede(ligacao, acao: str, *, paragem_id=None, linha_id=Non
     envelope.escrever_no_outbox(ligacao, evento)
 
 
+def _depois_de_alterar_horario(
+    ligacao, acao: str, *, viagem_id=None, linha_id=None, tipo_dia_id=None, data=None, campos=()
+):
+    """RF-17, RF-18: ponto único onde se escreve o evento HorarioAlterado no outbox.
+
+    Como _depois_de_alterar_rede: uma vez por escrita que muda os horários, dentro da transação
+    e antes do commit (`ligacao` None em memória). As que não mudam nada não o chamam.
+    """
+    evento = eventos.horario_alterado(
+        acao,
+        _agora_utc(),
+        viagem_id=viagem_id,
+        linha_id=linha_id,
+        tipo_dia_id=tipo_dia_id,
+        data=data,
+        campos=campos,
+    )
+    envelope.escrever_no_outbox(ligacao, evento)
+
+
 def _em_memoria(perturbacao_id: int):
     perturbacao = next((p for p in dados.PERTURBACOES if p["id"] == perturbacao_id), None)
     if perturbacao is None:
@@ -1455,3 +1475,147 @@ def substituir_sequencia(linha_id: str, ids):
             ligacao, "sequencia_alterada", linha_id=linha_id, campos=["paragens"]
         )
     return {**atual, "paragens": sequencia}, True
+
+
+# Escrita dos horários pelo staff (RF-17, RF-18): como a da rede, cada escrita numa transação
+# (em memória, sob o _TRINCO_REDE), publicada logo ("publicada" = transação confirmada) com um
+# HorarioAlterado no outbox. As que não mudam nada não escrevem nem geram evento. Nada se apaga.
+
+TIPO_DIA_NAO_ENCONTRADO = "Tipo de dia não encontrado"
+_TIPO_DIA_JA_EXISTE = "Já existe um tipo de dia com esse ID"
+_TIPO_DIA_INEXISTENTE = "O tipo de dia não existe"
+
+_SQL_INSERIR_TIPO_DIA = (
+    "INSERT INTO tipos_dia (id, nome) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING"
+    " RETURNING id, nome"
+)
+_SQL_TIPO_DIA_PARA_ESCRITA = "SELECT id, nome FROM tipos_dia WHERE id = %s FOR UPDATE"
+_SQL_NOME_TIPO_DIA = "UPDATE tipos_dia SET nome = %s WHERE id = %s RETURNING id, nome"
+# FOR SHARE: enquanto a transação durar, o tipo de dia não muda de ID nem desaparece
+_SQL_TIPO_DIA_EXISTE = "SELECT id FROM tipos_dia WHERE id = %s FOR SHARE"
+_SQL_EXCECAO_PARA_ESCRITA = (
+    "SELECT tipo_dia_id, descricao FROM calendario_excecoes WHERE data = %s FOR UPDATE"
+)
+_SQL_DEFINIR_EXCECAO = """
+    INSERT INTO calendario_excecoes (data, tipo_dia_id, descricao) VALUES (%s, %s, %s)
+    ON CONFLICT (data) DO UPDATE SET tipo_dia_id = EXCLUDED.tipo_dia_id,
+                                     descricao = EXCLUDED.descricao
+"""
+
+
+def _tipo_dia_em_memoria(tipo_dia_id: str):
+    tipo = next((t for t in dados.TIPOS_DIA if t["id"] == tipo_dia_id), None)
+    if tipo is None:
+        raise RecursoNaoEncontrado(TIPO_DIA_NAO_ENCONTRADO)
+    return tipo
+
+
+def criar_tipo_dia(novo):
+    """RF-17: cria um tipo de dia com o id e o nome dados; um id que já existe dá Conflito."""
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            if any(t["id"] == novo["id"] for t in dados.TIPOS_DIA):
+                raise Conflito(_TIPO_DIA_JA_EXISTE)
+            tipo = {"id": novo["id"], "nome": novo["nome"]}
+            _depois_de_alterar_horario(
+                None, "tipo_dia_criado", tipo_dia_id=tipo["id"], campos=["nome"]
+            )
+            dados.TIPOS_DIA = [*dados.TIPOS_DIA, tipo]
+        return tipo
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        tipo = ligacao.execute(_SQL_INSERIR_TIPO_DIA, (novo["id"], novo["nome"])).fetchone()
+        if tipo is None:
+            raise Conflito(_TIPO_DIA_JA_EXISTE)
+        _depois_de_alterar_horario(
+            ligacao, "tipo_dia_criado", tipo_dia_id=tipo["id"], campos=["nome"]
+        )
+    return tipo
+
+
+def alterar_tipo_dia(tipo_dia_id: str, alteracoes):
+    """RF-17: muda o nome do tipo de dia; devolve (tipo de dia, se mudou).
+
+    O mesmo nome não escreve nem gera evento. Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _tipo_dia_em_memoria(tipo_dia_id)
+            if atual["nome"] == alteracoes["nome"]:
+                return atual, False
+            tipo = {**atual, "nome": alteracoes["nome"]}
+            _depois_de_alterar_horario(
+                None, "tipo_dia_alterado", tipo_dia_id=tipo_dia_id, campos=["nome"]
+            )
+            dados.TIPOS_DIA = [tipo if t["id"] == tipo_dia_id else t for t in dados.TIPOS_DIA]
+        return tipo, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = ligacao.execute(_SQL_TIPO_DIA_PARA_ESCRITA, (tipo_dia_id,)).fetchone()
+        if atual is None:
+            raise RecursoNaoEncontrado(TIPO_DIA_NAO_ENCONTRADO)
+        if atual["nome"] == alteracoes["nome"]:
+            return atual, False
+        tipo = ligacao.execute(_SQL_NOME_TIPO_DIA, (alteracoes["nome"], tipo_dia_id)).fetchone()
+        _depois_de_alterar_horario(
+            ligacao, "tipo_dia_alterado", tipo_dia_id=tipo_dia_id, campos=["nome"]
+        )
+    return tipo, True
+
+
+def _campos_da_excecao(anterior, nova) -> list[str]:
+    """Os campos da exceção que mudam; todos se ainda não havia exceção nessa data."""
+    if anterior is None:
+        return ["tipo_dia_id", "descricao"]
+    return [campo for campo in ("tipo_dia_id", "descricao") if anterior[campo] != nova[campo]]
+
+
+def definir_excecao(data: date, nova):
+    """RF-17, A-07: cria ou substitui a exceção do calendário dessa data.
+
+    Devolve (exceção, se mudou); a mesma exceção não escreve nem gera evento. Um tipo de dia que
+    não existe dá DadosInvalidos. Nada se apaga: corrige-se com outro pedido.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            if not any(t["id"] == nova["tipo_dia_id"] for t in dados.TIPOS_DIA):
+                raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+            tipo_antes = dados.CALENDARIO_EXCECOES.get(data)
+            anterior = (
+                None
+                if tipo_antes is None
+                else {
+                    "tipo_dia_id": tipo_antes,
+                    "descricao": dados.DESCRICOES_EXCECOES.get(data),
+                }
+            )
+            campos = _campos_da_excecao(anterior, nova)
+            if campos:
+                _depois_de_alterar_horario(
+                    None,
+                    "excecao_definida",
+                    tipo_dia_id=nova["tipo_dia_id"],
+                    data=data,
+                    campos=campos,
+                )
+                dados.CALENDARIO_EXCECOES = {**dados.CALENDARIO_EXCECOES, data: nova["tipo_dia_id"]}
+                dados.DESCRICOES_EXCECOES = {**dados.DESCRICOES_EXCECOES, data: nova["descricao"]}
+        return dict(nova), bool(campos)
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        if ligacao.execute(_SQL_TIPO_DIA_EXISTE, (nova["tipo_dia_id"],)).fetchone() is None:
+            raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+        anterior = ligacao.execute(_SQL_EXCECAO_PARA_ESCRITA, (data,)).fetchone()
+        campos = _campos_da_excecao(anterior, nova)
+        if campos:
+            ligacao.execute(
+                _SQL_DEFINIR_EXCECAO, (data, nova["tipo_dia_id"], nova["descricao"])
+            )
+            _depois_de_alterar_horario(
+                ligacao,
+                "excecao_definida",
+                tipo_dia_id=nova["tipo_dia_id"],
+                data=data,
+                campos=campos,
+            )
+    return dict(nova), bool(campos)

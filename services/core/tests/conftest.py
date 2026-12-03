@@ -26,6 +26,7 @@ def rede_isolada(monkeypatch):
         "VIAGENS",
         "TIPOS_DIA",
         "CALENDARIO_EXCECOES",
+        "DESCRICOES_EXCECOES",
     ):
         monkeypatch.setattr(dados, nome, copy.deepcopy(getattr(dados, nome)))
 

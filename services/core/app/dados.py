@@ -48,6 +48,14 @@ CALENDARIO_EXCECOES = {
     date(2027, 1, 1): "domingo_feriado",
 }
 
+# Descrição de cada exceção do calendário (RF-17): só para comparar ao escrever, como na base
+DESCRICOES_EXCECOES = {
+    date(2026, 12, 1): "Restauração da Independência",
+    date(2026, 12, 8): "Imaculada Conceição",
+    date(2026, 12, 25): "Natal",
+    date(2027, 1, 1): "Ano Novo",
+}
+
 # Minutos de cada paragem desde a partida, pela ordem da linha
 _DESVIOS_MIN = {"L1": [0, 10, 25], "L2": [0, 12, 20]}
 

@@ -501,3 +501,69 @@ async def substituir_sequencia(linha_id: str, pedido: Request, utilizador: Staff
     linha, mudou = await run_in_threadpool(repositorio.substituir_sequencia, linha_id, paragens)
     _auditoria_rede(utilizador, "sequencia_alterada", mudou, linha_id=linha_id)
     return rede.representacao_linha(linha)
+
+
+# Escrita dos horários pelo staff (RF-17, RF-18)
+
+
+def _auditoria_horario(utilizador: Utilizador, acao: str, mudou: bool = True, **ids) -> None:
+    """RNF-09: quem mudou os horários; só o sub, a ação e IDs (nunca o token nem os nomes)."""
+    logger.info(
+        acao.replace("_", " "),
+        extra={"dados": {"sub": utilizador.sub, "acao": acao, **ids, "sem_alteracao": not mudou}},
+    )
+
+
+def _ler_id_tipo_dia(texto: str) -> str:
+    """ID de tipo de dia do caminho; fora do formato dá 404 sem o repetir."""
+    if not rede.id_horario_valido(texto):
+        raise repositorio.RecursoNaoEncontrado(repositorio.TIPO_DIA_NAO_ENCONTRADO)
+    return texto
+
+
+@app.post("/tipos-dia", status_code=201)
+async def criar_tipo_dia(pedido: Request, utilizador: Staff):
+    """RF-17: o staff cria um tipo de dia com o ID e o nome dados (A-07).
+
+    Só com o papel staff (RNF-09). Corpo {id, nome}, sem outros campos; o ID tem de 1 a 20
+    letras, algarismos, - ou _. Devolve 201 com o tipo de dia. Formato inválido dá 422; um ID que
+    já existe dá 409. Gera um HorarioAlterado (tipo_dia_criado).
+    """
+    novo = rede.validar_tipo_dia_novo(await perturbacoes.ler_corpo(pedido))
+    tipo = await run_in_threadpool(repositorio.criar_tipo_dia, novo)
+    _auditoria_horario(utilizador, "tipo_dia_criado", tipo_dia_id=tipo["id"])
+    return rede.representacao_tipo_dia(tipo)
+
+
+@app.patch("/tipos-dia/{tipo_dia_id}")
+async def alterar_tipo_dia(tipo_dia_id: str, pedido: Request, utilizador: Staff):
+    """RF-17: o staff muda o nome de um tipo de dia (corpo {nome}).
+
+    Só com o papel staff (RNF-09). Inexistente dá 404; formato inválido 422. O mesmo nome não
+    muda nada nem gera evento; um nome novo gera um HorarioAlterado (tipo_dia_alterado).
+    """
+    tipo_dia_id = _ler_id_tipo_dia(tipo_dia_id)
+    alteracoes = rede.validar_nome(await perturbacoes.ler_corpo(pedido))
+    tipo, mudou = await run_in_threadpool(repositorio.alterar_tipo_dia, tipo_dia_id, alteracoes)
+    _auditoria_horario(utilizador, "tipo_dia_alterado", mudou, tipo_dia_id=tipo_dia_id)
+    return rede.representacao_tipo_dia(tipo)
+
+
+@app.put("/calendario-excecoes/{data}")
+async def definir_excecao(data: str, pedido: Request, utilizador: Staff):
+    """RF-17: o staff cria ou substitui a exceção do calendário de uma data (A-07).
+
+    Só com o papel staff (RNF-09). A data é AAAA-MM-DD; corpo {tipo_dia_id, descricao}. Nessa data
+    passa a aplicar-se o tipo de dia dado, em vez do do dia da semana. Uma data inválida ou um
+    tipo de dia que não existe dá 422. A mesma exceção não muda nada nem gera evento; uma nova ou
+    diferente gera um HorarioAlterado (excecao_definida). Nada se apaga: corrige-se com outro PUT.
+    """
+    dia = rede.data_valida(data)
+    if dia is None:
+        raise repositorio.DadosInvalidos("data inválida: usar AAAA-MM-DD")
+    nova = rede.validar_excecao(await perturbacoes.ler_corpo(pedido))
+    excecao, mudou = await run_in_threadpool(repositorio.definir_excecao, dia, nova)
+    _auditoria_horario(
+        utilizador, "excecao_definida", mudou, tipo_dia_id=nova["tipo_dia_id"], data=data
+    )
+    return rede.representacao_excecao(dia, excecao)
