@@ -6,6 +6,7 @@ Sem ela, usa os dados de exemplo de app/dados.py (testes unitários e pipeline).
 
 import logging
 import os
+import threading
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -38,6 +39,22 @@ class PerturbacaoNaoEncontrada(Exception):
 
 class PerturbacaoEncerrada(Exception):
     """RF-11: a perturbação já está encerrada e não se altera (409)."""
+
+
+class RecursoNaoEncontrado(Exception):
+    """RF-15, RF-16: a paragem ou a linha não existe (404); a mensagem não repete o ID."""
+
+    def __init__(self, mensagem: str):
+        super().__init__(mensagem)
+        self.mensagem = mensagem
+
+
+class Conflito(Exception):
+    """RF-15, RF-16: a escrita choca com o estado da rede (409), p. ex. um ID que já existe."""
+
+    def __init__(self, mensagem: str):
+        super().__init__(mensagem)
+        self.mensagem = mensagem
 
 
 def _url_base_dados():
@@ -804,9 +821,10 @@ _SQL_TIRAR_PARAGENS = "DELETE FROM perturbacao_paragens_nao_servidas WHERE pertu
 _SQL_POR_PARAGEM = (
     "INSERT INTO perturbacao_paragens_nao_servidas (perturbacao_id, paragem_id) VALUES (%s, %s)"
 )
+# Uma paragem inativa conta como inexistente (RF-15): as perturbações novas não a referem
 _SQL_ELEMENTO_EXISTE = {
     "linha": "SELECT 1 FROM linhas WHERE id = %s",
-    "paragem": "SELECT 1 FROM paragens WHERE id = %s",
+    "paragem": "SELECT 1 FROM paragens WHERE id = %s AND ativa",
     "viagem": "SELECT 1 FROM viagens WHERE id = %s",
 }
 _SQL_PARAGENS_DO_AMBITO = {
@@ -820,7 +838,7 @@ _SQL_PARAGENS_DO_AMBITO = {
         WHERE vh.viagem_id = %s AND lp.paragem_id = ANY(%s)
     """,
 }
-_SQL_PARAGENS_EXISTENTES = "SELECT id AS paragem_id FROM paragens WHERE id = ANY(%s)"
+_SQL_PARAGENS_EXISTENTES = "SELECT id AS paragem_id FROM paragens WHERE id = ANY(%s) AND ativa"
 
 _MENSAGEM_ELEMENTO = {
     "linha": "A linha do âmbito não existe",
@@ -854,9 +872,13 @@ def _validar_coerencia(perturbacao) -> None:
 
 
 def _elemento_existe(ambito: str, elemento_id: str, ligacao) -> bool:
+    """O elemento existe; uma paragem só conta se estiver ativa (RF-15)."""
     if ligacao is None:
         fonte = {"linha": dados.LINHAS, "paragem": dados.PARAGENS, "viagem": dados.VIAGENS}
-        return any(elemento["id"] == elemento_id for elemento in fonte[ambito])
+        return any(
+            elemento["id"] == elemento_id and (ambito != "paragem" or elemento["ativa"])
+            for elemento in fonte[ambito]
+        )
     return ligacao.execute(_SQL_ELEMENTO_EXISTE[ambito], (elemento_id,)).fetchone() is not None
 
 
@@ -872,7 +894,7 @@ def _paragens_do_ambito(ambito: str, elemento_id, pedidas, ligacao) -> set:
             viagem = next(v for v in dados.VIAGENS if v["id"] == elemento_id)
             ids = {h["paragem_id"] for h in viagem["horas"]}
         else:
-            ids = {p["id"] for p in dados.PARAGENS}
+            ids = {p["id"] for p in dados.PARAGENS if p["ativa"]}
         return ids & set(pedidas)
     if ambito == "periodo":
         registos = ligacao.execute(_SQL_PARAGENS_EXISTENTES, (list(pedidas),)).fetchall()
@@ -1063,3 +1085,159 @@ def encerrar_perturbacao(perturbacao_id: int):
         perturbacao["paragens_nao_servidas"] = atual["paragens_nao_servidas"]
         _depois_de_escrever(ligacao, "encerrada", perturbacao)
     return perturbacao, True
+
+
+# Escrita da rede pelo staff (RF-15, RF-16)
+#
+# Cada escrita corre numa transação, com os trincos que garantem as regras entre recursos:
+# desativar uma paragem bloqueia-a (FOR UPDATE), e quem põe paragens numa sequência lê-as com
+# FOR SHARE; substituir a sequência bloqueia a linha (FOR UPDATE). Os nomes seguem "o último a
+# escrever ganha", como as perturbações. Cada escrita que muda a rede chama
+# _depois_de_alterar_rede antes do commit; as que não mudam nada (desativar de novo, o mesmo
+# nome) não escrevem nem geram evento. Nada se apaga: paragens e linhas desativam-se (A-15).
+# Em memória, um trinco do módulo faz o papel da transação.
+
+_TRINCO_REDE = threading.Lock()
+
+PARAGEM_NAO_ENCONTRADA = "Paragem não encontrada"
+_PARAGEM_JA_EXISTE = "Já existe uma paragem com esse ID"
+_PARAGEM_EM_LINHA_ATIVA = (
+    "A paragem está na sequência de uma linha ativa e não se desativa. Desativar é tirá-la da"
+    " rede de vez: um fecho temporário regista-se como perturbação (desvio com paragens não"
+    " servidas)"
+)
+
+_COLUNAS_PARAGEM = "id, nome, ativa"
+_SQL_INSERIR_PARAGEM = (
+    "INSERT INTO paragens (id, nome) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING"
+    " RETURNING " + _COLUNAS_PARAGEM
+)
+_SQL_PARAGEM_PARA_ESCRITA = "SELECT " + _COLUNAS_PARAGEM + " FROM paragens WHERE id = %s FOR UPDATE"
+_SQL_NOME_PARAGEM = "UPDATE paragens SET nome = %s WHERE id = %s RETURNING " + _COLUNAS_PARAGEM
+_SQL_DESATIVAR_PARAGEM = (
+    "UPDATE paragens SET ativa = FALSE WHERE id = %s RETURNING " + _COLUNAS_PARAGEM
+)
+_SQL_PARAGEM_EM_LINHA_ATIVA = """
+    SELECT 1
+    FROM linha_paragens lp
+    JOIN linhas l ON l.id = lp.linha_id
+    WHERE lp.paragem_id = %s AND l.ativa
+    LIMIT 1
+"""
+
+
+def _paragem_em_memoria(paragem_id: str):
+    paragem = next((p for p in dados.PARAGENS if p["id"] == paragem_id), None)
+    if paragem is None:
+        raise RecursoNaoEncontrado(PARAGEM_NAO_ENCONTRADA)
+    return paragem
+
+
+def _paragem_para_escrita(ligacao, paragem_id: str):
+    """Lê e bloqueia a paragem até ao fim da transação."""
+    paragem = ligacao.execute(_SQL_PARAGEM_PARA_ESCRITA, (paragem_id,)).fetchone()
+    if paragem is None:
+        raise RecursoNaoEncontrado(PARAGEM_NAO_ENCONTRADA)
+    return paragem
+
+
+def _substituir_paragem_em_memoria(paragem) -> None:
+    """Põe a paragem em listas novas, sem mexer nos dicionários que lá estão; o nome também
+    muda nas sequências das linhas (em memória, cada sequência guarda o nome)."""
+    dados.PARAGENS = [paragem if p["id"] == paragem["id"] else p for p in dados.PARAGENS]
+    dados.PARAGENS_POR_LINHA = {
+        linha_id: [
+            {**p, "nome": paragem["nome"]} if p["id"] == paragem["id"] else p for p in sequencia
+        ]
+        for linha_id, sequencia in dados.PARAGENS_POR_LINHA.items()
+    }
+
+
+def criar_paragem(nova):
+    """RF-15: cria uma paragem ativa com o id e o nome dados; um id que já existe dá Conflito."""
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            if any(p["id"] == nova["id"] for p in dados.PARAGENS):
+                raise Conflito(_PARAGEM_JA_EXISTE)
+            paragem = {"id": nova["id"], "nome": nova["nome"], "ativa": True}
+            _depois_de_alterar_rede(
+                None, "paragem_criada", paragem_id=paragem["id"], campos=["nome"]
+            )
+            dados.PARAGENS = [*dados.PARAGENS, paragem]
+        return paragem
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        # ON CONFLICT: dois pedidos com o mesmo id ao mesmo tempo dão um 201 e um 409, sem 500
+        paragem = ligacao.execute(_SQL_INSERIR_PARAGEM, (nova["id"], nova["nome"])).fetchone()
+        if paragem is None:
+            raise Conflito(_PARAGEM_JA_EXISTE)
+        _depois_de_alterar_rede(
+            ligacao, "paragem_criada", paragem_id=paragem["id"], campos=["nome"]
+        )
+    return paragem
+
+
+def alterar_paragem(paragem_id: str, alteracoes):
+    """RF-15: muda o nome da paragem (também de uma inativa: não a reativa).
+
+    Devolve (paragem, se mudou); o mesmo nome não escreve nem gera evento. Lança
+    RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _paragem_em_memoria(paragem_id)
+            if atual["nome"] == alteracoes["nome"]:
+                return atual, False
+            paragem = {**atual, "nome": alteracoes["nome"]}
+            _depois_de_alterar_rede(
+                None, "paragem_alterada", paragem_id=paragem_id, campos=["nome"]
+            )
+            _substituir_paragem_em_memoria(paragem)
+        return paragem, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = _paragem_para_escrita(ligacao, paragem_id)
+        if atual["nome"] == alteracoes["nome"]:
+            return atual, False
+        paragem = ligacao.execute(_SQL_NOME_PARAGEM, (alteracoes["nome"], paragem_id)).fetchone()
+        _depois_de_alterar_rede(ligacao, "paragem_alterada", paragem_id=paragem_id, campos=["nome"])
+    return paragem, True
+
+
+def desativar_paragem(paragem_id: str):
+    """RF-15: desativa a paragem (nunca a apaga, A-15); devolve (paragem, se mudou).
+
+    Desativar uma já inativa não muda nada (idempotente, RNF-03). Uma paragem na sequência de
+    uma linha ativa dá Conflito (pressuposto novo da #91). Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _paragem_em_memoria(paragem_id)
+            if not atual["ativa"]:
+                return atual, False
+            if any(
+                linha["ativa"]
+                and any(p["id"] == paragem_id for p in dados.PARAGENS_POR_LINHA[linha["id"]])
+                for linha in dados.LINHAS
+            ):
+                raise Conflito(_PARAGEM_EM_LINHA_ATIVA)
+            paragem = {**atual, "ativa": False}
+            _depois_de_alterar_rede(
+                None, "paragem_desativada", paragem_id=paragem_id, campos=["ativa"]
+            )
+            _substituir_paragem_em_memoria(paragem)
+        return paragem, True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        # Depois do FOR UPDATE, nenhuma sequência nova a pode incluir (lêem-na com FOR SHARE), e
+        # esta consulta já vê as sequências confirmadas enquanto se esperava pelo trinco
+        atual = _paragem_para_escrita(ligacao, paragem_id)
+        if not atual["ativa"]:
+            return atual, False
+        if ligacao.execute(_SQL_PARAGEM_EM_LINHA_ATIVA, (paragem_id,)).fetchone() is not None:
+            raise Conflito(_PARAGEM_EM_LINHA_ATIVA)
+        paragem = ligacao.execute(_SQL_DESATIVAR_PARAGEM, (paragem_id,)).fetchone()
+        _depois_de_alterar_rede(
+            ligacao, "paragem_desativada", paragem_id=paragem_id, campos=["ativa"]
+        )
+    return paragem, True

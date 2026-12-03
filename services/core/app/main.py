@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import metricas, perturbacoes, relay, repositorio
+from app import metricas, perturbacoes, rede, relay, repositorio
 from app.autenticacao import Utilizador, exigir_papel
 from app.metricas import MiddlewareMetricas
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
@@ -68,6 +68,16 @@ async def _perturbacao_encerrada(_pedido, _erro):
         status_code=409,
         content={"detail": "A perturbação está encerrada e já não pode ser alterada"},
     )
+
+
+@app.exception_handler(repositorio.RecursoNaoEncontrado)
+async def _recurso_nao_encontrado(_pedido, erro: repositorio.RecursoNaoEncontrado):
+    return JSONResponse(status_code=404, content={"detail": erro.mensagem})
+
+
+@app.exception_handler(repositorio.Conflito)
+async def _conflito(_pedido, erro: repositorio.Conflito):
+    return JSONResponse(status_code=409, content={"detail": erro.mensagem})
 
 
 @app.get("/health")
@@ -360,3 +370,66 @@ async def encerrar_perturbacao(perturbacao_id: str, utilizador: Staff):
     perturbacao, mudou = await run_in_threadpool(repositorio.encerrar_perturbacao, numero)
     _auditoria(utilizador, "encerrada", numero, ja_estava_encerrada=not mudou)
     return perturbacoes.representacao(perturbacao)
+
+
+# Escrita da rede pelo staff (RF-15, RF-16)
+
+
+def _ler_id_paragem(texto: str) -> str:
+    """ID de paragem do caminho; fora do formato dá 404 sem o repetir (como nas perturbações)."""
+    if not rede.id_valido(texto):
+        raise repositorio.RecursoNaoEncontrado(repositorio.PARAGEM_NAO_ENCONTRADA)
+    return texto
+
+
+def _auditoria_rede(utilizador: Utilizador, acao: str, mudou: bool = True, **ids) -> None:
+    """RNF-09: quem mudou a rede; só o sub, a ação e IDs (nunca o token nem os nomes)."""
+    logger.info(
+        acao.replace("_", " "),
+        extra={"dados": {"sub": utilizador.sub, "acao": acao, **ids, "sem_alteracao": not mudou}},
+    )
+
+
+@app.post("/paragens", status_code=201)
+async def criar_paragem(pedido: Request, utilizador: Staff):
+    """RF-15: o staff cria uma paragem com o ID e o nome dados.
+
+    Só com o papel staff (RNF-09): sem token 401, sem o papel 403. Corpo {id, nome}, sem outros
+    campos; o ID tem de 1 a 10 letras, algarismos, - ou _. Devolve 201 com a paragem, ativa.
+    Formato inválido dá 422; um ID que já existe dá 409. Gera um RedeAlterada (paragem_criada).
+    """
+    nova = rede.validar_paragem_nova(await perturbacoes.ler_corpo(pedido))
+    paragem = await run_in_threadpool(repositorio.criar_paragem, nova)
+    _auditoria_rede(utilizador, "paragem_criada", paragem_id=paragem["id"])
+    return rede.representacao_paragem(paragem)
+
+
+@app.patch("/paragens/{paragem_id}")
+async def alterar_paragem(paragem_id: str, pedido: Request, utilizador: Staff):
+    """RF-15: o staff muda o nome de uma paragem (corpo {nome}).
+
+    Só com o papel staff (RNF-09). Inexistente dá 404; formato inválido 422. O mesmo nome não
+    muda nada nem gera evento; um nome novo gera um RedeAlterada (paragem_alterada). Também se
+    muda o nome de uma paragem inativa, sem a reativar.
+    """
+    paragem_id = _ler_id_paragem(paragem_id)
+    alteracoes = rede.validar_nome(await perturbacoes.ler_corpo(pedido))
+    paragem, mudou = await run_in_threadpool(repositorio.alterar_paragem, paragem_id, alteracoes)
+    _auditoria_rede(utilizador, "paragem_alterada", mudou, paragem_id=paragem_id)
+    return rede.representacao_paragem(paragem)
+
+
+@app.post("/paragens/{paragem_id}/desativar")
+async def desativar_paragem(paragem_id: str, utilizador: Staff):
+    """RF-15: o staff desativa uma paragem; nunca se apaga (A-15).
+
+    Só com o papel staff (RNF-09). Inexistente dá 404. Uma paragem na sequência de uma linha
+    ativa dá 409: desativar é tirá-la da rede de vez, e um fecho temporário regista-se como
+    perturbação (pressuposto novo da #91). Desativar de novo não dá erro nem gera evento
+    (idempotente, RNF-03). A paragem continua no GET /paragens/{id}, e as perturbações novas
+    deixam de a poder referir.
+    """
+    paragem_id = _ler_id_paragem(paragem_id)
+    paragem, mudou = await run_in_threadpool(repositorio.desativar_paragem, paragem_id)
+    _auditoria_rede(utilizador, "paragem_desativada", mudou, paragem_id=paragem_id)
+    return rede.representacao_paragem(paragem)
