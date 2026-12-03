@@ -16,6 +16,13 @@ def outbox_isolado(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def lotacao_isolada(monkeypatch):
+    """RF-41, RF-44: cada teste começa sem ocupação nem eventos já tratados (em memória)."""
+    monkeypatch.setattr(dados, "OCUPACAO", {})
+    monkeypatch.setattr(dados, "EVENTOS_PROCESSADOS", set())
+
+
+@pytest.fixture(autouse=True)
 def rede_isolada(monkeypatch):
     """RF-15, RF-16: cada teste começa com uma cópia própria da rede e dos horários de exemplo,
     para as escritas em memória não passarem para outros testes."""

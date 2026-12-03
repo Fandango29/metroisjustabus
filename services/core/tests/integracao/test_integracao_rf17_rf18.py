@@ -128,7 +128,7 @@ def test_rf17_excecoes_iguais_nos_dois_modos(dois_modos, base):
 
 def test_rf17_criar_viagem_igual_nos_dois_modos(dois_modos, base):
     memoria, bd = dois_modos(repositorio.criar_viagem, VIAGEM)
-    assert memoria == bd == {**VIAGEM, "ativa": True}
+    assert memoria == bd == {**VIAGEM, "ativa": True, "capacidade": 80}
     assert _viagem_na_base(base, "V9") == [
         ("L1", "util", HORAS[0], True, ordem, minutos)
         for ordem, minutos in enumerate(HORAS, 1)
@@ -180,7 +180,13 @@ def test_rf17_alterar_e_desativar_viagem_iguais_nos_dois_modos(dois_modos, base)
     memoria, bd = dois_modos(
         repositorio.alterar_viagem, "V9", {"horas": novas, "tipo_dia_id": "sabado"}
     )
-    alterada = {**VIAGEM, "ativa": True, "tipo_dia_id": "sabado", "horas": novas}
+    alterada = {
+        **VIAGEM,
+        "ativa": True,
+        "capacidade": 80,
+        "tipo_dia_id": "sabado",
+        "horas": novas,
+    }
     assert memoria == bd == (alterada, True)
     assert _viagem_na_base(base, "V9")[0][:4] == ("L1", "sabado", novas[0], True)
     memoria, bd = dois_modos(repositorio.alterar_viagem, "V9", {"horas": novas})

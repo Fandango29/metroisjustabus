@@ -59,6 +59,7 @@ def test_rf17_viagem_criada_aparece_no_horario_e_na_viagem_com_as_horas_certas(s
         "id": "V9",
         "linha_id": "L1",
         "tipo_dia_id": "util",
+        "capacidade": 80,
         "ativa": True,
         "horas": HORAS,
     }

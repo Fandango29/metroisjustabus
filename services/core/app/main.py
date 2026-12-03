@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import metricas, perturbacoes, rede, relay, repositorio
+from app import lotacao, metricas, perturbacoes, rede, relay, repositorio
 from app.autenticacao import Utilizador, exigir_papel
 from app.metricas import MiddlewareMetricas
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
@@ -29,16 +29,20 @@ LIMITE_MAXIMO = 20
 
 @asynccontextmanager
 async def _ciclo_de_vida(_app):
-    """RF-13: o relay do outbox corre numa thread enquanto o Core está ligado.
+    """RF-13: o relay do outbox corre numa thread enquanto o Core está ligado; RF-41: o
+    consumidor do BilheteValidado (lotação) corre noutra.
 
     RNF-12: o /metrics é servido noutra thread, na porta interna METRICAS_PORTA.
     Um broker em baixo, sem configuração ou uma porta de métricas ocupada não impedem o
     arranque (RNF-01).
     """
     instancia = relay.arrancar()
+    consumidor = lotacao.arrancar()
     servidor_metricas = metricas.arrancar_servidor(os.getenv("METRICAS_PORTA"))
     yield
     metricas.parar_servidor(servidor_metricas)
+    if consumidor is not None:
+        consumidor.parar()
     if instancia is not None:
         instancia.parar()
 
@@ -627,3 +631,21 @@ async def desativar_viagem(viagem_id: str, utilizador: Staff):
         utilizador, "viagem_desativada", mudou, viagem_id=viagem_id, linha_id=viagem["linha_id"]
     )
     return rede.representacao_viagem(viagem)
+
+
+@app.get("/viagens/{viagem_id}/ocupacao")
+async def consultar_ocupacao(viagem_id: str, utilizador: Staff, data: str | None = None):
+    """RF-42: o staff consulta a capacidade, a ocupação e os lugares disponíveis de uma viagem.
+
+    Só com o papel staff (RNF-09). `data` é o dia de serviço AAAA-MM-DD (A-17); sem ela, o dia
+    de hoje em Europe/Lisbon, como no RF-06. Devolve capacidade, ocupacao (validações aceites
+    contadas, RF-41), disponivel (nunca negativo) e percentagem. Viagem inexistente, ou com o
+    ID fora do formato, dá 404; data inválida 422. Uma viagem sem validações tem ocupação 0.
+    """
+    viagem_id = _ler_id_viagem(viagem_id)
+    dia = _hoje() if data is None else _ler_data(data)
+    ocupacao = await run_in_threadpool(repositorio.obter_ocupacao, viagem_id, dia)
+    logger.info(
+        "ocupação consultada", extra={"dados": {"sub": utilizador.sub, "viagem_id": viagem_id}}
+    )
+    return ocupacao

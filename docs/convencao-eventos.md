@@ -45,6 +45,12 @@
   - `validado_em`: o mesmo instante, em UTC com `Z`.
 - Ficam de fora o código do bilhete (a credencial do QR), o `passageiro_id`, o `validador_id` e o `bilhete_id`: juntar o `bilhete_id` às viagens permitiria seguir as deslocações de uma pessoa (A-19), e a lotação não precisa dele.
 
+## Consumidor da lotação do Core (#93)
+- O Core consome o `BilheteValidado` (RF-41), numa thread do próprio serviço (`app/lotacao.py`). Fila durável `core.lotacao`, ligada a `bilhetes.bilhete.validado` na exchange `metro.eventos`; declarada pelo consumidor em cada ligação (o relay não declara filas). `prefetch` 10 e ack manual.
+- Idempotência (RF-44): numa só transação, `INSERT INTO eventos_processados (id_evento) ON CONFLICT DO NOTHING`; só se a linha for nova se soma 1 em `ocupacao_viagens (viagem_id, data_servico)`. O ack só vem **depois** do commit: se a base falhar, a mensagem não é confirmada e é entregue outra vez.
+- Mensagem malformada, de outro tipo ou de uma `versao` que o Core não conhece (só conhece a 1): aviso nos logs, só com o motivo (nunca o corpo), e ack, para não ficar em ciclo. Sem dead-letter queue neste consumidor. Uma `viagem_id` que o Core não conhece também é ignorada (aviso) e o evento fica como processado.
+- Ligação perdida: espera crescente 1, 2, 4… até 60 s (com até +20% ao acaso). O `correlation_id` do evento vai nos logs do consumidor como `evento_correlation_id`.
+
 ## RedeAlterada: `dados` (#91)
 - Origem `core`, routing key `core.rede.alterada`. Um evento por escrita do staff que muda a rede (RF-15, RF-16); nunca numa escrita recusada nem numa que não muda nada (desativar de novo, o mesmo nome, a mesma sequência).
 - Separado do `HorarioAlterado` (`core.horario.alterado`, ver abaixo): as Notificações tratam as desativações da rede de outra forma (A-15), e cada fila liga-se só ao que lhe interessa.

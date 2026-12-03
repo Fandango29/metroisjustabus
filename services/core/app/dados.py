@@ -56,6 +56,9 @@ DESCRICOES_EXCECOES = {
     date(2027, 1, 1): "Ano Novo",
 }
 
+# RF-40: capacidade de uma viagem sem valor dado pelo staff (o DEFAULT da coluna)
+CAPACIDADE_OMISSAO = 80
+
 # Minutos de cada paragem desde a partida, pela ordem da linha
 _DESVIOS_MIN = {"L1": [0, 10, 25], "L2": [0, 12, 20]}
 
@@ -68,7 +71,7 @@ def _viagem(viagem_id, linha_id, tipo_dia_id, partida_min):
         "linha_id": linha_id,
         "tipo_dia_id": tipo_dia_id,
         "partida_min": partida_min,
-        "capacidade": 80,
+        "capacidade": CAPACIDADE_OMISSAO,
         "ativa": True,
         "horas": [
             {"paragem_id": p["id"], "ordem": p["ordem"], "minutos": partida_min + desvio}
@@ -173,3 +176,7 @@ PERTURBACOES = [
 
 # Eventos por publicar (padrão outbox, RF-13); começa vazia
 OUTBOX = []
+
+# RF-41, RF-44 (sem base de dados): ocupação por (viagem_id, data_servico) e eventos já tratados
+OCUPACAO = {}
+EVENTOS_PROCESSADOS = set()
