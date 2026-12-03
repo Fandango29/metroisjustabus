@@ -48,6 +48,9 @@ class Broker:
         for chave in eventos.ROUTING_KEYS:
             self.canal.queue_bind(consumidor.FILA, consumidor.EXCHANGE, chave)
         self.canal.queue_purge(consumidor.FILA)
+        # Cada publicação só regressa depois de o broker a confirmar: sem isto, o
+        # queue_declare passivo pode contar antes de as mensagens chegarem à fila
+        self.canal.confirm_delivery()
 
     def publicar(self, corpo, chave="core.perturbacao.alterada"):
         if not isinstance(corpo, bytes):
