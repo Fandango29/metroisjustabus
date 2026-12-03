@@ -65,6 +65,8 @@ class Evento:
     paragem_com_linhas: str | None = None
     # Perturbação numa linha: subscreve também quem subscreve uma viagem dessa linha
     linha_com_viagens: str | None = None
+    # Perturbação de âmbito periodo: a rede inteira (A-23), todos com uma subscrição ativa
+    toda_a_rede: bool = False
     # Rede: o alvo (tipo, alvo_id) cujas subscrições passam a inativas depois de notificadas
     desativar: tuple | None = None
 
@@ -93,7 +95,9 @@ def _perturbacao(dados: dict, base: dict) -> Evento:
     if verbo is None:
         raise EventoInvalido("ação da perturbação desconhecida")
     ambito, elemento = dados.get("ambito"), dados.get("elemento_id")
-    # Âmbito periodo (ou sem elemento): não aponta para nada que se subscreva
+    # Âmbito periodo é a rede inteira (A-23): afeta todos os que têm uma subscrição ativa
+    if ambito == "periodo":
+        return Evento(texto=f"{verbo} na rede", toda_a_rede=True, **base)
     if ambito not in ("linha", "paragem", "viagem") or elemento is None:
         return Evento(texto=verbo, **base)
     if not alvo_valido(ambito, elemento):

@@ -166,7 +166,10 @@ _SQL_AFETADOS = """
     LEFT JOIN preferencias p ON p.passageiro_id = s.passageiro_id
     CROSS JOIN LATERAL unnest(COALESCE(p.canais, %(canais)s::text[])) AS canal
     WHERE s.ativa
-      AND (s.tipo, s.alvo_id) IN (SELECT * FROM unnest(%(tipos)s::text[], %(alvos)s::text[]))
+      AND (
+        %(toda_a_rede)s
+        OR (s.tipo, s.alvo_id) IN (SELECT * FROM unnest(%(tipos)s::text[], %(alvos)s::text[]))
+      )
       AND %(tipo_evento)s = ANY(COALESCE(p.tipos_evento, %(tipos_evento)s::text[]))
     ORDER BY s.passageiro_id, canal
 """
@@ -188,8 +191,8 @@ def notificar(evento, alvos) -> int:
     numa transação; no fim, se o evento desativa um alvo (A-15), essas subscrições passam a
     inativas, depois de notificadas. Devolve quantas notificações novas criou.
     """
-    if not alvos:
-        return 0  # nada que se subscreva (p. ex. perturbação de período)
+    if not alvos and not evento.toda_a_rede:
+        return 0  # nada que se subscreva
     url = _url_base_dados()
     if not url:
         return _notificar_em_memoria(evento, alvos)
@@ -200,6 +203,7 @@ def notificar(evento, alvos) -> int:
                 "canais": subscricoes.CANAIS_POR_OMISSAO,
                 "tipos": [tipo for tipo, _ in alvos],
                 "alvos": [alvo for _, alvo in alvos],
+                "toda_a_rede": evento.toda_a_rede,
                 "tipo_evento": evento.tipo_evento,
                 "tipos_evento": subscricoes.TIPOS_EVENTO_POR_OMISSAO,
             },
@@ -234,7 +238,7 @@ def _notificar_em_memoria(evento, alvos) -> int:
             {
                 s["passageiro_id"]
                 for s in dados.SUBSCRICOES
-                if s["ativa"] and (s["tipo"], s["alvo_id"]) in set(alvos)
+                if s["ativa"] and (evento.toda_a_rede or (s["tipo"], s["alvo_id"]) in set(alvos))
             }
         )
         for passageiro_id in passageiros:

@@ -142,10 +142,29 @@ def test_rf60_perturbacao_na_viagem_notifica_quem_subscreve_a_viagem_sem_ir_ao_c
     assert core.pedidos == []
 
 
-def test_rf60_perturbacao_de_periodo_nao_notifica_ninguem():
+def test_rf60_perturbacao_de_periodo_e_a_rede_inteira_e_notifica_cada_subscritor_uma_vez():
     subscrever(SUB_A, "linha", "L1")
-    assert tratar(perturbacao("periodo", None)) == [1]
-    assert dados.NOTIFICACOES == []
+    subscrever(SUB_A, "paragem", "P1")  # duas subscrições, uma só notificação
+    subscrever(SUB_B, "viagem", "V1")
+    subscrever("inativo", "linha", "L2")
+    dados.SUBSCRICOES[-1]["ativa"] = False
+    core = CoreFalso()
+    corpo = perturbacao("periodo", None)
+    assert tratar(corpo, core) == [1]
+    tratar(corpo, core)  # evento repetido: nada de novo (RF-62)
+    assert textos(SUB_A) == ["Perturbação na rede"]
+    assert textos(SUB_B) == ["Perturbação na rede"]
+    assert textos("inativo") == []
+    assert core.pedidos == []
+
+
+def test_rf60_perturbacao_de_periodo_respeita_as_preferencias():
+    subscrever(SUB_A, "linha", "L1")
+    subscrever(SUB_B, "linha", "L1")
+    repositorio.guardar_preferencias(SUB_A, ["app"], ["horario"])
+    repositorio.guardar_preferencias(SUB_B, ["email"], ["perturbacao"])
+    tratar(perturbacao("periodo", None))
+    assert [(n["passageiro_id"], n["canal"]) for n in dados.NOTIFICACOES] == [(SUB_B, "email")]
 
 
 def test_rf60_texto_da_perturbacao_alterada_e_encerrada():
