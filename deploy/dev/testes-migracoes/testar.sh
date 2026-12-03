@@ -304,7 +304,7 @@ caso_9() {
     migrar core "$core"
     saiu_bem
     sed -i 's/$/\r/' "$core"/*.sql
-    igual "ficheiros com CRLF" "4""$(grep -l $'\r' "$core"/*.sql | wc -l | tr -d ' ')"
+    igual "ficheiros com CRLF" "4" "$(grep -l $'\r' "$core"/*.sql | wc -l | tr -d ' ')"
     migrar core "$core"
     saiu_bem
     contem "Nada a aplicar"
