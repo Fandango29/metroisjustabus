@@ -4,7 +4,7 @@
 # Uso, em qualquer pasta (Linux ou Git Bash no Windows):
 #   bash deploy/dev/testes-migracoes/testar.sh
 #
-# Arranca o core-db e o bilhetes-db do compose.yml desta pasta num projeto próprio
+# Arranca o core-db, o bilhetes-db e o notificacoes-db do compose.yml desta pasta num projeto próprio
 # (-p metro-testes-migracoes-<pid>), com um --env-file falso gerado aqui (password aleatória),
 # dados em tmpfs e sem portas publicadas. Nunca usa o projeto de dev nem lê nenhum .env. Cada
 # caso começa com as bases vazias e usa cópias das pastas reais dos scripts numa pasta
@@ -92,6 +92,7 @@ copia() {
     case "$servico" in
         core) origem="$DEV/init-db" ;;
         bilhetes) origem="$DEV/init-db-bilhetes" ;;
+        notificacoes) origem="$DEV/init-db-notificacoes" ;;
     esac
     rm -rf "$destino"
     mkdir -p "$destino"
@@ -144,6 +145,7 @@ existe_tabela() {
 
 CORE_TODOS="01-rede.sql:%s,02-horarios-perturbacoes.sql:%s,03-linhas-ativas.sql:%s,04-paragens-ativas.sql:%s"
 BILHETES_TODOS="01-bilhetes.sql:%s,02-tipos-ilimitados-so-passes.sql:%s,03-primeira-validacao.sql:%s,04-outbox.sql:%s,05-validacoes.sql:%s"
+NOTIFICACOES_TODOS="01-notificacoes.sql:%s,02-subscricoes.sql:%s"
 
 # --- Casos ---
 
@@ -344,6 +346,40 @@ SQL
     igual "registos" "$(printf "$CORE_TODOS" aplicada aplicada aplicada aplicada),05-bloco.sql:aplicada" "$(registos core-db)"
 }
 
+caso_11() {
+    TITULO="notificações, base nova: aplica o 01 e o 02"
+    local notificacoes
+    notificacoes=$(copia notificacoes)
+    migrar notificacoes "$notificacoes"
+    saiu_bem
+    # shellcheck disable=SC2059
+    igual "registos das Notificações" "$(printf "$NOTIFICACOES_TODOS" aplicada aplicada)" "$(registos notificacoes-db)"
+    igual "tabelas (subscricoes, preferencias)" "t|t"         "$(consulta notificacoes-db "SELECT to_regclass('public.subscricoes') IS NOT NULL, to_regclass('public.preferencias') IS NOT NULL;")"
+    igual "subscricoes.ativa por omissão" "t"         "$(consulta notificacoes-db "INSERT INTO subscricoes (passageiro_id, tipo, alvo_id) VALUES ('p1', 'linha', 'L1') RETURNING ativa;" | head -n 1)"
+}
+
+caso_12() {
+    TITULO="notificações, base de dev existente (01 pelo initdb.d): o 01 regista-se e o 02 aplica-se"
+    local notificacoes
+    notificacoes=$(copia notificacoes)
+    a_mao notificacoes-db "$notificacoes"/01-*.sql
+    sem_tabela_de_controlo notificacoes-db
+    migrar notificacoes "$notificacoes"
+    saiu_bem
+    # shellcheck disable=SC2059
+    igual "registos das Notificações" "$(printf "$NOTIFICACOES_TODOS" aplicada aplicada)" "$(registos notificacoes-db)"
+    consulta notificacoes-db "INSERT INTO subscricoes (passageiro_id, tipo, alvo_id) VALUES ('p1', 'paragem', 'P1');" >/dev/null
+    migrar notificacoes "$notificacoes"
+    saiu_bem
+    contem "Nada a aplicar"
+    igual "subscrições (não são tocadas)" "1" "$(consulta notificacoes-db "SELECT count(*) FROM subscricoes;")"
+    printf -- '-- comentário acrescentado depois de aplicado
+' >>"$notificacoes/02-subscricoes.sql"
+    migrar notificacoes "$notificacoes"
+    saiu_com_erro
+    contem "O script 02-subscricoes.sql já foi aplicado em"
+}
+
 # --- Proteção da limpeza: recusa outra base e não apaga nada ---
 CASO=0
 TITULO="proteção da limpeza"
@@ -355,7 +391,7 @@ if reiniciar core-db outra_base 2>/dev/null; then
 fi
 igual "sentinela depois da recusa" "t" "$(existe_tabela core-db sentinela)"
 
-TOTAL=10
+TOTAL=12
 OK=0
 for ((CASO = 1; CASO <= TOTAL; CASO++)); do
     antes=$(wc -l <"$TMP/falhas")
@@ -366,6 +402,7 @@ for ((CASO = 1; CASO <= TOTAL; CASO++)); do
         set -e
         reiniciar core-db
         reiniciar bilhetes-db
+        reiniciar notificacoes-db
         "caso_${CASO}"
     )
     rc=$?

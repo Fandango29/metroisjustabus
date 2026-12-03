@@ -32,4 +32,7 @@ jobs:
       servico: notificacoes
       porta: 8002
       simular_falha: ${{ inputs.simular_falha_smoke_test == true }}
+      # Testes de integração com o PostgreSQL real (#92): a mesma imagem do notificacoes-db do dev
+      init_db_testes: deploy/dev/init-db-notificacoes
+      imagem_postgres_testes: postgres:16.16
     secrets: inherit

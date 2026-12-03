@@ -8,8 +8,8 @@
 # nginx/cores/ativas.conf, gerado só por este script.
 #
 # Troca (--servico S --sha X):
-#   1. Confirma a imagem (GHCR, ou --imagem-local nos testes) e aplica as migrações (Core e
-#      Bilhetes). Se algo falhar aqui, nada muda.
+#   1. Confirma a imagem (GHCR, ou --imagem-local nos testes) e aplica as migrações (Core,
+#      Bilhetes e Notificações). Se algo falhar aqui, nada muda.
 #   2. Escreve a linha da cor inativa no .env e sobe essa cor, à espera do healthcheck.
 #   3. Verifica-a pela rede interna (a partir do contentor do nginx): health e versão X. Se
 #      falhar, pára-a e o nginx não muda (falhou_antes_da_troca).
@@ -26,7 +26,7 @@
 #
 # Uso:
 #   ./bluegreen.sh --servico core|bilhetes|notificacoes|web --sha <sha> --quem <conta>
-#                  [--migracoes <pasta dos scripts>] (obrigatório no core e no bilhetes)
+#                  [--migracoes <pasta dos scripts>] (obrigatório no core, no bilhetes e nas notificações)
 #                  [--simular-falha] [--observar <segundos>]
 #   ./bluegreen.sh --servico <serviço> --rollback --quem <conta>
 #   ./bluegreen.sh --gerar-inicial
@@ -147,12 +147,12 @@ if [[ "$ACAO" != gerar_inicial ]]; then
         [[ "$SHA_NOVO" =~ ^[0-9a-f]{40}$ ]] ||
             erro "SHA inválido: '${SHA_NOVO}' (40 caracteres hexadecimais, em minúsculas)."
         case "$SERVICO" in
-            core | bilhetes)
+            core | bilhetes | notificacoes)
                 [[ -n "$MIGRACOES" && -d "$MIGRACOES" ]] ||
                     erro "No ${SERVICO}, --migracoes tem de indicar a pasta dos scripts do esquema desta versão."
                 [[ -f "$MIGRAR" ]] || erro "Não encontro o migrar.sh: '${MIGRAR}'."
                 ;;
-            *) [[ -z "$MIGRACOES" ]] || erro "O ${SERVICO} não tem migrações (--migracoes só no core e no bilhetes)." ;;
+            *) [[ -z "$MIGRACOES" ]] || erro "O ${SERVICO} não tem migrações (--migracoes só no core, no bilhetes e nas notificações)." ;;
         esac
     else
         [[ -z "$SHA_NOVO" ]] || erro "--sha não se usa com --rollback (volta-se à imagem da outra cor)."

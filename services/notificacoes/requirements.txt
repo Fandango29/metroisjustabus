@@ -1,5 +1,6 @@
 fastapi>=0.115
 uvicorn>=0.30
+psycopg[binary]>=3.2
 # Validação dos tokens JWT do Keycloak (RNF-09): versões fixas, por ser código de segurança,
 # iguais às do Core (o app/autenticacao.py é o mesmo nos três serviços)
 PyJWT[crypto]==2.15.1

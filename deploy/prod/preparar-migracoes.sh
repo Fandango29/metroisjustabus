@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # Prepara as migrações de um SHA para o bluegreen.sh (issues #76 e #77).
 # Usado pelo workflow "Promover para produção" (.github/workflows/promover-prod.yml) antes do
-# bluegreen.sh, só no core e no bilhetes: a promoção usa o esquema e o migrador do SHA
+# bluegreen.sh, só no core, no bilhetes e nas notificações: a promoção usa o esquema e o migrador do SHA
 # promovido, e não os do checkout do workflow.
 #
 # 1. Obtém o commit (git fetch --depth=1 origin <sha>, só se ainda não estiver no repositório).
-# 2. Confirma que o commit tem o deploy/dev/migrar.sh, o deploy/dev/init-db e o
-#    deploy/dev/init-db-bilhetes. Um SHA anterior à #76 não os tem: recusa, antes de escrever
+# 2. Confirma que o commit tem o deploy/dev/migrar.sh e a pasta de scripts do serviço (com
+#    --servico: init-db, init-db-bilhetes ou init-db-notificacoes; sem ele, as duas primeiras,
+#    como antes da #92). Um SHA anterior à #76 não os tem: recusa, antes de escrever
 #    o que quer que seja (e este script nunca toca no Docker nem na pasta fixa da produção).
 # 3. Extrai esses caminhos (git archive) para o destino, que tem de ser uma pasta vazia.
 #
 # Uso:
-#   ./preparar-migracoes.sh <sha> <destino> [--repositorio <checkout>]
-# Depois: <destino>/deploy/dev/migrar.sh e <destino>/deploy/dev/init-db[-bilhetes].
+#   ./preparar-migracoes.sh <sha> <destino> [--servico core|bilhetes|notificacoes] [--repositorio <checkout>]
+# Depois: <destino>/deploy/dev/migrar.sh e <destino>/deploy/dev/init-db[-bilhetes|-notificacoes].
 
 set -euo pipefail
 
@@ -25,12 +26,18 @@ CAMINHOS=(deploy/dev/migrar.sh deploy/dev/init-db deploy/dev/init-db-bilhetes)
 REPOSITORIO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SHA=""
 DESTINO=""
+SERVICO=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --repositorio)
             [[ $# -ge 2 ]] || erro "Falta o valor da opção $1."
             REPOSITORIO="$2"
+            shift 2
+            ;;
+        --servico)
+            [[ $# -ge 2 ]] || erro "Falta o valor da opção $1."
+            SERVICO="$2"
             shift 2
             ;;
         -*)
@@ -49,6 +56,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+case "$SERVICO" in
+    "") ;; # sem --servico: o core e o bilhetes (CAMINHOS)
+    core) CAMINHOS=(deploy/dev/migrar.sh deploy/dev/init-db) ;;
+    bilhetes) CAMINHOS=(deploy/dev/migrar.sh deploy/dev/init-db-bilhetes) ;;
+    notificacoes) CAMINHOS=(deploy/dev/migrar.sh deploy/dev/init-db-notificacoes) ;;
+    *) erro "Serviço inválido: '${SERVICO}' (valores aceites: core, bilhetes, notificacoes)." ;;
+esac
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || erro "SHA inválido: '${SHA}' (40 caracteres hexadecimais, em minúsculas)."
 [[ -n "$DESTINO" && "$DESTINO" == /* && -d "$DESTINO" ]] ||
     erro "O destino tem de ser uma pasta que já existe, com caminho absoluto: '${DESTINO}'."

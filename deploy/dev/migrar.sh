@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Migrações do esquema do Core e do Bilhetes (#76).
+# Migrações do esquema do Core, do Bilhetes e das Notificações (#76, #92).
 #
 # Aplica, por ordem, os scripts NN-nome.sql da pasta do serviço que ainda não foram aplicados
 # na sua base, e regista cada um na tabela de controlo esquema_migracoes (nome, checksum
@@ -7,9 +7,9 @@
 # se o conteúdo mudou, nada é aplicado. Ver deploy/dev/README.md, "Migrações do esquema".
 #
 # Uso:
-#   bash migrar.sh --servico core|bilhetes [--pasta <dir>] [-- <argumentos do docker compose>]
+#   bash migrar.sh --servico core|bilhetes|notificacoes [--pasta <dir>] [-- <argumentos do docker compose>]
 #
-#   --pasta   pasta dos scripts (por omissão, init-db/ ou init-db-bilhetes/ ao lado deste ficheiro)
+#   --pasta   pasta dos scripts (por omissão, init-db/, init-db-bilhetes/ ou init-db-notificacoes/ ao lado deste ficheiro)
 #   -- ...    argumentos do docker compose antes do "exec" (por omissão, -f docker-compose.yml
 #             desta pasta, o ambiente de dev). Ex.: -- -p <projeto> --env-file <ficheiro> -f <compose>
 #
@@ -71,8 +71,12 @@ case "$SERVICO" in
         BASE_DADOS=bilhetes-db
         PASTA=${PASTA:-$DIR/init-db-bilhetes}
         ;;
+    notificacoes)
+        BASE_DADOS=notificacoes-db
+        PASTA=${PASTA:-$DIR/init-db-notificacoes}
+        ;;
     "") erro "Falta a opção obrigatória --servico." ;;
-    *) erro "Serviço inválido: '$SERVICO' (valores aceites: core, bilhetes)." ;;
+    *) erro "Serviço inválido: '$SERVICO' (valores aceites: core, bilhetes, notificacoes)." ;;
 esac
 [[ -d "$PASTA" ]] || erro "A pasta dos scripts não existe: $PASTA"
 if [[ ${#ARGS_COMPOSE[@]} -eq 0 ]]; then
@@ -210,7 +214,10 @@ mapfile -t FICHEIROS < <(printf '%s\n' "${FICHEIROS[@]}" | LC_ALL=C sort)
 # --- 2. Linha de base (só quando a tabela de controlo ainda não existe) ---
 # Verificações fixas, só para os scripts anteriores a este mecanismo (aplicados pelo initdb.d
 # ou à mão com o psql, sem registo). Cada script conta como aplicado quando todos os seus
-# objetos existem. Os scripts novos (Core 04+, Bilhetes 05+) não entram nesta lista.
+# objetos existem. Os scripts novos (Core 05+, Bilhetes 06+, Notificações 02+) não entram nesta lista.
+# O 01-notificacoes.sql só tem comentários (não cria nenhum objeto): não há nada a detetar, e
+# correr uma segunda vez um script sem comandos não tem efeito. Por isso a lista das Notificações
+# é vazia e o 01 conta como por aplicar (corre, sem efeito, e fica registado).
 # Formato: "<script> tabela <nome>", "<script> coluna <tabela>.<coluna>" ou
 # "<script> restricao <nome>". São constantes deste ficheiro (nada vem de fora).
 case "$SERVICO" in
@@ -238,6 +245,9 @@ case "$SERVICO" in
             "04-outbox.sql tabela outbox"
         )
         ;;
+    notificacoes)
+        LINHA_DE_BASE=()
+        ;;
 esac
 
 linha_de_base() {
@@ -252,9 +262,11 @@ linha_de_base() {
         esac
         sql+="${sql:+ UNION ALL }SELECT '${script}', (${expressao})::int"
     done
-    local resultado nome existe
-    resultado=$(consultar "${sql};")
+    local resultado="" nome existe
+    # Sem verificações (Notificações) não há nada a perguntar à base
+    [[ -z "$sql" ]] || resultado=$(consultar "${sql};")
     while IFS='|' read -r nome existe; do
+        [[ -n "$nome" ]] || continue
         total[$nome]=$((${total[$nome]:-0} + 1))
         existentes[$nome]=$((${existentes[$nome]:-0} + existe))
     done <<<"$resultado"

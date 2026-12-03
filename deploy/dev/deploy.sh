@@ -4,7 +4,8 @@
 # Cada serviço é implantado sozinho, sem mexer nos outros (RNF-15). Antes do serviço,
 # garante que o RabbitMQ partilhado está a correr e saudável (issue #43) e, com o segredo
 # GRAFANA_ADMIN_PASSWORD, o Prometheus e o Grafana (issue #74, sem bloquear o deploy). No Core e
-# no Bilhetes, aplica as migrações do esquema antes da versão nova (migrar.sh, issue #76).
+# no Bilhetes e nas Notificações, aplica as migrações do esquema antes da versão nova (migrar.sh,
+# issues #76 e #92).
 # Mesmo comportamento do deploy.ps1 (versão para Windows), exceto o RabbitMQ, que só este
 # script garante (ver README.md).
 #
@@ -231,10 +232,10 @@ if [[ "$OBSERVABILIDADE" == true ]]; then
     fi
 fi
 
-# 3c. Migrações do esquema (#76), só no Core e no Bilhetes: a base tem de estar saudável e os
+# 3c. Migrações do esquema (#76, #92), só no Core, no Bilhetes e nas Notificações: a base tem de estar saudável e os
 # scripts por aplicar correm antes de a versão nova arrancar. Se falharem, o deploy para aqui e
 # a versão anterior do serviço continua a correr (os scripts são compatíveis com ela).
-if [[ "$SERVICO" == core || "$SERVICO" == bilhetes ]]; then
+if [[ "$SERVICO" == core || "$SERVICO" == bilhetes || "$SERVICO" == notificacoes ]]; then
     BASE_DADOS="${SERVICO}-db"
     echo "A garantir ${BASE_DADOS} (à espera do healthcheck)"
     if ! docker compose up -d --no-build --wait --wait-timeout 120 "$BASE_DADOS"; then

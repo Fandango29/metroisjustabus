@@ -8,8 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import autenticacao
+from app import autenticacao, dados
 from tests.tokens import EMISSOR, URL_JWKS, Emissor, jwk_publico, nova_chave
+
+SUB_A = "aaaaaaaa-0000-4000-8000-000000000001"
+SUB_B = "bbbbbbbb-0000-4000-8000-000000000002"
 
 
 @pytest.fixture(scope="session")
@@ -55,3 +58,28 @@ def emissor(jwks, chave_privada):
 def staff(emissor):
     """Cabeçalhos de um pedido com um token válido com o papel staff."""
     return emissor.cabecalhos()
+
+
+@pytest.fixture(autouse=True)
+def subscricoes_isoladas(monkeypatch):
+    """RF-52, RF-54: cada teste começa sem subscrições nem preferências em memória."""
+    monkeypatch.setattr(dados, "SUBSCRICOES", [])
+    monkeypatch.setattr(dados, "PREFERENCIAS", {})
+
+
+@pytest.fixture
+def passageiro(emissor):
+    """Cabeçalhos de um pedido com um token válido do passageiro `SUB_A`."""
+    return emissor.cabecalhos(papeis=("passageiro",), sub=SUB_A)
+
+
+@pytest.fixture
+def outro_passageiro(emissor):
+    """Cabeçalhos de um pedido com um token válido de outro passageiro, `SUB_B`."""
+    return emissor.cabecalhos(papeis=("passageiro",), sub=SUB_B)
+
+
+@pytest.fixture
+def so_staff(emissor):
+    """Cabeçalhos de um token válido só com o papel staff (sem passageiro)."""
+    return emissor.cabecalhos(papeis=("staff",))

@@ -94,11 +94,11 @@ docker compose up -d --build
 
 ## Migrações do esquema (#76)
 
-- O esquema do Core (`deploy/dev/init-db/`) e do Bilhetes (`deploy/dev/init-db-bilhetes/`) é aplicado pelo `deploy/dev/migrar.sh --servico core|bilhetes`, que o `deploy.sh` corre antes de recriar o serviço (se falhar, o deploy para e a versão anterior continua). O compose de dev já não monta estas pastas no `initdb.d` (as Notificações sim). No portátil, depois do `up`, corre-se o `migrar.sh` à mão.
+- O esquema do Core (`deploy/dev/init-db/`), do Bilhetes (`deploy/dev/init-db-bilhetes/`) e das Notificações (`deploy/dev/init-db-notificacoes/`, #92) é aplicado pelo `deploy/dev/migrar.sh --servico core|bilhetes|notificacoes`, que o `deploy.sh` corre antes de recriar o serviço (se falhar, o deploy para e a versão anterior continua). O compose de dev já não monta estas pastas no `initdb.d`. No portátil, depois do `up`, corre-se o `migrar.sh` à mão.
 - Tabela de controlo `esquema_migracoes` (nome, checksum SHA-256 do texto sem `\r`, data, modo `aplicada`/`linha de base`). Cada script corre numa transação com o seu registo. A validação (nomes, `BEGIN`/`COMMIT` de topo, checksums) é feita antes de aplicar o que quer que seja.
-- **Nunca editar um script aplicado** (nem os comentários): cria-se o seguinte (Core `05`+, Bilhetes `06`+), sem `BEGIN`/`COMMIT` de topo, sem `CREATE INDEX CONCURRENTLY`, e compatível com a versão anterior do serviço (corre antes dela sair, e o rollback não a desfaz).
-- Linha de base: sem tabela de controlo, os scripts anteriores ao mecanismo são detetados pelo efeito no esquema (lista fixa no `migrar.sh`) e registados sem correr. Estado parcial ou fora de ordem dá erro sem escrever nada.
-- Testes: `bash deploy/dev/testes-migracoes/testar.sh` (projeto compose próprio, `--env-file` falso, tmpfs, label `metro.testes=<MIGRACOES_ETIQUETA>`), também no job de testes do `servico.yml` do Core e do Bilhetes. Produção: o mesmo `migrar.sh`, no `arrancar.sh` e em cada promoção (`bluegreen.sh`, com os scripts do SHA promovido); o compose de produção também já não monta o `init-db` nem o `init-db-bilhetes`. Ver `deploy/prod/README.md`, "Migrações automáticas". Detalhes: `deploy/dev/README.md`, "Migrações do esquema".
+- **Nunca editar um script aplicado** (nem os comentários): cria-se o seguinte (Core `05`+, Bilhetes `06`+, Notificações `03`+), sem `BEGIN`/`COMMIT` de topo, sem `CREATE INDEX CONCURRENTLY`, e compatível com a versão anterior do serviço (corre antes dela sair, e o rollback não a desfaz).
+- Linha de base: sem tabela de controlo, os scripts anteriores ao mecanismo são detetados pelo efeito no esquema (lista fixa no `migrar.sh`) e registados sem correr. Nas Notificações a lista é vazia: o `01-notificacoes.sql` só tem comentários (nada a detetar), por isso corre sem efeito e fica registado. Estado parcial ou fora de ordem dá erro sem escrever nada.
+- Testes: `bash deploy/dev/testes-migracoes/testar.sh` (projeto compose próprio, `--env-file` falso, tmpfs, label `metro.testes=<MIGRACOES_ETIQUETA>`), também no job de testes do `servico.yml` do Core e do Bilhetes. Produção: o mesmo `migrar.sh`, no `arrancar.sh` e em cada promoção (`bluegreen.sh`, com os scripts do SHA promovido); o compose de produção também já não monta o `init-db`, o `init-db-bilhetes` nem o `init-db-notificacoes` (o `arrancar.sh` migra os três; o `promover-prod.yml` usa o `preparar-migracoes.sh --servico <s>` também nas notificações). Ver `deploy/prod/README.md`, "Migrações automáticas". Detalhes: `deploy/dev/README.md`, "Migrações do esquema".
 
 ## Autenticação e autorização (RNF-09)
 
@@ -172,6 +172,15 @@ Validação dos bilhetes (RF-30 a RF-35, A-03, #86):
 Vigência das perturbações (RF-08, RF-12): a regra é uma só (início ≤ instante < fim efetivo, e o fim efetivo é o menor entre o fim previsto e o encerramento). Está em `repositorio._termina_depois` e, em SQL, no `_SQL_TERMINA_DEPOIS`. A consulta pública `GET /perturbacoes` (RF-12) usa `repositorio.situacao` (`ativa`/`planeada`, e as encerradas nunca aparecem) e devolve `perturbacoes.representacao_publica`, sem os campos internos. Não se copia a regra noutro sítio.
 
 Próximas passagens (RF-05): cada passagem traz `data_servico` (AAAA-MM-DD), a data com que se consulta a viagem no RF-06. Depois da meia-noite não é a data da `hora_prevista`: a passagem das 00:40 de sábado é da viagem das 24:40 de sexta (A-17).
+
+## Subscrições e preferências (RF-52 a RF-54, #92)
+
+Só no serviço Notificações, só com o papel `passageiro`; a identidade é sempre o `sub` do token. Módulos `app/subscricoes.py` (formato dos pedidos), `app/repositorio.py` (PostgreSQL com `DATABASE_URL`, senão `app/dados.py`). Tabelas em `init-db-notificacoes/02-subscricoes.sql`.
+
+- `POST /subscricoes` `{tipo: linha|paragem|viagem, alvo_id}`: 201 se nova; a mesma `(sub, tipo, alvo_id)` devolve a existente com 200 (UNIQUE + `ON CONFLICT DO NOTHING`, sem duplicar nem com pedidos ao mesmo tempo). Máximo de 100 por passageiro (422), contado sob um `pg_advisory_xact_lock` do passageiro. `GET /subscricoes` só as do próprio. `DELETE /subscricoes/{id}`: 204; a de outro, a inexistente e um ID inválido dão o mesmo 404.
+- O `alvo_id` **não é confirmado no Core** (RNF-01): só o formato do Core (linhas e paragens `[A-Za-z0-9_-]{1,10}`, viagens `{1,20}`). A coluna `ativa` (por omissão TRUE) é para a #96 marcar as subscrições de uma linha ou paragem desativada (A-15); aqui não se usa.
+- `GET`/`PUT /preferencias` `{canais, tipos_evento}`: canais `app`, `email`; tipos `perturbacao`, `horario`, `rede`. Sem registo (nada se grava no GET): `["app"]` e todos os tipos. Listas vazias ou valores desconhecidos: 422. O PUT substitui tudo e normaliza (sem repetições, ordem fixa).
+- As respostas nunca incluem o `passageiro_id`. Auditoria só com `sub`, `acao` e IDs.
 
 ## Gestão da rede e dos horários (RF-15 a RF-18, #91)
 

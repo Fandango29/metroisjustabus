@@ -142,10 +142,8 @@ services:
       POSTGRES_PASSWORD: ${NOTIFICACOES_DB_PASSWORD:?}
       POSTGRES_DB: ${NOTIFICACOES_DB_NAME:?}
     volumes:
+      # Sem initdb.d, como o core-db (#92: esquema pelo migrar.sh, de deploy/dev/init-db-notificacoes)
       - notificacoes-db-dados:/var/lib/postgresql/data
-      # Copiado de deploy/dev/init-db-notificacoes pelo arrancar.sh, como em dev (as
-      # Notificações não usam o migrar.sh). O Postgres só o corre com o volume vazio.
-      - ./init-db-notificacoes:/docker-entrypoint-initdb.d:ro
 
   keycloak-db:
     # Base de dados só do Keycloak. Em produção o Keycloak não usa o H2 (dev-file) de dev:
