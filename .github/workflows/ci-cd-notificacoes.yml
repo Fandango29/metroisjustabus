@@ -35,4 +35,6 @@ jobs:
       # Testes de integração com o PostgreSQL real (#92): a mesma imagem do notificacoes-db do dev
       init_db_testes: deploy/dev/init-db-notificacoes
       imagem_postgres_testes: postgres:16.16
+      # Testes do consumidor com o RabbitMQ (#96): a mesma imagem do rabbitmq do dev
+      imagem_rabbitmq_testes: rabbitmq:4.1.8-management
     secrets: inherit

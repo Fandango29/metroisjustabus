@@ -145,7 +145,7 @@ existe_tabela() {
 
 CORE_TODOS="01-rede.sql:%s,02-horarios-perturbacoes.sql:%s,03-linhas-ativas.sql:%s,04-paragens-ativas.sql:%s,05-lotacao.sql:%s"
 BILHETES_TODOS="01-bilhetes.sql:%s,02-tipos-ilimitados-so-passes.sql:%s,03-primeira-validacao.sql:%s,04-outbox.sql:%s,05-validacoes.sql:%s"
-NOTIFICACOES_TODOS="01-notificacoes.sql:%s,02-subscricoes.sql:%s"
+NOTIFICACOES_TODOS="01-notificacoes.sql:%s,02-subscricoes.sql:%s,03-notificacoes-enviadas.sql:%s"
 
 # --- Casos ---
 
@@ -356,8 +356,9 @@ caso_11() {
     migrar notificacoes "$notificacoes"
     saiu_bem
     # shellcheck disable=SC2059
-    igual "registos das Notificações" "$(printf "$NOTIFICACOES_TODOS" aplicada aplicada)" "$(registos notificacoes-db)"
+    igual "registos das Notificações" "$(printf "$NOTIFICACOES_TODOS" aplicada aplicada aplicada)" "$(registos notificacoes-db)"
     igual "tabelas (subscricoes, preferencias)" "t|t"         "$(consulta notificacoes-db "SELECT to_regclass('public.subscricoes') IS NOT NULL, to_regclass('public.preferencias') IS NOT NULL;")"
+    igual "tabela notificacoes"               "t"           "$(consulta notificacoes-db "SELECT to_regclass('public.notificacoes') IS NOT NULL;")"
     igual "subscricoes.ativa por omissão" "t"         "$(consulta notificacoes-db "INSERT INTO subscricoes (passageiro_id, tipo, alvo_id) VALUES ('p1', 'linha', 'L1') RETURNING ativa;" | head -n 1)"
 }
 
@@ -370,7 +371,7 @@ caso_12() {
     migrar notificacoes "$notificacoes"
     saiu_bem
     # shellcheck disable=SC2059
-    igual "registos das Notificações" "$(printf "$NOTIFICACOES_TODOS" aplicada aplicada)" "$(registos notificacoes-db)"
+    igual "registos das Notificações" "$(printf "$NOTIFICACOES_TODOS" aplicada aplicada aplicada)" "$(registos notificacoes-db)"
     consulta notificacoes-db "INSERT INTO subscricoes (passageiro_id, tipo, alvo_id) VALUES ('p1', 'paragem', 'P1');" >/dev/null
     migrar notificacoes "$notificacoes"
     saiu_bem

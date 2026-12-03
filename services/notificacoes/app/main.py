@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import metricas, repositorio, subscricoes
+from app import consumidor, metricas, repositorio, subscricoes
 from app.autenticacao import Utilizador, exigir_papel
 from app.metricas import MiddlewareMetricas
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
@@ -27,7 +27,11 @@ async def _ciclo_de_vida(_app):
     Uma porta de métricas ocupada ou inválida não impede o arranque (RNF-01).
     """
     servidor_metricas = metricas.arrancar_servidor(os.getenv("METRICAS_PORTA"))
+    # RF-60: consome os eventos do Core; sem base ou broker configurados não arranca (RNF-01)
+    consumo = consumidor.arrancar()
     yield
+    if consumo is not None:
+        consumo.parar()
     metricas.parar_servidor(servidor_metricas)
 
 
@@ -121,6 +125,27 @@ async def remover_subscricao(subscricao_id: str, utilizador: Passageiro):
     await run_in_threadpool(repositorio.remover_subscricao, utilizador.sub, identificador)
     _auditoria(utilizador, "subscricao_removida", subscricao_id=identificador)
     return Response(status_code=204)
+
+
+@app.get("/notificacoes")
+async def listar_notificacoes(pedido: Request, utilizador: Passageiro):
+    """RF-61: a caixa de entrada do próprio passageiro (canal app), das mais recentes para as
+    mais antigas.
+
+    Paginação com limite (1 a 100, 50 por omissão) e pagina (a partir de 1); tem_seguinte diz
+    se há mais. Parâmetros desconhecidos, repetidos ou inválidos dão 422. Cada item tem só o
+    id, o tipo de evento, o texto e a data; nunca o passageiro_id.
+    """
+    limite, pagina = subscricoes.ler_paginacao(pedido.query_params.multi_items())
+    lidas, tem_seguinte = await run_in_threadpool(
+        repositorio.listar_notificacoes, utilizador.sub, limite, pagina
+    )
+    return {
+        "notificacoes": [subscricoes.representacao_notificacao(n) for n in lidas],
+        "pagina": pagina,
+        "limite": limite,
+        "tem_seguinte": tem_seguinte,
+    }
 
 
 @app.get("/preferencias")

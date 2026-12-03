@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 import psycopg
 from psycopg.rows import dict_row
 
-from app import dados, subscricoes
+from app import dados, envio, subscricoes
 
 
 class LimiteDeSubscricoes(Exception):
@@ -156,3 +156,144 @@ def _por_omissao() -> dict:
         "canais": list(subscricoes.CANAIS_POR_OMISSAO),
         "tipos_evento": list(subscricoes.TIPOS_EVENTO_POR_OMISSAO),
     }
+
+
+# --- Notificações (RF-60 a RF-62, #96) ---
+
+_SQL_AFETADOS = """
+    SELECT DISTINCT s.passageiro_id, canal
+    FROM subscricoes s
+    LEFT JOIN preferencias p ON p.passageiro_id = s.passageiro_id
+    CROSS JOIN LATERAL unnest(COALESCE(p.canais, %(canais)s::text[])) AS canal
+    WHERE s.ativa
+      AND (
+        %(toda_a_rede)s
+        OR (s.tipo, s.alvo_id) IN (SELECT * FROM unnest(%(tipos)s::text[], %(alvos)s::text[]))
+      )
+      AND %(tipo_evento)s = ANY(COALESCE(p.tipos_evento, %(tipos_evento)s::text[]))
+    ORDER BY s.passageiro_id, canal
+"""
+_SQL_NOTIFICAR = """
+    INSERT INTO notificacoes (passageiro_id, id_evento, canal, tipo_evento, texto, estado)
+    VALUES (%s, %s, %s, %s, %s, %s)
+    ON CONFLICT (passageiro_id, id_evento, canal) DO NOTHING
+"""
+_SQL_DESATIVAR = "UPDATE subscricoes SET ativa = FALSE WHERE tipo = %s AND alvo_id = %s AND ativa"
+
+
+def notificar(evento, alvos) -> int:
+    """RF-60 a RF-62: notifica os passageiros com uma subscrição ativa num dos `alvos` (pares
+    (tipo, alvo_id)), segundo as preferências (RF-61): só os tipos de evento e os canais
+    escolhidos, ou os valores por omissão sem registo.
+
+    Uma só notificação por (passageiro, evento, canal): o UNIQUE com ON CONFLICT DO NOTHING
+    faz de um evento repetido um não-evento (RF-62), sem notificar o canal outra vez. Tudo
+    numa transação; no fim, se o evento desativa um alvo (A-15), essas subscrições passam a
+    inativas, depois de notificadas. Devolve quantas notificações novas criou.
+    """
+    if not alvos and not evento.toda_a_rede:
+        return 0  # nada que se subscreva
+    url = _url_base_dados()
+    if not url:
+        return _notificar_em_memoria(evento, alvos)
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        afetados = ligacao.execute(
+            _SQL_AFETADOS,
+            {
+                "canais": subscricoes.CANAIS_POR_OMISSAO,
+                "tipos": [tipo for tipo, _ in alvos],
+                "alvos": [alvo for _, alvo in alvos],
+                "toda_a_rede": evento.toda_a_rede,
+                "tipo_evento": evento.tipo_evento,
+                "tipos_evento": subscricoes.TIPOS_EVENTO_POR_OMISSAO,
+            },
+        ).fetchall()
+        novas = 0
+        for linha in afetados:
+            canal = envio.CANAIS[linha["canal"]]
+            # Primeiro o registo único; só se for novo se entrega (sem reenvio num evento repetido)
+            registo = ligacao.execute(
+                _SQL_NOTIFICAR,
+                (
+                    linha["passageiro_id"],
+                    evento.id_evento,
+                    canal.nome,
+                    evento.tipo_evento,
+                    evento.texto,
+                    canal.estado,
+                ),
+            )
+            if registo.rowcount:
+                canal.enviar(linha["passageiro_id"], evento.texto)
+                novas += 1
+        if evento.desativar:
+            ligacao.execute(_SQL_DESATIVAR, evento.desativar)
+        return novas
+
+
+def _notificar_em_memoria(evento, alvos) -> int:
+    novas = 0
+    with dados.TRINCO:
+        passageiros = sorted(
+            {
+                s["passageiro_id"]
+                for s in dados.SUBSCRICOES
+                if s["ativa"] and (evento.toda_a_rede or (s["tipo"], s["alvo_id"]) in set(alvos))
+            }
+        )
+        for passageiro_id in passageiros:
+            preferencias = dados.PREFERENCIAS.get(passageiro_id) or _por_omissao()
+            if evento.tipo_evento not in preferencias["tipos_evento"]:
+                continue
+            for nome in preferencias["canais"]:
+                if any(
+                    (n["passageiro_id"], n["id_evento"], n["canal"])
+                    == (passageiro_id, evento.id_evento, nome)
+                    for n in dados.NOTIFICACOES
+                ):
+                    continue
+                canal = envio.CANAIS[nome]
+                canal.enviar(passageiro_id, evento.texto)
+                dados.NOTIFICACOES.append(
+                    {
+                        "id": len(dados.NOTIFICACOES) + 1,
+                        "passageiro_id": passageiro_id,
+                        "id_evento": evento.id_evento,
+                        "canal": nome,
+                        "tipo_evento": evento.tipo_evento,
+                        "texto": evento.texto,
+                        "estado": canal.estado,
+                        "criada_em": datetime.now(UTC),
+                    }
+                )
+                novas += 1
+        if evento.desativar:
+            for s in dados.SUBSCRICOES:
+                if (s["tipo"], s["alvo_id"]) == evento.desativar:
+                    s["ativa"] = False
+    return novas
+
+
+def listar_notificacoes(passageiro_id: str, limite: int, pagina: int) -> tuple[list[dict], bool]:
+    """RF-61: a caixa de entrada (canal app) do passageiro, das mais recentes para as mais
+    antigas. Devolve (página, tem_seguinte); lê limite + 1 para saber se há mais."""
+    desvio = (pagina - 1) * limite
+    url = _url_base_dados()
+    if not url:
+        with dados.TRINCO:
+            proprias = [
+                n
+                for n in dados.NOTIFICACOES
+                if n["passageiro_id"] == passageiro_id and n["canal"] == "app"
+            ]
+        proprias.sort(key=lambda n: (n["criada_em"], n["id"]), reverse=True)
+        lidas = proprias[desvio : desvio + limite + 1]
+    else:
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            lidas = ligacao.execute(
+                "SELECT id, tipo_evento, texto, criada_em FROM notificacoes"
+                " WHERE passageiro_id = %s AND canal = 'app'"
+                " ORDER BY criada_em DESC, id DESC LIMIT %s OFFSET %s",
+                (passageiro_id, limite + 1, desvio),
+            ).fetchall()
+    return lidas[:limite], len(lidas) > limite

@@ -9,5 +9,8 @@ import threading
 SUBSCRICOES = []
 # Preferências (RF-54): passageiro_id -> {"canais": [...], "tipos_evento": [...]}
 PREFERENCIAS = {}
+# Notificações (RF-61, RF-62): id, passageiro_id, id_evento, canal, tipo_evento, texto, estado,
+# criada_em
+NOTIFICACOES = []
 # Trinco das escritas em memória (a base usa o UNIQUE e um bloqueio por passageiro)
 TRINCO = threading.Lock()

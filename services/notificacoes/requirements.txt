@@ -8,3 +8,5 @@ cryptography==50.0.2
 # Métricas para o Prometheus (RNF-12, #74): versão fixa, a mesma nos três serviços (o
 # app/metricas.py é o mesmo nos três)
 prometheus-client==0.26.0
+# Consumo dos eventos do Core (RF-60, #96): versão fixa, a mesma do Core e do Bilhetes
+pika==1.5.0

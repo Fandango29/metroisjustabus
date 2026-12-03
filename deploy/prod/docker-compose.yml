@@ -97,6 +97,9 @@ services:
     environment:
       <<: *keycloak
       DATABASE_URL: postgresql://${NOTIFICACOES_DB_USER:?}:${NOTIFICACOES_DB_PASSWORD:?}@notificacoes-db:5432/${NOTIFICACOES_DB_NAME:?}
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:?}:${RABBITMQ_DEFAULT_PASS:?}@rabbitmq:5672/
+      # O Core só se lê pela frente (rotas públicas), que segue a cor ativa do blue-green (RNF-16)
+      CORE_URL: http://nginx/api/core
     depends_on:
       notificacoes-db:
         condition: service_healthy
