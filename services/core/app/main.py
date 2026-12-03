@@ -567,3 +567,63 @@ async def definir_excecao(data: str, pedido: Request, utilizador: Staff):
         utilizador, "excecao_definida", mudou, tipo_dia_id=nova["tipo_dia_id"], data=data
     )
     return rede.representacao_excecao(dia, excecao)
+
+
+def _ler_id_viagem(texto: str) -> str:
+    """ID de viagem do caminho; fora do formato dá 404 sem o repetir."""
+    if not rede.id_horario_valido(texto):
+        raise repositorio.RecursoNaoEncontrado(repositorio.VIAGEM_NAO_ENCONTRADA)
+    return texto
+
+
+@app.post("/viagens", status_code=201)
+async def criar_viagem(pedido: Request, utilizador: Staff):
+    """RF-17: o staff cria uma viagem numa linha, com uma hora por paragem.
+
+    Só com o papel staff (RNF-09). Corpo {id, linha_id, tipo_dia_id, horas}: as horas são
+    "HH:MM" de 00:00 a 47:59 (24:30 é do dia de serviço anterior, A-17), uma por paragem da
+    sequência da linha e sem diminuir. A linha ou o tipo de dia inexistentes, ou as horas
+    inválidas ou em número diferente das paragens, dão 422; um ID que já existe, ou uma linha
+    desativada, 409. Gera um HorarioAlterado (viagem_criada).
+    """
+    nova = rede.validar_viagem_nova(await perturbacoes.ler_corpo(pedido))
+    viagem = await run_in_threadpool(repositorio.criar_viagem, nova)
+    _auditoria_horario(
+        utilizador, "viagem_criada", viagem_id=viagem["id"], linha_id=viagem["linha_id"]
+    )
+    return rede.representacao_viagem(viagem)
+
+
+@app.patch("/viagens/{viagem_id}")
+async def alterar_viagem(viagem_id: str, pedido: Request, utilizador: Staff):
+    """RF-17: o staff muda o tipo de dia e/ou as horas de uma viagem (a linha não muda).
+
+    Só com o papel staff (RNF-09). Corpo com pelo menos um de {tipo_dia_id, horas}; as horas
+    substituem-se todas, com as regras da criação. Inexistente dá 404; dados inválidos 422; uma
+    viagem desativada, ou horas novas numa linha desativada, 409. Sem diferenças não muda nada
+    nem gera evento; com diferenças gera um HorarioAlterado (viagem_alterada).
+    """
+    viagem_id = _ler_id_viagem(viagem_id)
+    alteracoes = rede.validar_viagem_alteracoes(await perturbacoes.ler_corpo(pedido))
+    viagem, mudou = await run_in_threadpool(repositorio.alterar_viagem, viagem_id, alteracoes)
+    _auditoria_horario(
+        utilizador, "viagem_alterada", mudou, viagem_id=viagem_id, linha_id=viagem["linha_id"]
+    )
+    return rede.representacao_viagem(viagem)
+
+
+@app.post("/viagens/{viagem_id}/desativar")
+async def desativar_viagem(viagem_id: str, utilizador: Staff):
+    """RF-17: o staff desativa uma viagem; nunca se apaga (A-15).
+
+    Só com o papel staff (RNF-09). Inexistente dá 404. A viagem deixa de aparecer no horário, nas
+    próximas passagens e no GET /viagens/{id}, mas fica na base (o ID está nas validações, na
+    lotação e nas subscrições). Desativar de novo não dá erro nem gera evento (idempotente,
+    RNF-03). Gera um HorarioAlterado (viagem_desativada).
+    """
+    viagem_id = _ler_id_viagem(viagem_id)
+    viagem, mudou = await run_in_threadpool(repositorio.desativar_viagem, viagem_id)
+    _auditoria_horario(
+        utilizador, "viagem_desativada", mudou, viagem_id=viagem_id, linha_id=viagem["linha_id"]
+    )
+    return rede.representacao_viagem(viagem)

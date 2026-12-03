@@ -1619,3 +1619,289 @@ def definir_excecao(data: date, nova):
                 campos=campos,
             )
     return dict(nova), bool(campos)
+
+
+VIAGEM_NAO_ENCONTRADA = "Viagem não encontrada"
+_VIAGEM_JA_EXISTE = "Já existe uma viagem com esse ID"
+_LINHA_INEXISTENTE = "A linha não existe"
+_LINHA_INATIVA = "A linha está desativada: as suas viagens já não se criam nem se mudam"
+_VIAGEM_INATIVA = "A viagem está desativada e já não se altera"
+_HORAS_E_PARAGENS = "As horas têm de ser uma por paragem da linha, pela ordem da sequência"
+
+_SQL_LINHA_PARA_PARTILHA = "SELECT id, ativa FROM linhas WHERE id = %s FOR SHARE"
+_SQL_NUMERO_DE_PARAGENS = "SELECT count(*) AS n FROM linha_paragens WHERE linha_id = %s"
+_COLUNAS_VIAGEM = "id, linha_id, tipo_dia_id, partida_min, ativa"
+_SQL_INSERIR_VIAGEM = (
+    "INSERT INTO viagens (id, linha_id, tipo_dia_id, partida_min) VALUES (%s, %s, %s, %s)"
+    " ON CONFLICT (id) DO NOTHING RETURNING " + _COLUNAS_VIAGEM
+)
+_SQL_INSERIR_HORA = (
+    "INSERT INTO viagem_horas (viagem_id, linha_id, ordem, minutos) VALUES (%s, %s, %s, %s)"
+)
+_SQL_VIAGEM_PARA_ESCRITA = (
+    "SELECT " + _COLUNAS_VIAGEM + " FROM viagens WHERE id = %s FOR UPDATE"
+)
+_SQL_HORAS_DA_VIAGEM = "SELECT minutos FROM viagem_horas WHERE viagem_id = %s ORDER BY ordem"
+_SQL_MUDAR_VIAGEM = (
+    "UPDATE viagens SET tipo_dia_id = %s, partida_min = %s WHERE id = %s RETURNING "
+    + _COLUNAS_VIAGEM
+)
+_SQL_MUDAR_HORA = "UPDATE viagem_horas SET minutos = %s WHERE viagem_id = %s AND ordem = %s"
+_SQL_DESATIVAR_VIAGEM = (
+    "UPDATE viagens SET ativa = FALSE WHERE id = %s RETURNING " + _COLUNAS_VIAGEM
+)
+
+
+def _viagem_do_staff(viagem, horas) -> dict:
+    """A viagem como o staff a vê, com as horas (minutos desde o início do dia) pela ordem."""
+    return {
+        "id": viagem["id"],
+        "linha_id": viagem["linha_id"],
+        "tipo_dia_id": viagem["tipo_dia_id"],
+        "ativa": viagem["ativa"],
+        "horas": list(horas),
+    }
+
+
+def _horas_da_viagem_em_memoria(viagem) -> list[int]:
+    return [h["minutos"] for h in sorted(viagem["horas"], key=lambda h: h["ordem"])]
+
+
+def _viagem_em_memoria(viagem_id: str):
+    viagem = next((v for v in dados.VIAGENS if v["id"] == viagem_id), None)
+    if viagem is None:
+        raise RecursoNaoEncontrado(VIAGEM_NAO_ENCONTRADA)
+    return viagem
+
+
+def _guardar_viagem_em_memoria(viagem) -> None:
+    """Põe a viagem numa lista nova (acrescenta ou substitui), sem mexer na que lá está."""
+    if any(v["id"] == viagem["id"] for v in dados.VIAGENS):
+        dados.VIAGENS = [viagem if v["id"] == viagem["id"] else v for v in dados.VIAGENS]
+    else:
+        dados.VIAGENS = [*dados.VIAGENS, viagem]
+
+
+def _viagem_em_memoria_com(viagem, tipo_dia_id, horas):
+    """A viagem com o tipo de dia e as horas (minutos), nas paragens da sequência da linha."""
+    paragens = dados.PARAGENS_POR_LINHA[viagem["linha_id"]]
+    return {
+        **viagem,
+        "tipo_dia_id": tipo_dia_id,
+        "partida_min": horas[0],
+        "horas": [
+            {"paragem_id": p["id"], "ordem": p["ordem"], "minutos": m}
+            for p, m in zip(paragens, horas, strict=True)
+        ],
+    }
+
+
+def criar_viagem(nova):
+    """RF-17: cria uma viagem ativa na linha, com uma hora por paragem da sequência.
+
+    A linha e o tipo de dia têm de existir (DadosInvalidos), as horas têm de ser tantas como as
+    paragens (DadosInvalidos), a linha tem de estar ativa e o ID de ser novo (Conflito). A
+    capacidade fica com o valor por omissão (RF-40 é da #93). Devolve a viagem com as horas.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            linha = next((li for li in dados.LINHAS if li["id"] == nova["linha_id"]), None)
+            if linha is None:
+                raise DadosInvalidos(_LINHA_INEXISTENTE)
+            if not any(t["id"] == nova["tipo_dia_id"] for t in dados.TIPOS_DIA):
+                raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+            if len(nova["horas"]) != len(dados.PARAGENS_POR_LINHA[linha["id"]]):
+                raise DadosInvalidos(_HORAS_E_PARAGENS)
+            if not linha["ativa"]:
+                raise Conflito(_LINHA_INATIVA)
+            if any(v["id"] == nova["id"] for v in dados.VIAGENS):
+                raise Conflito(_VIAGEM_JA_EXISTE)
+            viagem = _viagem_em_memoria_com(
+                {"id": nova["id"], "linha_id": linha["id"], "capacidade": 80, "ativa": True},
+                nova["tipo_dia_id"],
+                nova["horas"],
+            )
+            _depois_de_alterar_horario(
+                None,
+                "viagem_criada",
+                viagem_id=viagem["id"],
+                linha_id=viagem["linha_id"],
+                tipo_dia_id=viagem["tipo_dia_id"],
+                campos=["horas", "linha_id", "tipo_dia_id"],
+            )
+            _guardar_viagem_em_memoria(viagem)
+        return _viagem_do_staff(viagem, nova["horas"])
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        # FOR SHARE na linha: a sequência não se substitui enquanto esta viagem se cria
+        linha = ligacao.execute(_SQL_LINHA_PARA_PARTILHA, (nova["linha_id"],)).fetchone()
+        if linha is None:
+            raise DadosInvalidos(_LINHA_INEXISTENTE)
+        if ligacao.execute(_SQL_TIPO_DIA_EXISTE, (nova["tipo_dia_id"],)).fetchone() is None:
+            raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+        paragens = ligacao.execute(_SQL_NUMERO_DE_PARAGENS, (linha["id"],)).fetchone()["n"]
+        if len(nova["horas"]) != paragens:
+            raise DadosInvalidos(_HORAS_E_PARAGENS)
+        if not linha["ativa"]:
+            raise Conflito(_LINHA_INATIVA)
+        viagem = ligacao.execute(
+            _SQL_INSERIR_VIAGEM,
+            (nova["id"], linha["id"], nova["tipo_dia_id"], nova["horas"][0]),
+        ).fetchone()
+        if viagem is None:
+            raise Conflito(_VIAGEM_JA_EXISTE)
+        with ligacao.cursor() as cursor:
+            cursor.executemany(
+                _SQL_INSERIR_HORA,
+                [(viagem["id"], linha["id"], ordem, m) for ordem, m in enumerate(nova["horas"], 1)],
+            )
+        _depois_de_alterar_horario(
+            ligacao,
+            "viagem_criada",
+            viagem_id=viagem["id"],
+            linha_id=viagem["linha_id"],
+            tipo_dia_id=viagem["tipo_dia_id"],
+            campos=["horas", "linha_id", "tipo_dia_id"],
+        )
+    return _viagem_do_staff(viagem, nova["horas"])
+
+
+def _campos_da_viagem(atual, horas_atuais, alteracoes) -> list[str]:
+    campos = []
+    if "tipo_dia_id" in alteracoes and alteracoes["tipo_dia_id"] != atual["tipo_dia_id"]:
+        campos.append("tipo_dia_id")
+    if "horas" in alteracoes and alteracoes["horas"] != horas_atuais:
+        campos.append("horas")
+    return campos
+
+
+def alterar_viagem(viagem_id: str, alteracoes):
+    """RF-17: muda o tipo de dia e/ou as horas (todas, de uma vez) de uma viagem ativa.
+
+    Devolve (viagem, se mudou); sem diferenças não escreve nem gera evento. Lança
+    RecursoNaoEncontrado; DadosInvalidos (tipo de dia inexistente, horas em número diferente do
+    das paragens); Conflito (viagem desativada, ou horas novas numa linha desativada).
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _viagem_em_memoria(viagem_id)
+            if not atual["ativa"]:
+                raise Conflito(_VIAGEM_INATIVA)
+            horas_atuais = _horas_da_viagem_em_memoria(atual)
+            if "tipo_dia_id" in alteracoes and not any(
+                t["id"] == alteracoes["tipo_dia_id"] for t in dados.TIPOS_DIA
+            ):
+                raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+            if "horas" in alteracoes:
+                if len(alteracoes["horas"]) != len(horas_atuais):
+                    raise DadosInvalidos(_HORAS_E_PARAGENS)
+                linha = next(li for li in dados.LINHAS if li["id"] == atual["linha_id"])
+                if not linha["ativa"]:
+                    raise Conflito(_LINHA_INATIVA)
+            campos = _campos_da_viagem(atual, horas_atuais, alteracoes)
+            if not campos:
+                return _viagem_do_staff(atual, horas_atuais), False
+            horas = alteracoes.get("horas", horas_atuais)
+            viagem = _viagem_em_memoria_com(
+                atual, alteracoes.get("tipo_dia_id", atual["tipo_dia_id"]), horas
+            )
+            _depois_de_alterar_horario(
+                None,
+                "viagem_alterada",
+                viagem_id=viagem_id,
+                linha_id=viagem["linha_id"],
+                tipo_dia_id=viagem["tipo_dia_id"],
+                campos=campos,
+            )
+            _guardar_viagem_em_memoria(viagem)
+        return _viagem_do_staff(viagem, horas), True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = ligacao.execute(_SQL_VIAGEM_PARA_ESCRITA, (viagem_id,)).fetchone()
+        if atual is None:
+            raise RecursoNaoEncontrado(VIAGEM_NAO_ENCONTRADA)
+        if not atual["ativa"]:
+            raise Conflito(_VIAGEM_INATIVA)
+        horas_atuais = [
+            r["minutos"] for r in ligacao.execute(_SQL_HORAS_DA_VIAGEM, (viagem_id,)).fetchall()
+        ]
+        if (
+            "tipo_dia_id" in alteracoes
+            and ligacao.execute(_SQL_TIPO_DIA_EXISTE, (alteracoes["tipo_dia_id"],)).fetchone()
+            is None
+        ):
+            raise DadosInvalidos(_TIPO_DIA_INEXISTENTE)
+        if "horas" in alteracoes:
+            # FOR SHARE na linha: a sequência não se substitui enquanto as horas mudam
+            linha = ligacao.execute(_SQL_LINHA_PARA_PARTILHA, (atual["linha_id"],)).fetchone()
+            if len(alteracoes["horas"]) != len(horas_atuais):
+                raise DadosInvalidos(_HORAS_E_PARAGENS)
+            if not linha["ativa"]:
+                raise Conflito(_LINHA_INATIVA)
+        campos = _campos_da_viagem(atual, horas_atuais, alteracoes)
+        if not campos:
+            return _viagem_do_staff(atual, horas_atuais), False
+        horas = alteracoes.get("horas", horas_atuais)
+        viagem = ligacao.execute(
+            _SQL_MUDAR_VIAGEM,
+            (alteracoes.get("tipo_dia_id", atual["tipo_dia_id"]), horas[0], viagem_id),
+        ).fetchone()
+        if "horas" in campos:
+            with ligacao.cursor() as cursor:
+                cursor.executemany(
+                    _SQL_MUDAR_HORA, [(m, viagem_id, ordem) for ordem, m in enumerate(horas, 1)]
+                )
+        _depois_de_alterar_horario(
+            ligacao,
+            "viagem_alterada",
+            viagem_id=viagem_id,
+            linha_id=viagem["linha_id"],
+            tipo_dia_id=viagem["tipo_dia_id"],
+            campos=campos,
+        )
+    return _viagem_do_staff(viagem, horas), True
+
+
+def desativar_viagem(viagem_id: str):
+    """RF-17, A-15: desativa a viagem (nunca a apaga: o viagem_id está nas validações, na
+    lotação e nas subscrições); devolve (viagem, se mudou).
+
+    Desativar uma já inativa não muda nada (idempotente, RNF-03). Lança RecursoNaoEncontrado.
+    """
+    url = _url_base_dados()
+    if not url:
+        with _TRINCO_REDE:
+            atual = _viagem_em_memoria(viagem_id)
+            horas = _horas_da_viagem_em_memoria(atual)
+            if not atual["ativa"]:
+                return _viagem_do_staff(atual, horas), False
+            viagem = {**atual, "ativa": False}
+            _depois_de_alterar_horario(
+                None,
+                "viagem_desativada",
+                viagem_id=viagem_id,
+                linha_id=viagem["linha_id"],
+                tipo_dia_id=viagem["tipo_dia_id"],
+                campos=["ativa"],
+            )
+            _guardar_viagem_em_memoria(viagem)
+        return _viagem_do_staff(viagem, horas), True
+    with psycopg.connect(url, row_factory=dict_row) as ligacao, ligacao.transaction():
+        atual = ligacao.execute(_SQL_VIAGEM_PARA_ESCRITA, (viagem_id,)).fetchone()
+        if atual is None:
+            raise RecursoNaoEncontrado(VIAGEM_NAO_ENCONTRADA)
+        horas = [
+            r["minutos"] for r in ligacao.execute(_SQL_HORAS_DA_VIAGEM, (viagem_id,)).fetchall()
+        ]
+        if not atual["ativa"]:
+            return _viagem_do_staff(atual, horas), False
+        viagem = ligacao.execute(_SQL_DESATIVAR_VIAGEM, (viagem_id,)).fetchone()
+        _depois_de_alterar_horario(
+            ligacao,
+            "viagem_desativada",
+            viagem_id=viagem_id,
+            linha_id=viagem["linha_id"],
+            tipo_dia_id=viagem["tipo_dia_id"],
+            campos=["ativa"],
+        )
+    return _viagem_do_staff(viagem, horas), True
