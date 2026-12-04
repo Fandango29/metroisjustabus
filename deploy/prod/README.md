@@ -1,15 +1,15 @@
 # Ambiente de produção (metro-prod)
 
-Produção do MetroIsJustABus na VM `metro-prod` (IP privado `10.17.0.186`, runner `[self-hosted, prod]`). Issues #36, #76 e #77; cobre RNF-10, RNF-15, RNF-16, RNF-17, RNF-20 e, para a produção, a #32.
+Produção do MetroIsJustABus na VM `metro-prod` (IP privado `10.17.0.204`, runner `[self-hosted, prod]`). Issues #36, #76 e #77; cobre RNF-10, RNF-15, RNF-16, RNF-17, RNF-20 e, para a produção, a #32.
 
 - Os serviços usam as imagens já publicadas no GHCR, pela etiqueta do SHA do commit. Nunca são construídas na VM.
 - O nginx é a única porta exposta. Os serviços, as bases de dados, o RabbitMQ e o Keycloak só existem na rede interna do Docker (`metro-interna`).
 - Cada serviço tem duas cores (blue-green, RNF-16): a ativa recebe o tráfego, e a outra fica parada com a versão anterior, para o rollback. Ver [`BLUEGREEN.md`](BLUEGREEN.md).
 - O esquema do Core e do Bilhetes é aplicado pelo `deploy/dev/migrar.sh` (#76), no arranque e em cada promoção.
-- Por agora só há HTTP na porta 80. O IP público e o DNS `metroisjustabus.dei.uc.pt` foram pedidos ao DEI; o HTTPS está preparado mas desligado (ver [Ativar o HTTPS](#ativar-o-https)).
+- HTTPS na porta 443 com um certificado de uma autoridade própria (mkcert, #106), enquanto o DEI não entrega o IP público, o DNS `metroisjustabus.dei.uc.pt` e um certificado público. **Só os computadores com o `rootCA.pem` da autoridade instalado confiam no site** (ver [Ativar o HTTPS](#ativar-o-https)). A porta 80 só responde ao `/health` e redireciona para HTTPS.
 
 ```
-                    VM metro-prod (só a porta 80 aberta; 443 quando houver HTTPS)
+                    VM metro-prod (portas 443 e 80 abertas; a 80 só redireciona)
   browser ──:80──▶  nginx ─┬─ /                   ──▶ web-<cor>           (Web App)
                            ├─ /api/core/          ──▶ core-<cor>          ──▶ core-db
                            ├─ /api/bilhetes/      ──▶ bilhetes-<cor>      ──▶ bilhetes-db
@@ -54,8 +54,9 @@ Em todos os pedidos, o nginx passa `X-Forwarded-For`, `-Proto`, `-Host` e `-Port
 | `nginx/destinos-bluegreen.conf` | Destinos (upstreams) com o blue-green: inclui o `cores/ativas.conf`. É o `destinos.conf` da pasta fixa depois da ativação |
 | `nginx/rotas.conf` | As rotas, partilhadas pelo HTTP e pelo HTTPS |
 | `nginx/proxy-comum.conf` | Cabeçalhos passados aos serviços |
-| `nginx/conf.d/metro.conf` | Servidor HTTP, ID de correlação e logs em JSON |
-| `nginx/conf.d/https.conf.desativado` | Servidor HTTPS, pronto mas não carregado |
+| `nginx/conf.d/metro.conf` | Servidores HTTP (8081: `/health` e redirecionamento; 8080: rotas só por dentro), ID de correlação e logs em JSON |
+| `nginx/conf.d/https.conf` | Servidor HTTPS (8443). O `arrancar.sh` só o copia com `URL_PUBLICO` em `https://` |
+| `urls-cliente-web.sh` | Põe os URLs do cliente `web` do Keycloak iguais ao `URL_PUBLICO` (chamado pelo `arrancar.sh` em todos os arranques) |
 | `../../.github/workflows/arranque-prod.yml` | Workflow que corre o `arrancar.sh` na metro-prod com os segredos `PROD_*` |
 | `../../.github/workflows/promover-prod.yml` | Workflow que confirma o SHA e corre o `preparar-migracoes.sh` e o `bluegreen.sh` na metro-prod (sem segredos `PROD_*`) |
 | `../../.github/workflows/rollback-prod.yml` | Workflow do rollback manual (`bluegreen.sh --rollback`), sem segredos |
@@ -118,12 +119,12 @@ Ninguém escreve passwords à mão: são geradas e enviadas diretamente para o G
 
    O runner da metro-prod copia a configuração para `~/metroisjustabus-prod`, escreve o `.env` (`600`) e descarrega as imagens. Depois sobe a infraestrutura, aplica as migrações do Core e do Bilhetes (`migrar.sh`) e sobe as cores ativas, sempre à espera dos healthchecks. No fim verifica pelo nginx:
    - que os serviços respondem e estão nos SHAs pedidos;
-   - que o Keycloak anuncia `http://10.17.0.186/auth/realms/metroisjustabus`, sem `:8080`;
+   - que o Keycloak anuncia `https://10.17.0.204/auth/realms/metroisjustabus`, sem `:8080`;
    - que o `X-Correlation-ID` passa.
 
    O resumo do job mostra a cor ativa e o SHA de cada serviço e a `esquema_migracoes` das duas bases. Os passos todos, a ativação e as cópias de segurança estão em [`BLUEGREEN.md`](BLUEGREEN.md), "Arranque e ativação".
 
-6. **Testar** de uma máquina na rede do DEI: `http://10.17.0.186/`, `http://10.17.0.186/api/core/linhas` e `http://10.17.0.186/auth/realms/metroisjustabus/account`.
+6. **Testar** de um computador do grupo, na rede do DEI e com a autoridade instalada: `https://10.17.0.204/`, `https://10.17.0.204/api/core/linhas` e `https://10.17.0.204/auth/realms/metroisjustabus/account`.
 
 O mesmo workflow serve para voltar a arrancar o ambiente, por exemplo para aplicar uma alteração à configuração (nginx, compose, realm). Só recria os contentores que mudaram. Para pôr uma versão nova de um serviço, usa-se a [promoção](#promover-um-serviço), que tem verificação e rollback.
 
@@ -286,8 +287,9 @@ Para confirmar, numa shell da VM, com o utilizador do runner:
 cd ~/metroisjustabus-prod
 export COMPOSE_FILE=docker-compose.yml:docker-compose.cores.yml
 docker compose ps                        # todos "healthy" (só as cores ativas)
-curl -s http://localhost/health          # nginx
-curl -s http://localhost/api/core/health
+curl -s http://127.0.0.1:8080/health     # nginx (rotas em HTTP, só na VM)
+curl -s http://127.0.0.1:8080/api/core/health
+curl --cacert rootCA.pem https://10.17.0.204/health   # HTTPS, com o rootCA.pem da autoridade
 ```
 
 Se algum serviço não voltar, ver os logs (`docker compose logs --tail 100 <serviço>`) e correr de novo o arranque com os SHAs que estão em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)). Nunca usar `docker compose down -v`: apaga os volumes, e com eles as bases de dados e as contas dos passageiros.
@@ -369,19 +371,54 @@ Nenhum destes comandos mostra o segredo do cliente. Nunca correr `kc get clients
 
 ## Ativar o HTTPS
 
-Quando o DEI entregar o IP público, o DNS `metroisjustabus.dei.uc.pt` e o certificado:
+Plano B da #106: um certificado emitido por uma autoridade própria (mkcert, no portátil do Diogo) para o IP da metro-prod e para o nome DNS pedido ao DEI, até haver um certificado público.
 
-1. Na VM, pôr o certificado e a chave em `~/metroisjustabus-prod/certs/fullchain.pem` e `privkey.pem`, fora do repositório (RNF-10). No contentor, o nginx corre com o UID 101, por isso a chave tem de lhe pertencer e só ele a pode ler: `sudo chown 101:101 certs/privkey.pem && sudo chmod 600 certs/privkey.pem`, com `chmod 755 certs`.
-2. No repositório, num PR:
-   - renomear `nginx/conf.d/https.conf.desativado` para `https.conf`;
-   - em `docker-compose.yml`, descomentar `"443:8443"` e o volume `./certs:/etc/nginx/certs:ro`;
-   - em `nginx/conf.d/metro.conf`, trocar o `include rotas.conf` do servidor HTTP pelas duas linhas comentadas (redirecionamento 80 → 443);
-   - no workflow, mudar o valor por omissão de `url_publico` para `https://metroisjustabus.dei.uc.pt`.
-3. Depois do merge, correr o workflow com `url_publico=https://metroisjustabus.dei.uc.pt`. O nginx é recriado (portas novas) e o Keycloak também, porque muda o `KC_HOSTNAME`.
-4. Como o realm já existe, o redirect URI novo do cliente `web` aplica-se como em [Aplicar uma alteração ao realm](#aplicar-uma-alteração-ao-realm) (linha "Cliente `web`").
-5. Confirmar que o `issuer` em `https://metroisjustabus.dei.uc.pt/auth/realms/metroisjustabus/.well-known/openid-configuration` começa por `https://` e não tem porta.
+Portas do nginx (no contentor → na VM): `8443` (TLS, as rotas) → `443`; `8081` (`/health` e `301` para HTTPS) → `80`; `8080` (as rotas em HTTP) → só `127.0.0.1:8080`, para a rede interna (`CORE_URL` das Notificações), o healthcheck e as verificações do `arrancar.sh` e do `bluegreen.sh`.
 
-O `X-Forwarded-Port` passa a 443 sozinho (o `map` em `metro.conf`).
+### No portátil do Diogo (uma vez)
+
+```bash
+mkcert -install                                   # cria a autoridade local (rootCA.pem + rootCA-key.pem)
+mkcert -cert-file metro-prod.crt -key-file metro-prod.key 10.17.0.204 metroisjustabus.dei.uc.pt
+mkcert -CAROOT                                    # mostra a pasta da autoridade
+```
+
+O `rootCA.pem` (público) está na pasta que o `mkcert -CAROOT` mostra. O `rootCA-key.pem`, na mesma pasta, **nunca sai do portátil**: quem o tiver pode emitir certificados em que os computadores do grupo confiam, para qualquer site.
+
+### Copiar para a VM com os nomes que o `arrancar.sh` espera
+
+```bash
+ssh <utilizador do runner>@10.17.0.204 'install -d -m 700 ~/metroisjustabus-prod/certs'
+scp metro-prod.crt <utilizador do runner>@10.17.0.204:~/metroisjustabus-prod/certs/fullchain.pem
+scp metro-prod.key <utilizador do runner>@10.17.0.204:~/metroisjustabus-prod/certs/privkey.pem
+ssh <utilizador do runner>@10.17.0.204 'chmod 600 ~/metroisjustabus-prod/certs/privkey.pem && chmod 644 ~/metroisjustabus-prod/certs/fullchain.pem'
+```
+
+Com o utilizador do runner: é o dono da chave e, por isso, o UID com que o nginx corre. O `arrancar.sh` lê-o (`stat -c %u`) e escreve `NGINX_USER=<uid>:0` no `.env`; a imagem `nginx-unprivileged` serve para qualquer UID com o grupo 0. Assim a chave fica `600` do utilizador do runner, sem `chown` nem leitura por mais ninguém. Depois, apaga-se o `metro-prod.key` do portátil ou guarda-se só lá (nunca no repositório nem na nuvem). O certificado do mkcert só tem o certificado final; chega como `fullchain.pem`, porque a autoridade o assina diretamente.
+
+Com `url_publico` em `https://`, o `arrancar.sh` recusa, antes de mexer em nada, se faltar o `fullchain.pem` ou o `privkey.pem`, se a chave não for `600`, se for do root ou se a pasta `certs` estiver dentro do checkout (as mensagens só têm o caminho). Com `http://` não exige certificados, não carrega o `https.conf` e usa o utilizador `101:0` (só para os testes: a porta 80 da VM continua a redirecionar para um HTTPS que não existe).
+
+### Ativar
+
+Depois do merge, correr o "Arranque da produção" com os SHAs em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)) e `url_publico=https://10.17.0.204` (a omissão). O nginx é recriado (portas e utilizador novos), o Keycloak também (muda o `KC_HOSTNAME`) e os três serviços Python (muda o `KEYCLOAK_ISSUER`). O `urls-cliente-web.sh` atualiza no lugar os URLs do cliente `web` (nunca `partialImport`). Confirmar que o `issuer` em `https://10.17.0.204/auth/realms/metroisjustabus/.well-known/openid-configuration` começa por `https://` e não tem porta.
+
+### Instalar e remover a autoridade nos computadores do grupo
+
+Só o `rootCA.pem`. O Diogo envia-o por um canal do grupo; confirmar a impressão digital por outro canal: `openssl x509 -in rootCA.pem -noout -fingerprint -sha256`.
+
+- Windows (só o utilizador atual): `certutil -user -addstore Root rootCA.pem`. Remover: `certutil -user -delstore Root "<CN da autoridade>"` (o CN vê-se com `openssl x509 -in rootCA.pem -noout -subject` e começa por `mkcert`).
+- macOS: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain rootCA.pem`. Remover: `sudo security delete-certificate -c "<CN>" /Library/Keychains/System.keychain`.
+- Linux (Debian/Ubuntu): copiar para `/usr/local/share/ca-certificates/metro-rootCA.crt` e `sudo update-ca-certificates`. Remover o ficheiro e `sudo update-ca-certificates --fresh`.
+- O Firefox usa o seu próprio armazém: Definições → Certificados → Autoridades → Importar (e Eliminar, para remover).
+- No portátil do Diogo, `mkcert -uninstall` remove a autoridade do sistema (a pasta do `-CAROOT` fica; só se apaga quando o plano B acabar).
+
+### Renovar (IP novo ou certificado a expirar)
+
+O certificado do mkcert dura cerca de 2 anos e 3 meses; a autoridade, 10 anos. Se o IP da metro-prod mudar: gerar outro certificado com o IP novo (o mesmo comando e a mesma autoridade, por isso ninguém reinstala nada), copiá-lo com os `scp` acima e correr o arranque com `url_publico=https://<IP novo>` (o `urls-cliente-web.sh` atualiza o cliente `web`). Atualizar a omissão do workflow e do `arrancar.sh` num PR.
+
+### Limitação
+
+Só os computadores com o `rootCA.pem` instalado confiam no site. Nos outros, o browser mostra um aviso e o login não deve ser feito (não se ensina a aceitar o aviso). Sem HSTS enquanto o certificado for o do mkcert: um HSTS de um ano prendia os browsers do grupo a este certificado quando o DEI entregasse o nome. Quando o DEI entregar o nome e um certificado público: trocar os ficheiros em `certs/`, correr o arranque com `url_publico=https://metroisjustabus.dei.uc.pt`, repor o `Strict-Transport-Security` no `https.conf` e remover a autoridade dos computadores.
 
 ## Blue-green (RNF-16)
 
@@ -403,4 +440,4 @@ As rotas (`rotas.conf`) apontam para nomes de upstream (`core`, `bilhetes`, …)
   Quando houver environments (repositório público ou plano pago), os segredos passam para um environment `production` com revisores obrigatórios.
 - **Passwords visíveis a quem tem acesso ao Docker na VM.** As passwords chegam aos contentores como variáveis de ambiente, por isso aparecem em `docker inspect`. Qualquer utilizador do grupo `docker` da metro-prod as pode ver, tal como o `.env`.
 - **Consola de administração do Keycloak** (`/auth/admin`) acessível pelo nginx a partir da rede do DEI. Com o IP público passa a estar acessível da Internet, por isso deve ser restringida antes disso (p. ex. `allow`/`deny` no nginx).
-- **Só HTTP** até haver IP público e certificado. Por agora o acesso é só pela rede privada do DEI.
+- **HTTPS com autoridade própria (mkcert)**, só nos computadores do grupo com o `rootCA.pem` instalado, até haver certificado do DEI. O acesso continua só pela rede privada do DEI. Quem tiver a chave da autoridade (`rootCA-key.pem`, só no portátil do Diogo) pode emitir certificados em que esses computadores confiam.

@@ -4,6 +4,7 @@
 !.env.example
 *.pem
 *.key
+*.crt
 secrets/
 
 # Sistema operativo e editores
