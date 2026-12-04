@@ -20,6 +20,7 @@
 #  5. Escreve o .env (600), com as linhas <SERVIÇO>_BLUE_IMAGE e <SERVIÇO>_GREEN_IMAGE: a cor
 #     ativa fica com o SHA dado; a inativa mantém a imagem que tinha.
 #  6. pull e up da infraestrutura (bases, rabbitmq, keycloak e nginx), à espera dos healthchecks.
+#     Depois, urls-cliente-web.sh: os URLs do cliente "web" do Keycloak ficam iguais ao URL público.
 #  7. Migrações do Core, do Bilhetes e das Notificações (deploy/dev/migrar.sh). Se falharem, o nginx não mudou.
 #  8. up das cores ativas. Se falhar, o nginx não mudou.
 #  9. destinos.conf do blue-green (com cópia .anterior), nginx -t e reload.
@@ -29,7 +30,7 @@
 #
 # Uso:
 #   ./arrancar.sh --core <sha> --bilhetes <sha> --notificacoes <sha> --web <sha>
-#                 [--url-publico http://10.17.0.186] [--pasta ~/metroisjustabus-prod]
+#                 [--url-publico https://10.17.0.204] [--pasta ~/metroisjustabus-prod]
 #                 [--tentativas <n>] [--intervalo <segundos>]
 # Só para os testes (testes-bluegreen/testar-ativacao.sh):
 #   [--projeto <nome>] [--compose-extra <ficheiro compose>]... [--imagem-local]
@@ -53,12 +54,13 @@ INCLUIR_CORES='include /etc/nginx/metro/cores/ativas.conf;'
 
 # --- Argumentos (validados antes de qualquer outra coisa) ---
 declare -A SHA=()
-URL_PUBLICO="http://10.17.0.186"
+URL_PUBLICO="https://10.17.0.204"
 PASTA="${HOME}/metroisjustabus-prod"
 TENTATIVAS=20
 INTERVALO_SEGUNDOS=3
 REGISTO="ghcr.io/fandango29/metroisjustabus"
-URL_LOCAL="http://localhost"
+# O 8080 do nginx publica-se só em 127.0.0.1 da VM e serve as rotas em HTTP: a 80 só redireciona (#106)
+URL_LOCAL="http://127.0.0.1:8080"
 PROJETO=""
 COMPOSE_EXTRA=()
 IMAGEM_LOCAL=false
@@ -97,9 +99,9 @@ for servico in "${SERVICOS[@]}"; do
         erro "SHA inválido para ${servico}: '${SHA[$servico]}' (40 caracteres hexadecimais, em minúsculas)."
 done
 [[ "$URL_PUBLICO" =~ ^https?://[^/[:space:]]+$ ]] ||
-    erro "URL público inválido: '${URL_PUBLICO}' (p. ex. http://10.17.0.186, sem barra final)."
+    erro "URL público inválido: '${URL_PUBLICO}' (p. ex. https://10.17.0.204, sem barra final)."
 [[ "$URL_LOCAL" =~ ^https?://[^/[:space:]]+$ ]] ||
-    erro "URL local inválido: '${URL_LOCAL}' (p. ex. http://localhost, sem barra final)."
+    erro "URL local inválido: '${URL_LOCAL}' (p. ex. http://127.0.0.1:8080, sem barra final)."
 [[ -n "$PASTA" && "$PASTA" == /* ]] || erro "A pasta tem de ser um caminho absoluto: '${PASTA}'."
 e_inteiro "$TENTATIVAS" || erro "Número de tentativas inválido: '${TENTATIVAS}'."
 e_inteiro "$INTERVALO_SEGUNDOS" || erro "Intervalo inválido: '${INTERVALO_SEGUNDOS}'."
@@ -132,6 +134,28 @@ done
 ORIGEM="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORIGEM_DEV="${ORIGEM}/../dev"
 AMBIENTE="${PASTA}/.env"
+
+# --- HTTPS (#106): o certificado e a chave ficam na VM, fora do checkout; só se lê o dono e as
+# permissões da chave, nunca o conteúdo. Com http:// (testes, reversão) não se exige nada. ---
+CERTIFICADOS="${PASTA}/certs"
+NGINX_USER="101:0"
+if [[ "$URL_PUBLICO" == https://* ]]; then
+    [[ -f "${CERTIFICADOS}/fullchain.pem" ]] ||
+        erro "Falta ${CERTIFICADOS}/fullchain.pem (ver README.md, \"Ativar o HTTPS\"). Nada foi feito."
+    [[ -f "${CERTIFICADOS}/privkey.pem" ]] ||
+        erro "Falta ${CERTIFICADOS}/privkey.pem (ver README.md, \"Ativar o HTTPS\"). Nada foi feito."
+    [[ "$(stat -c %a "${CERTIFICADOS}/privkey.pem")" == 600 ]] ||
+        erro "A chave ${CERTIFICADOS}/privkey.pem tem de ter as permissões 600. Nada foi feito."
+    dono_chave=$(stat -c %u "${CERTIFICADOS}/privkey.pem")
+    [[ "$dono_chave" =~ ^[0-9]+$ && "$dono_chave" != 0 ]] ||
+        erro "A chave ${CERTIFICADOS}/privkey.pem não pode ser do root (UID 0): tem de ser do utilizador do runner. Nada foi feito."
+    certificados_reais=$(cd "$CERTIFICADOS" && pwd -P)
+    checkout_real=$(cd "${ORIGEM}/../.." && pwd -P)
+    if [[ "$certificados_reais" == "$checkout_real" || "$certificados_reais" == "$checkout_real"/* ]]; then
+        erro "A pasta ${CERTIFICADOS} está dentro do checkout do repositório. Nada foi feito."
+    fi
+    NGINX_USER="${dono_chave}:0"
+fi
 DESTINOS="${PASTA}/nginx/destinos.conf"
 ATIVAS="${PASTA}/nginx/cores/ativas.conf"
 
@@ -279,6 +303,10 @@ for ficheiro in "${ORIGEM}/nginx/"*.conf; do
     [[ "$(basename "$ficheiro")" == destinos.conf ]] || cp -f "$ficheiro" "${PASTA}/nginx/"
 done
 cp -f "${ORIGEM}/nginx/conf.d/"* "${PASTA}/nginx/conf.d/"
+# Sem https:// não há certificados: o https.conf não se carrega (o nginx não arrancava)
+if [[ "$URL_PUBLICO" != https://* ]]; then
+    rm -f "${PASTA}/nginx/conf.d/https.conf"
+fi
 # Esquema das bases: uma só fonte, a de dev. Todos são aplicados pelo migrar.sh (passo 7).
 cp -f "${ORIGEM_DEV}/init-db/"*.sql "${PASTA}/init-db/"
 cp -f "${ORIGEM_DEV}/init-db-bilhetes/"*.sql "${PASTA}/init-db-bilhetes/"
@@ -346,7 +374,7 @@ done
         "NOTIFICACOES_IMAGE=${IMAGEM[notificacoes]}" \
         "WEB_IMAGE=${IMAGEM[web]}" \
         "${LINHAS_CORES[@]}" \
-        "URL_PUBLICO=${URL_PUBLICO}" \
+        "URL_PUBLICO=${URL_PUBLICO}"         "NGINX_USER=${NGINX_USER}" \
         "CORE_DB_USER=core" \
         "CORE_DB_PASSWORD=${PROD_CORE_DB_PASSWORD}" \
         "CORE_DB_NAME=core" \
@@ -388,6 +416,16 @@ if ! compose up -d --no-build --wait --wait-timeout 300 "${INFRAESTRUTURA[@]}"; 
     mostrar_estado
     erro "Há contentores da infraestrutura que não ficaram saudáveis. Ver: docker compose logs <serviço> (em ${PASTA})."
 fi
+
+# O cliente "web" do Keycloak passa a ter os URLs do URL_PUBLICO (sem partialImport: #106)
+echo "A atualizar os URLs do cliente web do Keycloak"
+URLS_ARGS=(--url-publico "$URL_PUBLICO" --pasta "$PASTA")
+[[ -z "$PROJETO" ]] || URLS_ARGS+=(--projeto "$PROJETO")
+for extra in "${COMPOSE_EXTRA[@]}"; do
+    URLS_ARGS+=(--compose-extra "$extra")
+done
+bash "${ORIGEM}/urls-cliente-web.sh" "${URLS_ARGS[@]}" ||
+    erro "Falhou o urls-cliente-web.sh. O nginx não mudou: os serviços que estavam a correr continuam."
 
 # --- 7. Migrações (o nginx ainda não mudou: se falharem, quem servia continua a servir) ---
 for servico in core bilhetes notificacoes; do
