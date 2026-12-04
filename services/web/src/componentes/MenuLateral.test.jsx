@@ -226,7 +226,11 @@ describe('#61: ligações dos bilhetes no menu, coerentes com a sessão', () => 
 })
 
 describe('#70, RF-50: grupo Conta no menu', () => {
-  const conta = () => within(painel()).getByRole('region', { name: 'Conta' })
+  // Com o papel passageiro há também um "Conta" de páginas, dentro da navegação (#94)
+  const conta = () =>
+    within(painel())
+      .getAllByRole('region', { name: 'Conta' })
+      .find((regiao) => !regiao.closest('nav'))
 
   it('visitante: "Entrar" leva ao login (de volta a esta página) e fecha o menu', async () => {
     const { utilizador, sessao } = renderNaRota('/')
@@ -267,5 +271,26 @@ describe('#70, RF-50: grupo Conta no menu', () => {
     const nav = await abrirMenu(utilizador)
 
     expect(nav).not.toContainElement(conta())
+  })
+})
+
+describe('#94: entradas de página dentro do grupo Conta', () => {
+  it.each([
+    ['As minhas subscrições'],
+    ['Notificações'],
+  ])('clicar em "%s" vai para a página e fecha o menu', async (texto) => {
+    simularApi({
+      '/api/notificacoes/subscricoes': ok([]),
+      '/api/notificacoes/preferencias': ok({ canais: ['app'], tipos_evento: ['perturbacao'] }),
+      '/api/notificacoes/notificacoes': ok({ notificacoes: [], pagina: 1, limite: 20, tem_seguinte: false }),
+    })
+    const { utilizador } = renderNaRota('/', { sessao: passageiro() })
+    const nav = await abrirMenu(utilizador)
+
+    await utilizador.click(within(nav).getByRole('link', { name: texto }))
+
+    // MemoryRouter: a rota muda-se vendo a página nova (o título da página)
+    expect(await screen.findByRole('heading', { level: 1, name: texto })).toBeVisible()
+    await esperarFechado()
   })
 })

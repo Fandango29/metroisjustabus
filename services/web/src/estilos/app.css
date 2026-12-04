@@ -872,6 +872,11 @@ fieldset.campo {
   border-radius: var(--raio-controlo);
 }
 
+/* Preferências (#94): as duas caixas alinham ao topo, mesmo com alturas diferentes */
+.formulario-preferencias fieldset.campo {
+  align-self: flex-start;
+}
+
 fieldset.campo label {
   display: block;
 }

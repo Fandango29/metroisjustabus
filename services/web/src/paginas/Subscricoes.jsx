@@ -244,7 +244,7 @@ function FormularioPreferencias({ inicial }) {
   }
 
   return (
-    <form className="formulario" onSubmit={guardar}>
+    <form className="formulario formulario-preferencias" onSubmit={guardar}>
       <fieldset className="campo">
         <legend>Canais</legend>
         {CANAIS.map(([valor, texto]) => (
