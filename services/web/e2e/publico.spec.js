@@ -9,6 +9,9 @@ async function abrirPrimeiraLinha(page) {
   await expect(link, 'Nenhuma linha na lista').toBeVisible()
   await link.click()
   await expect(page).toHaveURL(/\/linhas\/[^/?]+/)
+  // A página pede as paragens e o horário em separado: esperar que ambos acabem de carregar
+  await expect(page.getByRole('heading', { name: 'Paragens' })).toBeVisible()
+  await expect(page.locator('.estado-a-carregar')).toHaveCount(0)
 }
 
 test('início', async ({ page }) => {
@@ -30,14 +33,18 @@ test('uma linha, com as paragens e os horários', async ({ page }) => {
 
 test('uma paragem', async ({ page }) => {
   await abrirPrimeiraLinha(page)
-  await page.locator('a[href^="/paragens/"]').first().click()
+  // Só a lista de paragens da linha: o horário também tem links /paragens/, mas dentro de
+  // <details> fechados (invisíveis) e a aparecer noutro momento
+  const paragem = page.locator('.lista-paragens a[href^="/paragens/"]').first()
+  await expect(paragem, 'Nenhuma paragem na linha').toBeVisible()
+  await paragem.click()
   await expect(page).toHaveURL(/\/paragens\/[^/?]+/)
   await verificarPagina(page)
 })
 
 test('uma viagem', async ({ page }) => {
   await abrirPrimeiraLinha(page)
-  const viagem = page.locator('a[href^="/viagens/"]').first()
+  const viagem = page.locator('.lista-viagens a[href^="/viagens/"]').first()
   await expect(viagem, 'Nenhuma viagem no horário de hoje').toBeVisible()
   await viagem.click()
   await expect(page).toHaveURL(/\/viagens\/[^/?]+/)
