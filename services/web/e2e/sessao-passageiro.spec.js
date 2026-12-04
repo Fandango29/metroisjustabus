@@ -9,7 +9,10 @@ test('comprar um bilhete Simples, os meus bilhetes e o detalhe com o QR', async 
   await entrarEIrPara(page, '/bilhetes/comprar', PERFIL)
   await verificarPagina(page, { titulo: 'Comprar bilhete' })
 
-  await page.getByRole('radio', { name: /Simples/i }).check()
+  // A página abre com o tipo (?tipo=) já escolhido: o check() falha se o estado não mudar
+  const simples = page.getByRole('radio', { name: /Simples/i })
+  await simples.click()
+  await expect(simples).toBeChecked()
   await page.locator('form[aria-label="Comprar bilhete"] button[type="submit"]').click()
   await expect(
     page.getByRole('heading', { name: /Bilhete comprado|Esta compra já tinha sido feita/ }),

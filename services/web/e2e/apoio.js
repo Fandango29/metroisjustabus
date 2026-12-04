@@ -42,16 +42,31 @@ function variavel(nome) {
   return valor
 }
 
+// Página protegida de cada papel: abri-la obriga a passar pelo Keycloak, mesmo quando o
+// caminho pedido depois é público (a página de uma linha, de uma viagem).
+const PAGINA_DE_ENTRADA = {
+  PASSAGEIRO: '/subscricoes',
+  STAFF: '/gestao/rede',
+}
+
 /**
- * Abre um caminho protegido e faz o login no Keycloak. As credenciais vêm das variáveis de
- * ambiente e nunca são escritas em lado nenhum.
+ * Faz o login no Keycloak e só depois vai para o caminho pedido (que pode ser público). As
+ * credenciais vêm das variáveis de ambiente e nunca são escritas em lado nenhum.
  */
 export async function entrarEIrPara(page, caminho, perfil) {
   const utilizador = variavel(`E2E_${perfil}_USER`)
   const password = variavel(`E2E_${perfil}_PASSWORD`)
-  await page.goto(caminho)
+  const entrada = PAGINA_DE_ENTRADA[perfil]
+  if (!entrada) throw new Error(`Perfil desconhecido: ${perfil}`)
+
+  await page.goto(entrada)
   await page.locator('#username').fill(utilizador)
   await page.locator('#password').fill(password)
   await page.locator('#kc-login').click()
-  await page.waitForURL((url) => url.pathname === caminho.split('?')[0])
+  // Regresso com sessão: a página protegida desenha-se (a RotaProtegida deixa de redirecionar)
+  await page.waitForURL((url) => url.pathname === entrada)
+  await expect(page.locator('main h1').first()).toBeVisible()
+
+  // O Keycloak já tem a sessão: o check-sso silencioso da página seguinte recupera-a
+  if (caminho.split('?')[0] !== entrada) await page.goto(caminho)
 }
