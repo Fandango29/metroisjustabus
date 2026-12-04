@@ -4,8 +4,10 @@ import { useCallback } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { obterViagem } from '../api/core.js'
 import { ResultadoPedido } from '../componentes/Estados.jsx'
+import BotaoSubscrever from '../componentes/BotaoSubscrever.jsx'
 import { EstadoViagem } from '../componentes/Etiquetas.jsx'
 import { HoraDeServico } from '../componentes/Hora.jsx'
+import Ocupacao from '../componentes/Ocupacao.jsx'
 import Passagens from '../componentes/Passagens.jsx'
 import { usePedido } from '../hooks/usePedido.js'
 import { caminhos } from '../utils/caminhos.js'
@@ -49,6 +51,7 @@ export default function Viagem() {
                 <EstadoViagem estado={viagem.estado} atrasoMinutos={viagem.atraso_minutos} />
               </dd>
             </dl>
+            <BotaoSubscrever tipo="viagem" alvoId={viagemId} />
             <section aria-labelledby="titulo-passagens" className={`viagem-${viagem.estado}`}>
               <h2 id="titulo-passagens">Passagens nas paragens</h2>
               {viagem.atraso_minutos > 0 && <p>As horas já incluem o atraso.</p>}
@@ -57,6 +60,7 @@ export default function Viagem() {
           </>
         )}
       </ResultadoPedido>
+      <Ocupacao viagemId={viagemId} />
     </>
   )
 }

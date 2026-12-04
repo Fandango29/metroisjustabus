@@ -3,6 +3,7 @@ import { useCallback } from 'react'
 import { Link, useParams } from 'react-router'
 import { obterParagem, obterProximasPassagens } from '../api/core.js'
 import { Erro, ResultadoPedido, Vazio } from '../componentes/Estados.jsx'
+import BotaoSubscrever from '../componentes/BotaoSubscrever.jsx'
 import { EstadoViagem, ParagemNaoServida } from '../componentes/Etiquetas.jsx'
 import { HoraDeInstante } from '../componentes/Hora.jsx'
 import { usePedido } from '../hooks/usePedido.js'
@@ -43,6 +44,8 @@ export default function Paragem() {
       <p>
         <Link to={caminhos.perturbacoes({ paragem: paragemId })}>Perturbações nesta paragem</Link>
       </p>
+
+      <BotaoSubscrever tipo="paragem" alvoId={paragemId} />
 
       <section aria-labelledby="titulo-linhas">
         <h2 id="titulo-linhas">Linhas que servem esta paragem</h2>

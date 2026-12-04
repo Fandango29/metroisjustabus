@@ -45,8 +45,13 @@ export default function MenuLateral() {
   }
 
   const grupos = aberto ? gruposVisiveis(sessao) : []
-  const paginas = grupos.filter(({ entradas }) => entradas.every(({ para }) => para))
-  const acoes = grupos.filter(({ entradas }) => entradas.some(({ acao }) => acao))
+  // Um grupo pode misturar páginas e ações (Conta): cada entrada vai para o seu bloco
+  const so = (campo) =>
+    grupos
+      .map((grupo) => ({ ...grupo, entradas: grupo.entradas.filter((e) => e[campo]) }))
+      .filter(({ entradas }) => entradas.length > 0)
+  const paginas = so('para')
+  const acoes = so('acao')
 
   return (
     <>
@@ -101,8 +106,8 @@ export default function MenuLateral() {
             </nav>
 
             {acoes.map(({ id, titulo, entradas }) => (
-              <section key={id} className="menu-grupo" aria-labelledby={`menu-grupo-${id}`}>
-                <h2 id={`menu-grupo-${id}`}>{titulo}</h2>
+              <section key={id} className="menu-grupo" aria-labelledby={`menu-acoes-${id}`}>
+                <h2 id={`menu-acoes-${id}`}>{titulo}</h2>
                 <ul className="menu-lista">
                   {entradas.map(({ acao, texto }) => (
                     <li key={acao}>

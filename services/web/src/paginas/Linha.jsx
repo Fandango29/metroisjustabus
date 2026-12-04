@@ -4,6 +4,7 @@ import { useCallback } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { obterHorario, obterLinhas, obterParagensDaLinha } from '../api/core.js'
 import { Erro, ResultadoPedido, Vazio } from '../componentes/Estados.jsx'
+import BotaoSubscrever from '../componentes/BotaoSubscrever.jsx'
 import { EstadoViagem } from '../componentes/Etiquetas.jsx'
 import { HoraDeServico } from '../componentes/Hora.jsx'
 import Passagens from '../componentes/Passagens.jsx'
@@ -56,6 +57,8 @@ export default function Linha() {
       <p>
         <Link to={caminhos.perturbacoes({ linha: linhaId })}>Perturbações desta linha</Link>
       </p>
+
+      <BotaoSubscrever tipo="linha" alvoId={linhaId} />
 
       <section aria-labelledby="titulo-paragens">
         <h2 id="titulo-paragens">Paragens</h2>

@@ -633,6 +633,48 @@ async def desativar_viagem(viagem_id: str, utilizador: Staff):
     return rede.representacao_viagem(viagem)
 
 
+# Leituras do staff para a gestão da rede e dos horários (RF-15 a RF-17)
+
+
+@app.get("/gestao/paragens")
+async def gestao_paragens(utilizador: Staff):
+    """RF-15: o staff lê todas as paragens, ativas e inativas, como {id, nome, ativa}.
+
+    Só com o papel staff (RNF-09): sem token 401, sem o papel 403. Pelo ID.
+    """
+    return await run_in_threadpool(repositorio.listar_paragens_gestao)
+
+
+@app.get("/gestao/tipos-dia")
+async def gestao_tipos_dia(utilizador: Staff):
+    """RF-17: o staff lê todos os tipos de dia e todas as exceções do calendário.
+
+    Só com o papel staff (RNF-09). Devolve {tipos_dia: [{id, nome}], excecoes: [{data,
+    tipo_dia_id, descricao}]}, os tipos pelo ID e as exceções pela data.
+    """
+    lidos = await run_in_threadpool(repositorio.listar_tipos_dia_gestao)
+    return {
+        "tipos_dia": [rede.representacao_tipo_dia(t) for t in lidos["tipos_dia"]],
+        "excecoes": [rede.representacao_excecao(e["data"], e) for e in lidos["excecoes"]],
+    }
+
+
+@app.get("/gestao/viagens")
+async def gestao_viagens(utilizador: Staff, linha_id: str | None = None):
+    """RF-17, RF-40: o staff lê todas as viagens de uma linha (ativas e inativas, de todos os
+    tipos de dia), com o tipo de dia, a capacidade e as horas HH:MM pela ordem das paragens.
+
+    Só com o papel staff (RNF-09). `linha_id` é obrigatório (sem ele ou fora do formato, 422);
+    uma linha inexistente dá 404. Pela partida e pelo ID.
+    """
+    if linha_id is None or not rede.id_valido(linha_id):
+        raise repositorio.DadosInvalidos(
+            "linha_id é obrigatório: de 1 a 10 letras, algarismos, - ou _"
+        )
+    viagens = await run_in_threadpool(repositorio.listar_viagens_gestao, linha_id)
+    return [rede.representacao_viagem(v) for v in viagens]
+
+
 @app.get("/viagens/{viagem_id}/ocupacao")
 async def consultar_ocupacao(viagem_id: str, utilizador: Staff, data: str | None = None):
     """RF-42: o staff consulta a capacidade, a ocupação e os lugares disponíveis de uma viagem.
