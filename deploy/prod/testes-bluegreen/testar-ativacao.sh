@@ -47,6 +47,21 @@ PREPARAR="$PROD/preparar-migracoes.sh"
 ETIQUETA=${ATIVACAO_ETIQUETA:-ativacao-local}
 [[ "$ETIQUETA" =~ ^[a-z0-9-]+$ ]] || { echo "ATIVACAO_ETIQUETA inválida: $ETIQUETA" >&2; exit 1; }
 export ATIVACAO_ETIQUETA="$ETIQUETA"
+
+# Porta do nginx para as rotas em HTTP (8080 do contentor), escolhida aqui ao acaso e livre, só em
+# 127.0.0.1. Tem de ser fixa durante a prova: a ativação recria o nginx (o compose novo tem o
+# "user" e as portas novas), e uma porta escolhida pelo Docker mudava com ele, deixando o
+# --url-local e o tráfego a apontar para uma porta morta (#106).
+ATIVACAO_PORTA_HTTP=""
+for _ in $(seq 1 50); do
+    candidata=$((20000 + RANDOM % 30000))
+    if ! (exec 3<>"/dev/tcp/127.0.0.1/${candidata}") 2>/dev/null; then
+        ATIVACAO_PORTA_HTTP=$candidata
+        break
+    fi
+done
+[[ "$ATIVACAO_PORTA_HTTP" =~ ^[0-9]+$ ]] || { echo "Não encontrei uma porta local livre." >&2; exit 1; }
+export ATIVACAO_PORTA_HTTP
 LABEL="metro.testes=${ETIQUETA}"
 REPO_GIT=${ATIVACAO_REPO:-$REPO}
 COMMIT_PARTIDA=56eae29
@@ -203,8 +218,7 @@ partida() {
     mapfile -t compose < <(args_compose "$projeto" "$pasta" antigo)
     timeout 600 docker compose "${compose[@]}" up -d --wait --wait-timeout 420 \
         >>"$TMP/preparacao.log" 2>&1 || falha_preparacao "o estado de partida (${projeto}) não ficou pronto."
-    PORTA=$(docker compose "${compose[@]}" port nginx 8080 | tr -d '\r' | awk -F: 'END { print $NF }')
-    [[ "$PORTA" =~ ^[0-9]+$ ]] || falha_preparacao "não encontrei a porta do nginx (${projeto})."
+    PORTA=$ATIVACAO_PORTA_HTTP
     for ((i = 1; i <= 60; i++)); do
         if curl -fsS --max-time 5 "http://127.0.0.1:${PORTA}/api/bilhetes/version" 2>/dev/null |
             jq -e ".commit == \"${SHA[bilhetes_a]}\"" >/dev/null 2>&1 &&
