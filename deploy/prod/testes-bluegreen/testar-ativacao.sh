@@ -25,7 +25,11 @@
 #   (b) troca do bilhetes A -> B como o workflow (preparar-migracoes.sh e bluegreen.sh);
 #   (c) arranque outra vez com os SHAs em produção;
 #   (d) falha na ativação (core C), num estado de partida novo;
-#   (e) preparar-migracoes.sh com um SHA anterior à #76.
+#   (e) preparar-migracoes.sh com um SHA anterior à #76;
+#   (f) HTTPS (#106, só em Linux e fora do root): certificado autoassinado gerado aqui; o arrancar.sh
+#       recusa a chave 644, e depois arranca com https://: 301 na porta de HTTP, /health em HTTP,
+#       200 em HTTPS com --cacert, nginx com o UID do dono da chave e o grupo 0, e o
+#       urls-cliente-web.sh (muda os URLs do cliente web e, outra vez, não muda nada).
 #
 # Limpeza no fim, também quando falha: "down -v" dos projetos, as imagens e a pasta temporária.
 # No início, apaga os restos de execuções anteriores com a mesma label.
@@ -593,6 +597,84 @@ caso_e() {
     DETALHE="recusado com código ${RC}, destino vazio, contentores iguais"
 }
 
+# Certificado autoassinado para 127.0.0.1 em $P_PASTA/certs (fullchain.pem 644 e privkey.pem $1)
+gerar_certificado() {
+    local certs="$P_PASTA/certs"
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=127.0.0.1" \
+        -addext "subjectAltName=IP:127.0.0.1" -keyout "$certs/privkey.pem" -out "$certs/fullchain.pem" \
+        >>"$TMP/preparacao.log" 2>&1 || { falhar "não foi possível gerar o certificado de teste"; return 1; }
+    chmod "$1" "$certs/privkey.pem"
+    chmod 644 "$certs/fullchain.pem"
+}
+
+porta_publicada() {
+    compose_novo port nginx "$1" | tr -d '\r' | awk -F: 'END { print $NF }'
+}
+
+caso_f() {
+    local antes depois p80 p443 resposta i certs="$P_PASTA/certs"
+    local -a args
+    if [[ "$PERMISSOES_VERIFICAVEIS" != true || "$(id -u)" == 0 ]]; then
+        DETALHE="ignorado: precisa de Linux e de um utilizador que não seja o root (permissões da chave)"
+        return 0
+    fi
+    mapfile -t args < <(argumentos_arrancar)
+
+    # (1) Chave com as permissões erradas: recusa antes de mexer em nada
+    gerar_certificado 644 || return 0
+    antes=$(contentores)
+    RC=0
+    (cd "$TMP" && timeout 300 bash "$ARRANCAR" "${args[@]}" --url-publico https://127.0.0.1 \
+        --core "${SHA[core_a]}" --bilhetes "${SHA[bilhetes_b]}" --notificacoes "${SHA[notificacoes_a]}" \
+        --web "${SHA[web_a]}") >"$TMP/saida" 2>&1 || RC=$?
+    [[ "$RC" -ne 0 ]] || falhar "o arrancar.sh aceitou uma chave 644"
+    grep -q 'tem de ter as permissões 600' "$TMP/saida" || falhar "mensagem de recusa da chave 644 em falta"
+    depois=$(contentores)
+    [[ "$antes" == "$depois" ]] || falhar "contentores mudaram com a chave 644"
+    grep -q 'PRIVATE KEY' "$TMP/saida" && falhar "a saída mostra o conteúdo da chave"
+
+    # (2) Chave 600: arranque em HTTPS
+    chmod 600 "$certs/privkey.pem"
+    RC=0
+    (cd "$TMP" && timeout 1200 bash "$ARRANCAR" "${args[@]}" --url-publico https://127.0.0.1 \
+        --core "${SHA[core_a]}" --bilhetes "${SHA[bilhetes_b]}" --notificacoes "${SHA[notificacoes_a]}" \
+        --web "${SHA[web_a]}") >"$TMP/saida" 2>&1 || RC=$?
+    igual "código de saída do arranque em HTTPS" "0" "$RC"
+    grep -q 'a atualizar redirectUris, webOrigins e post.logout.redirect.uris para https://127.0.0.1' "$TMP/saida" ||
+        falhar "o urls-cliente-web.sh não atualizou o cliente web"
+    igual "utilizador do nginx" "$(id -u):0" \
+        "$(docker inspect --format '{{.Config.User}}' "$(compose_novo ps -q nginx | tr -d '\r')" | tr -d '\r')"
+
+    # (3) As portas: 301 na de HTTP, /health em HTTP, 200 em HTTPS com a autoridade do teste
+    p80=$(porta_publicada 8081)
+    p443=$(porta_publicada 8443)
+    [[ "$p80" =~ ^[0-9]+$ && "$p443" =~ ^[0-9]+$ ]] || { falhar "portas do nginx não encontradas"; return 0; }
+    igual "redirecionamento em HTTP" "301 https://127.0.0.1/api/core/linhas" \
+        "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 5 "http://127.0.0.1:${p80}/api/core/linhas")"
+    curl -fsS --max-time 5 "http://127.0.0.1:${p80}/health" | jq -e '.status == "ok"' >/dev/null ||
+        falhar "o /health em HTTP não respondeu ok"
+    resposta=""
+    for ((i = 1; i <= 20; i++)); do
+        resposta=$(curl -sS --max-time 5 --cacert "$certs/fullchain.pem" -o /dev/null -w '%{http_code}' \
+            --resolve "127.0.0.1:${p443}:127.0.0.1" "https://127.0.0.1:${p443}/api/core/health" 2>/dev/null) || true
+        [[ "$resposta" == 200 ]] && break
+        sleep 2
+    done
+    igual "HTTPS com a autoridade do teste" "200" "$resposta"
+    igual "issuer anunciado" "https://127.0.0.1/auth/realms/metroisjustabus" \
+        "$(curl -fsS --max-time 5 --cacert "$certs/fullchain.pem" \
+            "https://127.0.0.1:${p443}/auth/realms/metroisjustabus/.well-known/openid-configuration" |
+            jq -r '.issuer')"
+
+    # (4) urls-cliente-web.sh outra vez: já está certo, não escreve nada
+    RC=0
+    bash "$PROD/urls-cliente-web.sh" --url-publico https://127.0.0.1 --pasta "$P_PASTA" --projeto "$P_PROJETO" \
+        --compose-extra "$EXTRA" --compose-extra "$EXTRA_CORES" >"$TMP/saida" 2>&1 || RC=$?
+    igual "código do urls-cliente-web.sh repetido" "0" "$RC"
+    grep -q 'os URLs já são os de https://127.0.0.1' "$TMP/saida" || falhar "o urls-cliente-web.sh repetido escreveu algo"
+    DETALHE="chave 644 recusada; 301, /health e HTTPS ok; nginx com o UID do dono da chave; URLs do cliente web atualizados e depois sem alterações"
+}
+
 caso_d() {
     local depois_falha
     arrancar_com_trafego --core "${SHA[core_c]}" --bilhetes "${SHA[bilhetes_a]}" \
@@ -620,6 +702,8 @@ P_PROJETO="$PROJETO"
 P_PASTA="$TMP/prod"
 partida "$P_PROJETO" "$P_PASTA"
 URL="http://127.0.0.1:${PORTA}"
+# Pasta dos certificados criada por nós: se faltasse, o Docker criava-a como root ao montá-la
+mkdir -p "$P_PASTA/certs"
 semear
 
 OK=0
@@ -646,6 +730,7 @@ correr_caso a
 correr_caso b
 correr_caso c
 correr_caso e
+correr_caso f
 
 # Caso d num estado de partida novo (o primeiro projeto desce antes, para poupar memória)
 descer "$PROJETO" "$TMP/prod"
