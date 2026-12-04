@@ -319,3 +319,32 @@ jobs:
         if: always()
         continue-on-error: true
         run: docker rmi "$IMAGEM_SISTEMA"
+
+  # Testes ponta a ponta da Web App (#89, RNF-19): o conjunto "publico" (sem login) a 360 px e a
+  # 1280 px, contra a Web App da metro-dev, só no serviço web. O conjunto "sessao" (com login)
+  # não corre aqui: o login exige HTTPS ou localhost (ver services/web/README.md, "Testes ponta
+  # a ponta"). A etiqueta da imagem é a do @playwright/test do package.json.
+  testes-e2e:
+    name: Testes ponta a ponta em dev
+    needs: deploy-dev
+    if: github.ref == 'refs/heads/main' && inputs.servico == 'web'
+    runs-on: [self-hosted, dev]
+    timeout-minutes: 10
+    env:
+      IMAGEM_PLAYWRIGHT: mcr.microsoft.com/playwright:v1.65.2-noble
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      # --network host para chegar a localhost:8003 da VM. Sem socket do Docker e sem segredos;
+      # o código vai só de leitura e é copiado para um tmpfs, onde se instalam as dependências.
+      - name: Testes ponta a ponta (conjunto publico)
+        run: >-
+          docker run --rm --label metro.testes=e2e
+          --network host --ipc=host --init --cap-drop ALL
+          --tmpfs /work:exec --tmpfs /tmp:exec -e HOME=/tmp
+          -e E2E_URL=http://localhost:8003
+          -v "$PWD/services/web:/origem:ro" -w /work
+          "$IMAGEM_PLAYWRIGHT"
+          bash -c 'tar -C /origem --exclude=node_modules --exclude=dist -cf - . | tar -xf - &&
+          npm ci --ignore-scripts --no-audit --no-fund && npm run e2e:publico'

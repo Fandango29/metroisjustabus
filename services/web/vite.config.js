@@ -52,6 +52,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Os testes ponta a ponta (Playwright, #89) correm com o playwright test, não com o Vitest
+    exclude: ['**/node_modules/**', 'e2e/**'],
     // Os testes de componentes correm num DOM simulado (jsdom), sem browser
     environment: 'jsdom',
     setupFiles: ['./src/setupTests.js'],
