@@ -1,10 +1,20 @@
 // Escritas do staff no Core (#94, sessão 2: RF-15 a RF-17). Os IDs entram no caminho só por
 // segmento(). Com sessão, o Authorization vai sozinho (cliente.js); o Core valida o papel staff.
-import { alterarJson, enviarJson, segmento, substituirJson } from './cliente.js'
+import { alterarJson, enviarJson, pedirJson, segmento, substituirJson } from './cliente.js'
 
 const BASE = '/api/core'
 // O Core explica o 409 (ID repetido, linha com viagens...): a página mostra a frase
 const FRASE = { fraseNoConflito: true }
+
+/** RF-15: todas as paragens, ativas e inativas: [{id, nome, ativa}] */
+export const obterParagensGestao = ({ sinal } = {}) => pedirJson(`${BASE}/gestao/paragens`, { sinal })
+
+/** RF-17: {tipos_dia: [{id, nome}], excecoes: [{data, tipo_dia_id, descricao}]} */
+export const obterTiposDiaGestao = ({ sinal } = {}) => pedirJson(`${BASE}/gestao/tipos-dia`, { sinal })
+
+/** RF-17, RF-40: todas as viagens da linha: [{id, linha_id, tipo_dia_id, capacidade, ativa, horas}] */
+export const obterViagensGestao = (linhaId, { sinal } = {}) =>
+  pedirJson(`${BASE}/gestao/viagens`, { parametros: { linha_id: linhaId }, sinal })
 
 /** RF-15: {id, nome} → paragem {id, nome, ativa} (201; 409 se o ID já existe) */
 export const criarParagem = (id, nome) => enviarJson(`${BASE}/paragens`, { id, nome }, FRASE)

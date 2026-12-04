@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
-import { criado, falha, ok, simularApi } from '../testes/api.js'
+import { criado, emSequencia, falha, ok, simularApi } from '../testes/api.js'
 import { renderNaRota } from '../testes/render.jsx'
 import { passageiro, sessaoFalsa, soStaff, staff } from '../testes/sessao.js'
 
@@ -16,7 +16,26 @@ const HORARIO = {
   tipo_dia: { id: 'util', nome: 'Dia útil' },
   viagens: [{ id: 'V1', partida: '08:00', estado: 'normal', passagens: [] }],
 }
+const PARAGENS = [
+  { id: 'P1', nome: 'Alfa', ativa: true },
+  { id: 'P2', nome: 'Beta', ativa: true },
+  { id: 'P3', nome: 'Gama', ativa: false },
+]
+const TIPOS = {
+  tipos_dia: [
+    { id: 'sab', nome: 'Sábado' },
+    { id: 'util', nome: 'Dia útil' },
+  ],
+  excecoes: [{ data: '2026-12-25', tipo_dia_id: 'sab', descricao: 'Natal' }],
+}
+const VIAGENS = [
+  { id: 'V1', linha_id: 'L1', tipo_dia_id: 'util', capacidade: 80, ativa: true, horas: ['08:00', '08:10'] },
+  { id: 'V0', linha_id: 'L1', tipo_dia_id: 'sab', capacidade: 60, ativa: false, horas: ['07:00', '07:10'] },
+]
 const BASE = {
+  [`${CORE}/gestao/paragens`]: ok(PARAGENS),
+  [`${CORE}/gestao/tipos-dia`]: ok(TIPOS),
+  [`${CORE}/gestao/viagens`]: ok(VIAGENS),
   [`${CORE}/linhas`]: ok(LINHAS),
   [`${CORE}/linhas/L1/paragens`]: ok(PARAGENS_L1),
   [`${CORE}/linhas/L1/horario`]: ok(HORARIO),
@@ -52,7 +71,22 @@ describe('RF-15 a RF-17: gestão da rede, quem entra', () => {
       expect(screen.getByRole('heading', { level: 2, name: nome })).toBeVisible()
     }
     expect(within(screen.getByRole('article', { name: 'Paragem P1' })).getByText('Ativa')).toBeVisible()
+    // As listas vêm do Core, também o que está desativado
+    const inativa = screen.getByRole('article', { name: 'Paragem P3' })
+    expect(within(inativa).getByText('Inativa')).toBeVisible()
+    expect(within(inativa).queryByRole('button', { name: /Desativar/ })).toBeNull()
     expect(screen.getByRole('article', { name: 'Tipo de dia util' })).toBeVisible()
+    expect(screen.getByRole('article', { name: 'Tipo de dia sab' })).toBeVisible()
+    expect(screen.getByRole('list', { name: 'Exceções do calendário' })).toHaveTextContent('25/12/2026: sab (Natal)')
+  })
+
+  it('uma linha cujo horário dá 404 está desativada e já não aceita viagens nem desativar', async () => {
+    simularApi({ ...BASE, [`${CORE}/linhas/L1/horario`]: falha(404, { detail: 'Linha não encontrada' }) })
+    renderNaRota('/gestao/rede', { sessao: staff() })
+    const cartao = await screen.findByRole('article', { name: 'Linha L1' })
+    expect(within(cartao).getByText('Inativa')).toBeVisible()
+    expect(within(cartao).queryByRole('button', { name: /Desativar/ })).toBeNull()
+    expect(screen.queryByRole('option', { name: /L1: Linha Um/ })).toBeNull()
   })
 
   it('só com o papel staff (sem passageiro) também entra', async () => {
@@ -65,6 +99,7 @@ describe('RF-15 a RF-17: gestão da rede, quem entra', () => {
 describe('RF-15: paragens', () => {
   it('criar envia {id, nome} e recarrega a lista', async () => {
     const { api, utilizador } = await abrir({
+      [`${CORE}/gestao/paragens`]: emSequencia(ok(PARAGENS), ok([...PARAGENS, { id: 'P9', nome: 'Nova', ativa: true }])),
       [`POST ${CORE}/paragens`]: criado({ id: 'P9', nome: 'Nova', ativa: true }),
     })
     await utilizador.type(screen.getByLabelText('ID da nova paragem'), ' P9 ')
@@ -74,7 +109,7 @@ describe('RF-15: paragens', () => {
     expect(await screen.findByText('Paragem criada.')).toBeVisible()
     expect(escritas(api)).toMatchObject([{ metodo: 'POST', url: `${CORE}/paragens`, corpo: { id: 'P9', nome: 'Nova' } }])
     expect(await screen.findByRole('article', { name: 'Paragem P9' })).toBeVisible()
-    expect(api.urls().filter((u) => u === `${CORE}/linhas`)).toHaveLength(2)
+    expect(api.urls().filter((u) => u === `${CORE}/gestao/paragens`)).toHaveLength(2)
   })
 
   it('um ID repetido (409) mostra a mensagem da API junto do formulário', async () => {
@@ -129,9 +164,9 @@ describe('RF-15: paragens', () => {
     await utilizador.click(screen.getByRole('button', { name: 'Confirmar desativação' }))
     expect(await screen.findByText('Paragem desativada.')).toBeVisible()
     expect(escritas(api)).toMatchObject([{ metodo: 'POST', url: `${CORE}/paragens/P2/desativar` }])
-    const cartao = screen.getByRole('article', { name: 'Paragem P2' })
-    expect(within(cartao).getByText('Inativa')).toBeVisible()
-    expect(within(cartao).queryByRole('button', { name: /Desativar/ })).toBeNull()
+    await waitFor(() =>
+      expect(api.urls().filter((u) => u === `${CORE}/gestao/paragens`)).toHaveLength(2),
+    )
   })
 
   it('desativar uma paragem numa linha ativa (409) mostra a frase da API', async () => {
@@ -152,6 +187,8 @@ describe('RF-16: linhas', () => {
     await utilizador.type(screen.getByLabelText('ID da nova linha'), 'L2')
     await utilizador.type(screen.getByLabelText('Nome da nova linha'), 'Dois')
     const escolher = screen.getByLabelText('Paragem a acrescentar', { selector: '#nova-linha-escolher' })
+    // Só as paragens ativas se podem escolher
+    expect(within(escolher).queryByRole('option', { name: /Gama/ })).toBeNull()
     await utilizador.selectOptions(escolher, 'P1')
     const formulario = screen.getByRole('form', { name: 'Nova linha' })
     await utilizador.click(within(formulario).getByRole('button', { name: 'Acrescentar ao fim' }))
@@ -217,7 +254,6 @@ describe('RF-16: linhas', () => {
     await utilizador.click(screen.getByRole('button', { name: 'Confirmar desativação' }))
     await screen.findByText('Linha desativada.')
     expect(escritas(api)).toMatchObject([{ metodo: 'POST', url: `${CORE}/linhas/L1/desativar` }])
-    expect(within(screen.getByRole('article', { name: 'Linha L1' })).getByText('Inativa')).toBeVisible()
   })
 })
 
@@ -225,6 +261,10 @@ describe('RF-17: tipos de dia e calendário', () => {
   it('criar um tipo de dia envia {id, nome}', async () => {
     const { api, utilizador } = await abrir({
       [`POST ${CORE}/tipos-dia`]: criado({ id: 'feriado', nome: 'Feriado' }),
+      [`${CORE}/gestao/tipos-dia`]: emSequencia(
+        ok(TIPOS),
+        ok({ ...TIPOS, tipos_dia: [...TIPOS.tipos_dia, { id: 'feriado', nome: 'Feriado' }] }),
+      ),
     })
     await utilizador.type(screen.getByLabelText('ID do novo tipo de dia'), 'feriado')
     await utilizador.type(screen.getByLabelText('Nome do novo tipo de dia'), 'Feriado')
@@ -254,7 +294,7 @@ describe('RF-17: tipos de dia e calendário', () => {
       [`PUT ${CORE}/calendario-excecoes/2026-12-25`]: falha(422, { detail: 'tipo de dia inexistente' }),
     })
     await utilizador.type(screen.getByLabelText('Data da exceção'), '2026-12-25')
-    await utilizador.type(screen.getByLabelText('Tipo de dia da exceção'), 'feriado')
+    await utilizador.selectOptions(screen.getByLabelText('Tipo de dia da exceção'), 'util')
     await utilizador.type(screen.getByLabelText('Descrição da exceção'), 'Natal')
     await utilizador.click(screen.getByRole('button', { name: 'Guardar exceção' }))
     expect(await screen.findByText('tipo de dia inexistente.')).toBeVisible()
@@ -262,7 +302,7 @@ describe('RF-17: tipos de dia e calendário', () => {
       {
         metodo: 'PUT',
         url: `${CORE}/calendario-excecoes/2026-12-25`,
-        corpo: { tipo_dia_id: 'feriado', descricao: 'Natal' },
+        corpo: { tipo_dia_id: 'util', descricao: 'Natal' },
       },
     ])
   })
@@ -276,9 +316,15 @@ describe('RF-17: viagens', () => {
     return ecra
   }
 
-  it('escolher a linha mostra as suas viagens', async () => {
-    await comLinha()
+  it('escolher a linha mostra todas as suas viagens, ativas e inativas, pedidas por linha_id', async () => {
+    const { api } = await comLinha()
     expect(screen.getByRole('heading', { name: /V1 · partida às 08:00/ })).toBeVisible()
+    const inativa = screen.getByRole('article', { name: 'Viagem V0' })
+    expect(within(inativa).getByText('Inativa')).toBeVisible()
+    expect(within(inativa).getByText(/Sábado · capacidade 60/)).toBeVisible()
+    expect(within(inativa).getByText('Alfa 07:00 → Beta 07:10')).toBeVisible()
+    expect(within(inativa).queryByRole('button', { name: /Alterar|Desativar/ })).toBeNull()
+    expect(api.urls()).toContain(`${CORE}/gestao/viagens?linha_id=L1`)
   })
 
   it('criar envia uma hora por paragem pela ordem da sequência (até 47:59) e a capacidade', async () => {
@@ -286,7 +332,7 @@ describe('RF-17: viagens', () => {
       [`POST ${CORE}/viagens`]: criado({ id: 'V2', linha_id: 'L1', tipo_dia_id: 'util', capacidade: 50, ativa: true, horas: [] }),
     })
     await utilizador.type(screen.getByLabelText('ID da nova viagem'), 'V2')
-    await utilizador.type(screen.getByLabelText('Tipo de dia da viagem nova'), 'util')
+    await utilizador.selectOptions(screen.getByLabelText('Tipo de dia da viagem nova'), 'util')
     await utilizador.type(screen.getByLabelText('Capacidade da viagem nova'), '50')
     await utilizador.type(screen.getByLabelText(/Hora em Alfa .*viagem nova/), '23:50')
     await utilizador.type(screen.getByLabelText(/Hora em Beta .*viagem nova/), '47:59')
@@ -300,12 +346,15 @@ describe('RF-17: viagens', () => {
         corpo: { id: 'V2', linha_id: 'L1', tipo_dia_id: 'util', capacidade: 50, horas: ['23:50', '47:59'] },
       },
     ])
+    await waitFor(() =>
+      expect(api.urls().filter((u) => u.startsWith(`${CORE}/gestao/viagens`))).toHaveLength(2),
+    )
   })
 
   it('horas que diminuem, fora de 47:59 ou em falta não são enviadas', async () => {
     const { api, utilizador } = await comLinha()
     await utilizador.type(screen.getByLabelText('ID da nova viagem'), 'V2')
-    await utilizador.type(screen.getByLabelText('Tipo de dia da viagem nova'), 'util')
+    await utilizador.selectOptions(screen.getByLabelText('Tipo de dia da viagem nova'), 'util')
     await utilizador.type(screen.getByLabelText(/Hora em Alfa .*viagem nova/), '09:00')
     await utilizador.type(screen.getByLabelText(/Hora em Beta .*viagem nova/), '08:00')
     await utilizador.click(screen.getByRole('button', { name: 'Criar viagem' }))
@@ -323,34 +372,50 @@ describe('RF-17: viagens', () => {
       [`POST ${CORE}/viagens`]: falha(409, { detail: 'Já existe uma viagem com este ID' }),
     })
     await utilizador.type(screen.getByLabelText('ID da nova viagem'), 'V1')
-    await utilizador.type(screen.getByLabelText('Tipo de dia da viagem nova'), 'util')
+    await utilizador.selectOptions(screen.getByLabelText('Tipo de dia da viagem nova'), 'util')
     await utilizador.type(screen.getByLabelText(/Hora em Alfa .*viagem nova/), '08:00')
     await utilizador.type(screen.getByLabelText(/Hora em Beta .*viagem nova/), '08:10')
     await utilizador.click(screen.getByRole('button', { name: 'Criar viagem' }))
     expect(await screen.findByText('Já existe uma viagem com este ID.')).toBeVisible()
   })
 
-  it('alterar envia só o que se preencheu, com as horas todas pela ordem', async () => {
+  it('alterar abre com os valores atuais e só envia o que mudou, com as horas todas pela ordem', async () => {
     const { api, utilizador } = await comLinha({
-      [`PATCH ${CORE}/viagens/V1`]: ok({ id: 'V1', linha_id: 'L1', tipo_dia_id: 'sab', capacidade: 70, ativa: true, horas: [] }),
+      [`PATCH ${CORE}/viagens/V1`]: ok({ id: 'V1', linha_id: 'L1', tipo_dia_id: 'sab', capacidade: 80, ativa: true, horas: [] }),
     })
     await utilizador.click(screen.getByRole('button', { name: 'Alterar a viagem V1' }))
-    await utilizador.type(screen.getByLabelText('Tipo de dia da viagem V1'), 'sab')
-    await utilizador.type(screen.getByLabelText('Capacidade da viagem V1'), '70')
-    await utilizador.type(screen.getByLabelText(/Hora em Alfa .*viagem V1/), '10:00')
+    expect(screen.getByLabelText('Capacidade da viagem V1')).toHaveValue('80')
+    expect(screen.getByLabelText(/Hora em Beta .*viagem V1/)).toHaveValue('08:10')
+
     await utilizador.click(screen.getByRole('button', { name: 'Guardar alterações' }))
-    // Falta a hora da segunda paragem: nada sai
-    expect(await screen.findByRole('alert')).toHaveTextContent('HH:MM')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não mudou nada')
     expect(escritas(api)).toEqual([])
 
-    await utilizador.type(screen.getByLabelText(/Hora em Beta .*viagem V1/), '10:07')
+    await utilizador.selectOptions(screen.getByLabelText('Tipo de dia da viagem V1'), 'sab')
+    const beta = screen.getByLabelText(/Hora em Beta .*viagem V1/)
+    await utilizador.clear(beta)
+    await utilizador.type(beta, '08:15')
     await utilizador.click(screen.getByRole('button', { name: 'Guardar alterações' }))
     await waitFor(() => expect(escritas(api)).toHaveLength(1))
     expect(escritas(api)[0]).toMatchObject({
       metodo: 'PATCH',
       url: `${CORE}/viagens/V1`,
-      corpo: { tipo_dia_id: 'sab', capacidade: 70, horas: ['10:00', '10:07'] },
+      corpo: { tipo_dia_id: 'sab', horas: ['08:00', '08:15'] },
     })
+    expect(escritas(api)[0].corpo).not.toHaveProperty('capacidade')
+  })
+
+  it('alterar só a capacidade envia só a capacidade', async () => {
+    const { api, utilizador } = await comLinha({
+      [`PATCH ${CORE}/viagens/V1`]: ok({ id: 'V1', linha_id: 'L1', tipo_dia_id: 'util', capacidade: 90, ativa: true, horas: [] }),
+    })
+    await utilizador.click(screen.getByRole('button', { name: 'Alterar a viagem V1' }))
+    const campo = screen.getByLabelText('Capacidade da viagem V1')
+    await utilizador.clear(campo)
+    await utilizador.type(campo, '90')
+    await utilizador.click(screen.getByRole('button', { name: 'Guardar alterações' }))
+    await waitFor(() => expect(escritas(api)).toHaveLength(1))
+    expect(escritas(api)[0].corpo).toEqual({ capacidade: 90 })
   })
 
   it('desativar uma viagem pede confirmação e envia o POST', async () => {

@@ -1,13 +1,12 @@
-// RF-17 (#94): tipos de dia e exceções do calendário. O Core não lista os tipos de dia: mostram-se
-// o de hoje (do horário), os criados ou mudados nesta sessão, e o formulário aceita qualquer ID.
+// RF-17 (#94): tipos de dia e exceções do calendário, como o Core os lista ao staff.
 import { useState } from 'react'
 import { alterarTipoDia, criarTipoDia, definirExcecao } from '../../api/gestao.js'
 import { FORMATO_ID_HORARIO, MAX_DESCRICAO, MAX_NOME } from '../../utils/gestao.js'
-import { dataValida } from '../../utils/horas.js'
+import { dataLegivel, dataValida } from '../../utils/horas.js'
 import { useEscrita } from '../../hooks/useEscrita.js'
 import { Mensagem } from './Comuns.jsx'
 
-export default function TiposDia({ tiposDia, aoEscrever }) {
+export default function TiposDia({ tiposDia, excecoes, aoEscrever }) {
   return (
     <section className="cartao" aria-labelledby="titulo-tipos-dia-gestao">
       <h2 id="titulo-tipos-dia-gestao">Tipos de dia e calendário</h2>
@@ -21,7 +20,7 @@ export default function TiposDia({ tiposDia, aoEscrever }) {
         </ul>
       )}
       <NovoTipoDia aoEscrever={aoEscrever} />
-      <FormularioExcecao tiposDia={tiposDia} />
+      <FormularioExcecao tiposDia={tiposDia} excecoes={excecoes} aoEscrever={aoEscrever} />
     </section>
   )
 }
@@ -121,7 +120,7 @@ function NovoTipoDia({ aoEscrever }) {
   )
 }
 
-function FormularioExcecao({ tiposDia }) {
+function FormularioExcecao({ tiposDia, excecoes, aoEscrever }) {
   const [data, setData] = useState('')
   const [tipo, setTipo] = useState('')
   const [descricao, setDescricao] = useState('')
@@ -129,8 +128,8 @@ function FormularioExcecao({ tiposDia }) {
 
   async function guardar(evento) {
     evento.preventDefault()
-    if (!dataValida(data) || !FORMATO_ID_HORARIO.test(tipo.trim()) || !descricao.trim()) {
-      escrita.avisar('Indique a data, o ID de um tipo de dia e uma descrição.')
+    if (!dataValida(data) || !tipo || !descricao.trim()) {
+      escrita.avisar('Indique a data, o tipo de dia e uma descrição.')
       return
     }
     if (descricao.trim().length > MAX_DESCRICAO) {
@@ -138,38 +137,42 @@ function FormularioExcecao({ tiposDia }) {
       return
     }
     const resposta = await escrita.executar(
-      () => definirExcecao(data, tipo.trim(), descricao.trim()),
+      () => definirExcecao(data, tipo, descricao.trim()),
       'Exceção guardada.',
     )
-    if (resposta) setDescricao('')
+    if (resposta) {
+      setDescricao('')
+      aoEscrever()
+    }
   }
 
   return (
     <form className="formulario" onSubmit={guardar} aria-label="Exceção do calendário">
       <h3>Exceção do calendário</h3>
       <p className="ajuda">Cria a exceção da data ou substitui a que já existe.</p>
+      {excecoes.length > 0 && (
+        <ul aria-label="Exceções do calendário">
+          {excecoes.map((e) => (
+            <li key={e.data}>
+              {dataLegivel(e.data)}: {e.tipo_dia_id} ({e.descricao})
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="campo">
         <label htmlFor="excecao-data">Data da exceção</label>
         <input id="excecao-data" type="date" value={data} onChange={(e) => setData(e.target.value)} />
       </div>
       <div className="campo">
         <label htmlFor="excecao-tipo">Tipo de dia da exceção</label>
-        <input
-          id="excecao-tipo"
-          type="text"
-          list="tipos-dia-conhecidos"
-          maxLength={20}
-          autoComplete="off"
-          value={tipo}
-          onChange={(e) => setTipo(e.target.value)}
-        />
-        <datalist id="tipos-dia-conhecidos">
+        <select id="excecao-tipo" value={tipo} onChange={(e) => setTipo(e.target.value)}>
+          <option value="">Escolha um tipo de dia</option>
           {tiposDia.map((t) => (
             <option key={t.id} value={t.id}>
-              {t.nome}
+              {t.nome} ({t.id})
             </option>
           ))}
-        </datalist>
+        </select>
       </div>
       <div className="campo">
         <label htmlFor="excecao-descricao">Descrição da exceção</label>

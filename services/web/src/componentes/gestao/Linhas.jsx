@@ -194,7 +194,7 @@ function LinhaCartao({ linha, paragensAtivas, aoEscrever }) {
                   () => desativarLinha(linha.id),
                   'Linha desativada.',
                 )
-                if (resposta) aoEscrever({ ...resposta.dados, paragens: linha.paragens })
+                if (resposta) aoEscrever()
               }}
             />
           </p>
