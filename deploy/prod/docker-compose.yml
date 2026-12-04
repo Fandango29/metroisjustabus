@@ -46,17 +46,25 @@ services:
     # serviços em baixo e resolve os nomes em execução (ver nginx/destinos-bluegreen.conf); um serviço
     # em baixo só dá 502 nas suas rotas.
     image: nginxinc/nginx-unprivileged:1.30.6-alpine
+    # UID do dono do certs/privkey.pem (o utilizador do runner) e grupo 0: a chave fica 600 desse
+    # utilizador, sem chown nem leitura por mais ninguém. A imagem nginx-unprivileged serve para
+    # qualquer UID com o grupo 0. Escrito no .env pelo arrancar.sh (#106).
+    user: "${NGINX_USER:?}"
     ports:
-      - "80:8080"
-      # HTTPS: descomentar quando houver IP público e certificado (ver README.md, "Ativar o HTTPS")
-      # - "443:8443"
+      # 443 -> 8443: as rotas em HTTPS (conf.d/https.conf)
+      - "443:8443"
+      # 80 -> 8081: /health em HTTP e redirecionamento 301 para HTTPS (conf.d/metro.conf)
+      - "80:8081"
+      # 8080: as rotas em HTTP só para a própria VM (verificações do arrancar.sh e do
+      # bluegreen.sh); por dentro da rede o 8080 serve o CORE_URL e o healthcheck
+      - "127.0.0.1:8080:8080"
     volumes:
       # Pastas inteiras (não ficheiros soltos): uma edição do destinos.conf ou do
       # cores/ativas.conf é vista pelo contentor e aplicada com "nginx -s reload" (blue-green)
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - ./nginx:/etc/nginx/metro:ro
-      # HTTPS: certificado na VM, fora do repositório (ver README.md)
-      # - ./certs:/etc/nginx/certs:ro
+      # Certificado e chave na VM, fora do repositório (ver README.md, "Ativar o HTTPS")
+      - ./certs:/etc/nginx/certs:ro
     restart: unless-stopped
     networks: [metro-interna]
     healthcheck:
@@ -99,7 +107,7 @@ services:
       DATABASE_URL: postgresql://${NOTIFICACOES_DB_USER:?}:${NOTIFICACOES_DB_PASSWORD:?}@notificacoes-db:5432/${NOTIFICACOES_DB_NAME:?}
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:?}:${RABBITMQ_DEFAULT_PASS:?}@rabbitmq:5672/
       # O Core só se lê pela frente (rotas públicas), que segue a cor ativa do blue-green (RNF-16)
-      CORE_URL: http://nginx/api/core
+      CORE_URL: http://nginx:8080/api/core
     depends_on:
       notificacoes-db:
         condition: service_healthy
@@ -192,7 +200,7 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HTTP_RELATIVE_PATH: /auth
       KC_PROXY_HEADERS: xforwarded
-      # URL público por onde os browsers chegam ao Keycloak (http://10.17.0.186/auth por agora)
+      # URL público por onde os browsers chegam ao Keycloak (https://10.17.0.204/auth por agora)
       KC_HOSTNAME: ${URL_PUBLICO:?}/auth
       KC_HEALTH_ENABLED: "true"
       # Administrador criado só no primeiro arranque (base vazia)
