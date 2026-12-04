@@ -236,8 +236,11 @@ verificar_fora_das_montagens() {
     saida=$(
         {
             docker compose "${COMPOSE_ANTIGO[@]}" config --format json
-            docker compose "${PREFIXO[@]}" --env-file "$AMBIENTE" --project-directory "$PASTA" \
-                -f "${ORIGEM}/docker-compose.yml" config --format json
+            # O .env ainda é o de antes (escreve-se no passo 5) e não tem o NGINX_USER, que o compose
+            # novo exige (":?"): dá-se só a este comando, pelo ambiente (tem precedência sobre o
+            # --env-file), e o compose continua a falhar se a variável faltar.
+            NGINX_USER="$NGINX_USER" docker compose "${PREFIXO[@]}" --env-file "$AMBIENTE" \
+                --project-directory "$PASTA" -f "${ORIGEM}/docker-compose.yml" config --format json
         } | jq -r '.services[] | .volumes[]? | select(.type == "bind") | .source'
     ) || erro "Não foi possível ler as montagens dos contentores. Nada foi feito."
     [[ -n "$saida" ]] || erro "Não encontrei nenhuma montagem no compose (não é de esperar). Nada foi feito."
