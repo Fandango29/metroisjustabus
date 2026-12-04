@@ -262,6 +262,55 @@ Bilhetes locais em memória e do `npm run dev`. Tudo em `127.0.0.1`/`localhost`.
 - Os filtros ficam no URL (os `datetime-local` como escritos, em hora de Lisboa) e o "Procurar" aplica-os; o pedido leva-os em ISO com o offset de Lisboa (`instanteDeLisboa`). O `ate` é exclusivo.
 - Uma só tabela, que a 360 px passa a cartões (CSS). Nunca mostra o código do bilhete: a API não o devolve.
 
+## Testes ponta a ponta (#89, RNF-19)
+
+Playwright (`@playwright/test`, versão exata) em `e2e/`, com dois projetos: **telemovel**
+(360×640, o ecrã do RNF-19) e **computador** (1280×800). Cada página passa pela mesma
+verificação (`e2e/apoio.js`): o título `h1` visível, sem deslocamento horizontal
+(`scrollWidth <= innerWidth`) e o menu a abrir e a fechar (botão "Fechar" e Esc). Sem trace,
+vídeo nem capturas, para a password nunca ir parar a um relatório.
+
+| Conjunto | Ficheiros | Onde corre | Comando |
+| --- | --- | --- | --- |
+| `publico` (sem login) | `e2e/publico.spec.js` | CI (job "Testes ponta a ponta em dev", depois do deploy, só na `main` e no serviço web) e no portátil | `npm run e2e:publico` |
+| `sessao` (com login) | `e2e/sessao-passageiro.spec.js`, `e2e/sessao-staff.spec.js` | só no portátil | `npm run e2e:sessao` |
+
+- **`publico`:** início, linhas, uma linha (paragens e horários), uma paragem, uma viagem,
+  perturbações e tipos de bilhete. Navega pelos links, sem IDs fixos. No CI corre num contentor
+  da imagem oficial do Playwright (`mcr.microsoft.com/playwright:v1.65.2-noble`, a mesma versão
+  do `package.json`), com `--network host`, sem o socket do Docker, contra
+  `E2E_URL=http://localhost:8003` (a Web App da metro-dev). No portátil, o `E2E_URL` por omissão
+  é `http://localhost:5173` (`npm run dev` com o Core a correr).
+- **`sessao`:** passageiro (comprar um bilhete Simples, os meus bilhetes e o detalhe com o QR,
+  subscrever e remover, preferências, notificações) e staff (atividade de validação, gestão da
+  rede, ocupação de uma viagem). **Não corre no CI** porque o login exige HTTPS ou `localhost`
+  (Web Crypto do PKCE) e a metro-dev é HTTP por IP. Corre contra o `npm run dev` e o Keycloak
+  local, com os serviços locais (Core, Bilhetes e Notificações) e dois utilizadores de teste
+  (um com o papel `passageiro`, outro com `staff`).
+  Escreve dados: compra um bilhete, cria uma subscrição (e remove-a) e **cria uma paragem de
+  teste** com um ID aleatório (nada se apaga na rede, A-15): só em bases locais.
+
+Variáveis do conjunto `sessao` (nunca no repositório; só no terminal de quem corre):
+
+| Variável | O quê |
+| --- | --- |
+| `E2E_PASSAGEIRO_USER`, `E2E_PASSAGEIRO_PASSWORD` | conta de teste com o papel `passageiro` |
+| `E2E_STAFF_USER`, `E2E_STAFF_PASSWORD` | conta de teste com o papel `staff` |
+| `E2E_URL` | opcional: endereço da Web App (por omissão `http://localhost:5173`) |
+
+Primeira vez no portátil: `npm ci` e `npx playwright install chromium`. Depois, com o
+`npm run dev` a correr (e, no `sessao`, o Keycloak local):
+
+```bash
+npm run e2e:publico
+E2E_PASSAGEIRO_USER=... E2E_PASSAGEIRO_PASSWORD=... E2E_STAFF_USER=... E2E_STAFF_PASSWORD=... npm run e2e:sessao
+```
+
+(Em PowerShell, `$env:E2E_STAFF_USER = '...'`; para a password, `read -s` ou `Read-Host
+-AsSecureString`, nunca na linha de comandos.) Sem uma variável, o teste falha a dizer qual
+falta. O Vitest ignora a pasta `e2e/`. Acrescentar uma página: um teste novo no ficheiro do
+conjunto, com `verificarPagina`.
+
 ## Estrutura
 
 ```
