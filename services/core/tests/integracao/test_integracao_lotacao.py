@@ -47,6 +47,9 @@ class Broker:
     def __init__(self, url):
         self.ligacao = pika.BlockingConnection(pika.URLParameters(url))
         self.canal = self.ligacao.channel()
+        # Com confirmações, o basic_publish só devolve depois de o broker encaminhar a mensagem:
+        # as contagens de `mensagens()` logo a seguir já a incluem (ou, sem fila ligada, não).
+        self.canal.confirm_delivery()
         self.canal.exchange_declare(envelope.EXCHANGE, "topic", durable=True)
         # Os mesmos argumentos do consumidor: se forem diferentes, o broker recusa
         self.canal.queue_declare(lotacao.FILA, durable=True)
@@ -125,6 +128,8 @@ def test_rf41_fila_duravel_ligada_so_a_routing_key_do_bilhete_validado(base, bro
     broker.publicar(_evento(), chave="bilhetes.bilhete.emitido")  # não é para esta fila
     assert broker.mensagens() == 0
     broker.publicar(_evento())
+    # a contagem do broker pode atrasar-se um instante: espera (com limite) e confirma o valor exato
+    _esperar(lambda: broker.mensagens() >= 1, "a mensagem devia chegar à fila")
     assert broker.mensagens() == 1
     # declarar outra vez com durable=True: o broker recusa se a fila não for durável
     broker.canal.queue_declare(lotacao.FILA, durable=True)
