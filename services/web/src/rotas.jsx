@@ -6,6 +6,7 @@ import Layout from './componentes/Layout.jsx'
 import AtividadeValidacao from './paginas/AtividadeValidacao.jsx'
 import Bilhete from './paginas/Bilhete.jsx'
 import Comprar from './paginas/Comprar.jsx'
+import GestaoRede from './paginas/GestaoRede.jsx'
 import Inicio from './paginas/Inicio.jsx'
 import Linha from './paginas/Linha.jsx'
 import Linhas from './paginas/Linhas.jsx'
@@ -38,9 +39,10 @@ export default function RotasApp() {
           <Route path="subscricoes" element={<Subscricoes />} />
           <Route path="notificacoes" element={<Notificacoes />} />
         </Route>
-        {/* Só para o staff (RF-35); o Bilhetes valida sempre o token e o papel */}
+        {/* Só para o staff (RF-35, RF-15 a RF-17); os serviços validam sempre o token e o papel */}
         <Route element={<RotaProtegida papel="staff" />}>
           <Route path="gestao/validacoes" element={<AtividadeValidacao />} />
+          <Route path="gestao/rede" element={<GestaoRede />} />
         </Route>
         <Route path="*" element={<NaoEncontrada />} />
       </Route>

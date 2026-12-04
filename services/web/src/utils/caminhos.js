@@ -28,4 +28,6 @@ export const caminhos = {
   notificacoes: () => '/notificacoes',
   // #88 (só staff)
   atividadeValidacao: () => '/gestao/validacoes',
+  // #94, sessão 2 (só staff)
+  gestaoRede: () => '/gestao/rede',
 }

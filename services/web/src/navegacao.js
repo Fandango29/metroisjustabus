@@ -34,6 +34,7 @@ export const NAVEGACAO = Object.freeze([
     id: 'gestao',
     titulo: 'Gestão',
     entradas: [
+      { para: caminhos.gestaoRede(), texto: 'Gestão da rede', papel: 'staff' },
       { para: caminhos.atividadeValidacao(), texto: 'Atividade de validação', papel: 'staff' },
     ],
   },

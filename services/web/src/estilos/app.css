@@ -875,3 +875,11 @@ fieldset.campo {
 fieldset.campo label {
   display: block;
 }
+
+/* Desativação com confirmação na própria página (#94) */
+.confirmacao {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
