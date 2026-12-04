@@ -1928,6 +1928,90 @@ def desativar_viagem(viagem_id: str):
     return _viagem_do_staff(viagem, horas), True
 
 
+# ---- Leituras do staff para a gestão da rede (RF-15, RF-16, RF-17) ----
+# Ao contrário das consultas públicas, incluem o que está desativado.
+
+
+def listar_paragens_gestao() -> list[dict]:
+    """RF-15: todas as paragens, ativas e inativas, por ID, como {id, nome, ativa}."""
+    url = _url_base_dados()
+    if not url:
+        paragens = list(dados.PARAGENS)
+    else:
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            paragens = ligacao.execute(
+                "SELECT " + _COLUNAS_PARAGEM + " FROM paragens ORDER BY id"
+            ).fetchall()
+    return [
+        {"id": p["id"], "nome": p["nome"], "ativa": p.get("ativa", True)}
+        for p in sorted(paragens, key=lambda p: p["id"])
+    ]
+
+
+def listar_tipos_dia_gestao() -> dict:
+    """RF-17: todos os tipos de dia (por ID) e todas as exceções do calendário (por data)."""
+    url = _url_base_dados()
+    if not url:
+        tipos = [{"id": t["id"], "nome": t["nome"]} for t in dados.TIPOS_DIA]
+        excecoes = [
+            {
+                "data": data,
+                "tipo_dia_id": tipo_dia_id,
+                "descricao": dados.DESCRICOES_EXCECOES.get(data, ""),
+            }
+            for data, tipo_dia_id in dados.CALENDARIO_EXCECOES.items()
+        ]
+    else:
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            tipos = ligacao.execute("SELECT id, nome FROM tipos_dia").fetchall()
+            excecoes = ligacao.execute(
+                "SELECT data, tipo_dia_id, descricao FROM calendario_excecoes"
+            ).fetchall()
+    return {
+        "tipos_dia": sorted(tipos, key=lambda t: t["id"]),
+        "excecoes": sorted(excecoes, key=lambda e: e["data"]),
+    }
+
+
+def listar_viagens_gestao(linha_id: str) -> list[dict]:
+    """RF-17, RF-40: todas as viagens da linha (ativas e inativas, de todos os tipos de dia),
+    pela partida e pelo ID, com as horas em minutos pela ordem. Lança RecursoNaoEncontrado."""
+    url = _url_base_dados()
+    if not url:
+        if not any(linha["id"] == linha_id for linha in dados.LINHAS):
+            raise RecursoNaoEncontrado(LINHA_NAO_ENCONTRADA)
+        viagens = [
+            _viagem_do_staff(v, _horas_da_viagem_em_memoria(v))
+            | {"partida_min": v["partida_min"]}
+            for v in dados.VIAGENS
+            if v["linha_id"] == linha_id
+        ]
+    else:
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            existe = ligacao.execute("SELECT 1 FROM linhas WHERE id = %s", (linha_id,)).fetchone()
+            if existe is None:
+                raise RecursoNaoEncontrado(LINHA_NAO_ENCONTRADA)
+            linhas = ligacao.execute(
+                "SELECT " + _COLUNAS_VIAGEM + " FROM viagens WHERE linha_id = %s", (linha_id,)
+            ).fetchall()
+            horas = ligacao.execute(
+                "SELECT viagem_id, minutos FROM viagem_horas WHERE linha_id = %s"
+                " ORDER BY viagem_id, ordem",
+                (linha_id,),
+            ).fetchall()
+        por_viagem: dict[str, list[int]] = {}
+        for h in horas:
+            por_viagem.setdefault(h["viagem_id"], []).append(h["minutos"])
+        viagens = [
+            _viagem_do_staff(v, por_viagem.get(v["id"], [])) | {"partida_min": v["partida_min"]}
+            for v in linhas
+        ]
+    viagens.sort(key=lambda v: (v["partida_min"], v["id"]))
+    for v in viagens:
+        del v["partida_min"]
+    return viagens
+
+
 # ---- Lotação (RF-41, RF-42, RF-44) ----
 
 _SQL_REGISTAR_EVENTO = (
