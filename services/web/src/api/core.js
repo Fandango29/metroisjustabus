@@ -46,3 +46,11 @@ export function obterProximasPassagens(paragemId, { sinal } = {}) {
 export function obterPerturbacoes({ linha, paragem } = {}, { sinal } = {}) {
   return pedirJson(`${BASE}/perturbacoes`, { parametros: { linha, paragem }, sinal })
 }
+
+/** RF-42 (só staff): {viagem_id, data, capacidade, ocupacao, disponivel, percentagem} */
+export function obterOcupacao(viagemId, data, { sinal } = {}) {
+  return pedirJson(`${BASE}/viagens/${segmento(viagemId)}/ocupacao`, {
+    parametros: { data },
+    sinal,
+  })
+}

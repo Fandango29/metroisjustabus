@@ -166,6 +166,16 @@ export function enviarJson(caminho, corpo, { sinal, cabecalhos } = {}) {
   return pedir(caminho, { metodo: 'POST', corpo, sinal, cabecalhos })
 }
 
+/** PUT de um JSON (#94: as preferências). Igual ao enviarJson, mas substitui o recurso. */
+export function substituirJson(caminho, corpo, { sinal } = {}) {
+  return pedir(caminho, { metodo: 'PUT', corpo, sinal })
+}
+
+/** DELETE (#94: remover uma subscrição). A resposta 204 não tem corpo: dados fica null. */
+export function apagar(caminho, { sinal } = {}) {
+  return pedir(caminho, { metodo: 'DELETE', sinal })
+}
+
 async function pedir(caminho, { metodo, corpo, parametros, sinal, cabecalhos }) {
   const controlo = new AbortController()
   let esgotado = false
@@ -203,6 +213,7 @@ async function pedir(caminho, { metodo, corpo, parametros, sinal, cabecalhos }) 
       const novo = await ateCancelar(sessao.renovar(), controlo.signal)
       if (novo) resposta = await enviar(novo)
     }
+    if (resposta.status === 204) return { estado: 204, dados: null }
     const dados = await lerJson(resposta)
     if (!resposta.ok) throw erroDaResposta(resposta.status, dados)
     if (dados === undefined) throw new ErroApi('servidor')

@@ -6,6 +6,8 @@ import react from '@vitejs/plugin-react'
 const CORE_URL = env.CORE_URL ?? 'http://localhost:8000'
 // Bilhetes para onde o npm run dev encaminha /api/bilhetes/ (o Bilhetes local, por omissão)
 const BILHETES_URL = env.BILHETES_URL ?? 'http://localhost:8001'
+// Notificações para onde o npm run dev encaminha /api/notificacoes/ (o local, por omissão)
+const NOTIFICACOES_URL = env.NOTIFICACOES_URL ?? 'http://localhost:8002'
 // Keycloak do login (RF-50) em npm run dev: o local, por omissão
 const KEYCLOAK_URL = env.KEYCLOAK_URL ?? 'http://localhost:8080'
 
@@ -41,6 +43,11 @@ export default defineConfig({
         target: BILHETES_URL,
         changeOrigin: true,
         rewrite: (caminho) => caminho.replace(/^\/api\/bilhetes/, ''),
+      },
+      '/api/notificacoes/': {
+        target: NOTIFICACOES_URL,
+        changeOrigin: true,
+        rewrite: (caminho) => caminho.replace(/^\/api\/notificacoes/, ''),
       },
     },
   },

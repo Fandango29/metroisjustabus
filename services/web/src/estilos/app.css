@@ -851,3 +851,27 @@ a.botao {
     content: none;
   }
 }
+
+/* Barra de ocupação (#94): o valor também vem sempre em texto, nunca só em cor */
+.barra {
+  height: 0.9rem;
+  overflow: hidden;
+  background: var(--neutro-fundo);
+  border: 1px solid var(--borda-campo);
+  border-radius: var(--raio-controlo);
+}
+
+.barra-preenchimento {
+  height: 100%;
+  background: var(--cor-primaria);
+}
+
+fieldset.campo {
+  min-width: 0;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-controlo);
+}
+
+fieldset.campo label {
+  display: block;
+}

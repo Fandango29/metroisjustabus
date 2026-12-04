@@ -25,7 +25,7 @@ describe('#70: grupos e entradas do menu por sessão', () => {
     expect(resumo(sessao('autenticado', ['passageiro']))).toEqual({
       Viajar: VIAJAR,
       Bilhetes: ['Bilhetes e preços', 'Os meus bilhetes'],
-      Conta: ['Sair'],
+      Conta: ['As minhas subscrições', 'Notificações', 'Sair'],
     })
   })
 
@@ -43,7 +43,7 @@ describe('#70: grupos e entradas do menu por sessão', () => {
       Viajar: VIAJAR,
       Bilhetes: ['Bilhetes e preços', 'Os meus bilhetes'],
       Gestão: ['Atividade de validação'],
-      Conta: ['Sair'],
+      Conta: ['As minhas subscrições', 'Notificações', 'Sair'],
     })
   })
 

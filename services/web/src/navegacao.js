@@ -41,6 +41,8 @@ export const NAVEGACAO = Object.freeze([
     id: 'conta',
     titulo: 'Conta',
     entradas: [
+      { para: caminhos.subscricoes(), texto: 'As minhas subscrições', papel: 'passageiro' },
+      { para: caminhos.notificacoes(), texto: 'Notificações', papel: 'passageiro' },
       { acao: 'entrar', texto: 'Entrar', estado: 'visitante' },
       { acao: 'criarConta', texto: 'Criar conta', estado: 'visitante' },
       { acao: 'sair', texto: 'Sair', estado: 'autenticado' },
