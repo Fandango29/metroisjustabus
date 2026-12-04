@@ -8,6 +8,7 @@
 #
 # Idempotente: se os URLs já são os certos (p. ex. no primeiro arranque, com o realm acabado de
 # importar), não escreve nada. No fim confirma e falha se não ficarem iguais.
+# O kcadm só mostra o conteúdo de "attributes" com a lista de chaves: attributes(<chave>); só com "attributes" devolve {}.
 # Nunca se lê "clients" sem --fields: o cliente "validador" traz o segredo.
 #
 # Uso: ./urls-cliente-web.sh --url-publico https://10.17.0.204 [--pasta ~/metroisjustabus-prod]
@@ -77,7 +78,7 @@ ID_WEB=$(kc get clients -r metroisjustabus -q clientId=web --fields id --format 
 # Só os campos pedidos; devolve 0 se já são os certos
 estao_certos() {
     local atual
-    atual=$(kc get "clients/${ID_WEB}" -r metroisjustabus --fields redirectUris,webOrigins,attributes |
+    atual=$(kc get "clients/${ID_WEB}" -r metroisjustabus --fields "redirectUris,webOrigins,attributes(post.logout.redirect.uris)" |
         tr -d '\r') || return 2
     jq -e --arg url "$URL_PUBLICO" '
         .redirectUris == [$url + "/*"]
