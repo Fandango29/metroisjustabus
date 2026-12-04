@@ -31,7 +31,7 @@
 #   ./bluegreen.sh --servico <serviço> --rollback --quem <conta>
 #   ./bluegreen.sh --gerar-inicial
 # Opções comuns:
-#   [--pasta ~/metroisjustabus-prod] [--ficheiro-env <pasta>/.env] [--url-local http://localhost]
+#   [--pasta ~/metroisjustabus-prod] [--ficheiro-env <pasta>/.env] [--url-local http://127.0.0.1:8080]
 #   [--tentativas <n>] [--intervalo <segundos>] [--espera <segundos>]
 #   [--registo ghcr.io/fandango29/metroisjustabus] [--imagem-local] [--migrar <migrar.sh>]
 #   [--projeto <nome do projeto compose>] [--compose-extra <ficheiro compose>] (só nos testes)
@@ -60,7 +60,7 @@ SIMULAR_FALHA=false
 IMAGEM_LOCAL=false
 PASTA="${HOME}/metroisjustabus-prod"
 FICHEIRO_ENV=""
-URL_LOCAL="http://localhost"
+URL_LOCAL="http://127.0.0.1:8080"
 TENTATIVAS=20
 INTERVALO_SEGUNDOS=3
 ESPERA_SEGUNDOS=180
@@ -134,7 +134,7 @@ if [[ "$ACAO" != gerar_inicial ]]; then
     FICHEIRO_ENV="${FICHEIRO_ENV:-${PASTA}/.env}"
     [[ "$FICHEIRO_ENV" == /* ]] || erro "O ficheiro de ambiente tem de ser um caminho absoluto: '${FICHEIRO_ENV}'."
     [[ "$URL_LOCAL" =~ ^https?://[^/[:space:]]+$ ]] ||
-        erro "URL local inválido: '${URL_LOCAL}' (p. ex. http://localhost, sem barra final)."
+        erro "URL local inválido: '${URL_LOCAL}' (p. ex. http://127.0.0.1:8080, sem barra final)."
     for valor in "$TENTATIVAS" "$INTERVALO_SEGUNDOS" "$ESPERA_SEGUNDOS" "$OBSERVAR_SEGUNDOS"; do
         e_inteiro "$valor" || erro "Valor numérico inválido: '${valor}'."
     done

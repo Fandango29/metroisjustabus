@@ -28,7 +28,7 @@ on:
       url_publico:
         description: "URL público, sem barra final"
         type: string
-        default: http://10.17.0.186
+        default: https://10.17.0.204
 
 permissions:
   contents: read
