@@ -22,7 +22,7 @@ export class ErroApi extends Error {
    * @param {'nao_encontrado' | 'invalido' | 'nao_autenticado' | 'sem_permissao' |
    *   'pagamento_recusado' | 'conflito' | 'rede' | 'tempo' | 'servidor'} tipo
    *   (pagamento_recusado é o 402 e conflito o 409; os outros 4xx, como o 400, dão servidor)
-   * @param {string | null} mensagem frase do serviço que se pode mostrar (só 404 e 422)
+   * @param {string | null} mensagem frase do serviço que se pode mostrar (404 e 422; o 409 só se o pedido a pedir)
    */
   constructor(tipo, mensagem = null) {
     super(`Erro no pedido à API: ${tipo}`)
@@ -114,7 +114,7 @@ async function lerJson(resposta) {
   }
 }
 
-function erroDaResposta(estado, corpo) {
+function erroDaResposta(estado, corpo, fraseNoConflito = false) {
   const detalhe =
     typeof corpo?.detail === 'string' && corpo.detail.length <= TAMANHO_MAXIMO_DETALHE
       ? corpo.detail
@@ -125,7 +125,8 @@ function erroDaResposta(estado, corpo) {
   if (estado === 403) return new ErroApi('sem_permissao')
   // #61: a compra de um bilhete (A-10, RF-21, RF-23); a página decide o que mostrar
   if (estado === 402) return new ErroApi('pagamento_recusado')
-  if (estado === 409) return new ErroApi('conflito')
+  // #94: na gestão da rede, o pedido pede a frase do Core no 409 (p. ex. "a linha tem viagens")
+  if (estado === 409) return new ErroApi('conflito', fraseNoConflito ? detalhe : null)
   return new ErroApi('servidor')
 }
 
@@ -162,13 +163,18 @@ export async function pedirJson(caminho, { parametros, sinal, cabecalhos } = {})
  * @param {object} [opcoes] {sinal, cabecalhos}, como no pedirJson
  * @returns {Promise<{estado: number, dados: any}>}
  */
-export function enviarJson(caminho, corpo, { sinal, cabecalhos } = {}) {
-  return pedir(caminho, { metodo: 'POST', corpo, sinal, cabecalhos })
+export function enviarJson(caminho, corpo, { sinal, cabecalhos, fraseNoConflito } = {}) {
+  return pedir(caminho, { metodo: 'POST', corpo, sinal, cabecalhos, fraseNoConflito })
 }
 
 /** PUT de um JSON (#94: as preferências). Igual ao enviarJson, mas substitui o recurso. */
-export function substituirJson(caminho, corpo, { sinal } = {}) {
-  return pedir(caminho, { metodo: 'PUT', corpo, sinal })
+export function substituirJson(caminho, corpo, { sinal, fraseNoConflito } = {}) {
+  return pedir(caminho, { metodo: 'PUT', corpo, sinal, fraseNoConflito })
+}
+
+/** PATCH de um JSON (#94: a gestão da rede). Igual ao enviarJson, mas altera parte do recurso. */
+export function alterarJson(caminho, corpo, { sinal, fraseNoConflito } = {}) {
+  return pedir(caminho, { metodo: 'PATCH', corpo, sinal, fraseNoConflito })
 }
 
 /** DELETE (#94: remover uma subscrição). A resposta 204 não tem corpo: dados fica null. */
@@ -176,7 +182,7 @@ export function apagar(caminho, { sinal } = {}) {
   return pedir(caminho, { metodo: 'DELETE', sinal })
 }
 
-async function pedir(caminho, { metodo, corpo, parametros, sinal, cabecalhos }) {
+async function pedir(caminho, { metodo, corpo, parametros, sinal, cabecalhos, fraseNoConflito }) {
   const controlo = new AbortController()
   let esgotado = false
   const temporizador = setTimeout(() => {
@@ -215,7 +221,7 @@ async function pedir(caminho, { metodo, corpo, parametros, sinal, cabecalhos }) 
     }
     if (resposta.status === 204) return { estado: 204, dados: null }
     const dados = await lerJson(resposta)
-    if (!resposta.ok) throw erroDaResposta(resposta.status, dados)
+    if (!resposta.ok) throw erroDaResposta(resposta.status, dados, fraseNoConflito)
     if (dados === undefined) throw new ErroApi('servidor')
     return { estado: resposta.status, dados }
   } catch (erro) {

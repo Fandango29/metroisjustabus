@@ -57,7 +57,11 @@ export function simularApi(respostas) {
       cache: opcoes.cache,
     })
     const caminho = url.split('?')[0]
-    const chave = Object.hasOwn(respostas, url) ? url : caminho
+    // A chave pode levar o método ("POST /api/core/paragens") quando o mesmo caminho serve vários
+    const metodo = opcoes.method ?? 'GET'
+    const chave =
+      [`${metodo} ${url}`, `${metodo} ${caminho}`, url].find((c) => Object.hasOwn(respostas, c)) ??
+      caminho
     if (!Object.hasOwn(respostas, chave)) {
       inesperados.push(url)
       throw new TypeError('Failed to fetch')

@@ -3,6 +3,8 @@ export function mensagemDeErro(erro) {
   switch (erro?.tipo) {
     case 'invalido':
       return erro.mensagem ? `${erro.mensagem}.` : 'Os dados não são válidos.'
+    case 'conflito':
+      return erro.mensagem ? `${erro.mensagem}.` : 'O pedido choca com o estado atual. Atualize a página.'
     case 'nao_autenticado':
       return 'A sessão terminou. Use "Entrar" para continuar.'
     case 'sem_permissao':

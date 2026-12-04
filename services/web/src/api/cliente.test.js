@@ -260,6 +260,15 @@ describe('cliente da API: POST (#61)', () => {
     expect(erro.mensagem).toBeNull()
   })
 
+  it('#94: com fraseNoConflito, o 409 traz a frase do Core', async () => {
+    simularApi({ '/api/core/viagens': falha(409, { detail: 'Já existe uma viagem com este ID' }) })
+
+    const erro = await erroDe(enviarJson('/api/core/viagens', {}, { fraseNoConflito: true }))
+
+    expect(erro.tipo).toBe('conflito')
+    expect(erro.mensagem).toBe('Já existe uma viagem com este ID')
+  })
+
   it('400 dá servidor (um erro nosso, sem detalhes técnicos)', async () => {
     simularApi({ '/api/bilhetes/bilhetes': falha(400, { detail: 'Falta o cabeçalho' }) })
 
