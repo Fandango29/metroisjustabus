@@ -303,9 +303,9 @@ for ficheiro in "${ORIGEM}/nginx/"*.conf; do
     [[ "$(basename "$ficheiro")" == destinos.conf ]] || cp -f "$ficheiro" "${PASTA}/nginx/"
 done
 cp -f "${ORIGEM}/nginx/conf.d/"* "${PASTA}/nginx/conf.d/"
-# Sem https:// não há certificados: o https.conf não se carrega (o nginx não arrancava)
+# Sem https:// não há certificados: o metro_https.conf não se carrega (o nginx não arrancava)
 if [[ "$URL_PUBLICO" != https://* ]]; then
-    rm -f "${PASTA}/nginx/conf.d/https.conf"
+    rm -f "${PASTA}/nginx/conf.d/metro_https.conf"
 fi
 # Esquema das bases: uma só fonte, a de dev. Todos são aplicados pelo migrar.sh (passo 7).
 cp -f "${ORIGEM_DEV}/init-db/"*.sql "${PASTA}/init-db/"

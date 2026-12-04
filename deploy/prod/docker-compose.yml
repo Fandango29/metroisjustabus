@@ -51,7 +51,7 @@ services:
     # qualquer UID com o grupo 0. Escrito no .env pelo arrancar.sh (#106).
     user: "${NGINX_USER:?}"
     ports:
-      # 443 -> 8443: as rotas em HTTPS (conf.d/https.conf)
+      # 443 -> 8443: as rotas em HTTPS (conf.d/metro_https.conf)
       - "443:8443"
       # 80 -> 8081: /health em HTTP e redirecionamento 301 para HTTPS (conf.d/metro.conf)
       - "80:8081"

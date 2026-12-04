@@ -79,7 +79,7 @@ No fim, os 4 serviços estão em `d477bf2`, todos na cor green. Fonte: `historic
 
 ## 7.3 Configuração e segredos (RNF-10)
 
-**Configuração em código.** Tudo o que define os ambientes está no repositório e chega às VMs pelo checkout do runner: os dois compose, o nginx de produção (`destinos-bluegreen.conf`, `rotas.conf`, `metro.conf` e o `https.conf`, o HTTPS com certificado de uma autoridade própria), o realm do Keycloak (`deploy/dev/keycloak/`, usado nos dois ambientes; o `arrancar.sh` troca os URLs do cliente `web`), o Prometheus, as regras de alerta e os seus testes, e o provisioning e o painel do Grafana. Fonte: `deploy/prod/README.md`, "Ficheiros"; `deploy/dev/README.md`, "Prometheus e Grafana".
+**Configuração em código.** Tudo o que define os ambientes está no repositório e chega às VMs pelo checkout do runner: os dois compose, o nginx de produção (`destinos-bluegreen.conf`, `rotas.conf`, `metro.conf` e o `metro_https.conf`, o HTTPS com certificado de uma autoridade própria), o realm do Keycloak (`deploy/dev/keycloak/`, usado nos dois ambientes; o `arrancar.sh` troca os URLs do cliente `web`), o Prometheus, as regras de alerta e os seus testes, e o provisioning e o painel do Grafana. Fonte: `deploy/prod/README.md`, "Ficheiros"; `deploy/dev/README.md`, "Prometheus e Grafana".
 
 **Segredos.** Só os nomes; os valores existem só nos GitHub Secrets e no `.env` de cada VM.
 

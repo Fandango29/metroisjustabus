@@ -55,7 +55,7 @@ Em todos os pedidos, o nginx passa `X-Forwarded-For`, `-Proto`, `-Host` e `-Port
 | `nginx/rotas.conf` | As rotas, partilhadas pelo HTTP e pelo HTTPS |
 | `nginx/proxy-comum.conf` | Cabeçalhos passados aos serviços |
 | `nginx/conf.d/metro.conf` | Servidores HTTP (8081: `/health` e redirecionamento; 8080: rotas só por dentro), ID de correlação e logs em JSON |
-| `nginx/conf.d/https.conf` | Servidor HTTPS (8443). O `arrancar.sh` só o copia com `URL_PUBLICO` em `https://` |
+| `nginx/conf.d/metro_https.conf` | Servidor HTTPS (8443). O `arrancar.sh` só o copia com `URL_PUBLICO` em `https://` |
 | `urls-cliente-web.sh` | Põe os URLs do cliente `web` do Keycloak iguais ao `URL_PUBLICO` (chamado pelo `arrancar.sh` em todos os arranques) |
 | `../../.github/workflows/arranque-prod.yml` | Workflow que corre o `arrancar.sh` na metro-prod com os segredos `PROD_*` |
 | `../../.github/workflows/promover-prod.yml` | Workflow que confirma o SHA e corre o `preparar-migracoes.sh` e o `bluegreen.sh` na metro-prod (sem segredos `PROD_*`) |
@@ -396,7 +396,7 @@ ssh <utilizador do runner>@10.17.0.204 'chmod 600 ~/metroisjustabus-prod/certs/p
 
 Com o utilizador do runner: é o dono da chave e, por isso, o UID com que o nginx corre. O `arrancar.sh` lê-o (`stat -c %u`) e escreve `NGINX_USER=<uid>:0` no `.env`; a imagem `nginx-unprivileged` serve para qualquer UID com o grupo 0. Assim a chave fica `600` do utilizador do runner, sem `chown` nem leitura por mais ninguém. Depois, apaga-se o `metro-prod.key` do portátil ou guarda-se só lá (nunca no repositório nem na nuvem). O certificado do mkcert só tem o certificado final; chega como `fullchain.pem`, porque a autoridade o assina diretamente.
 
-Com `url_publico` em `https://`, o `arrancar.sh` recusa, antes de mexer em nada, se faltar o `fullchain.pem` ou o `privkey.pem`, se a chave não for `600`, se for do root ou se a pasta `certs` estiver dentro do checkout (as mensagens só têm o caminho). Com `http://` não exige certificados, não carrega o `https.conf` e usa o utilizador `101:0` (só para os testes: a porta 80 da VM continua a redirecionar para um HTTPS que não existe).
+Com `url_publico` em `https://`, o `arrancar.sh` recusa, antes de mexer em nada, se faltar o `fullchain.pem` ou o `privkey.pem`, se a chave não for `600`, se for do root ou se a pasta `certs` estiver dentro do checkout (as mensagens só têm o caminho). Com `http://` não exige certificados, não carrega o `metro_https.conf` e usa o utilizador `101:0` (só para os testes: a porta 80 da VM continua a redirecionar para um HTTPS que não existe).
 
 ### Ativar
 
@@ -418,7 +418,7 @@ O certificado do mkcert dura cerca de 2 anos e 3 meses; a autoridade, 10 anos. S
 
 ### Limitação
 
-Só os computadores com o `rootCA.pem` instalado confiam no site. Nos outros, o browser mostra um aviso e o login não deve ser feito (não se ensina a aceitar o aviso). Sem HSTS enquanto o certificado for o do mkcert: um HSTS de um ano prendia os browsers do grupo a este certificado quando o DEI entregasse o nome. Quando o DEI entregar o nome e um certificado público: trocar os ficheiros em `certs/`, correr o arranque com `url_publico=https://metroisjustabus.dei.uc.pt`, repor o `Strict-Transport-Security` no `https.conf` e remover a autoridade dos computadores.
+Só os computadores com o `rootCA.pem` instalado confiam no site. Nos outros, o browser mostra um aviso e o login não deve ser feito (não se ensina a aceitar o aviso). Sem HSTS enquanto o certificado for o do mkcert: um HSTS de um ano prendia os browsers do grupo a este certificado quando o DEI entregasse o nome. Quando o DEI entregar o nome e um certificado público: trocar os ficheiros em `certs/`, correr o arranque com `url_publico=https://metroisjustabus.dei.uc.pt`, repor o `Strict-Transport-Security` no `metro_https.conf` e remover a autoridade dos computadores.
 
 ## Blue-green (RNF-16)
 

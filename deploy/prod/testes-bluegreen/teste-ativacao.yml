@@ -5,7 +5,7 @@
 #
 # - label metro.testes=<ATIVACAO_ETIQUETA> em tudo o que a prova cria (a limpeza usa-a);
 # - o nginx só em 127.0.0.1, em portas escolhidas pelo Docker (nada fica exposto para fora): 8080
-#   (rotas em HTTP), 8081 (redirecionamento) e 8443 (HTTPS, só com https.conf; caso f, #106);
+#   (rotas em HTTP), 8081 (redirecionamento) e 8443 (HTTPS, só com metro_https.conf; caso f, #106);
 # - as bases mantêm os volumes com nome, como na produção: na ativação, o core-db e o bilhetes-db
 #   são recriados e os dados têm de sobreviver (num tmpfs perdiam-se). Os volumes são do projeto
 #   de teste, têm a label e saem com o "down -v -p" da prova. O initdb.d não é tocado aqui: o
