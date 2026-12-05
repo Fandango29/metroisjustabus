@@ -2,7 +2,7 @@
 
 > Responsável: Diogo. O enunciado pede: contentores, configuração da infraestrutura, estratégia de deploy, gestão de configuração e segredos, dados persistentes, monitorização, logs e mecanismos de diagnóstico de falhas.
 
-O sistema corre em dois ambientes separados, cada um numa VM do DEI com o seu runner, e tudo corre em contentores com a configuração no repositório. Os segredos estão só nos GitHub Secrets e num `.env` com permissões `600` escrito pelos scripts de deploy. Em dev, o esquema das bases é migrado com registo e checksums, e há métricas, um alerta e logs em JSON com o ID de correlação. Desde 02/12, a produção usa o blue-green: a versão nova sobe ao lado da que está a servir, só recebe tráfego depois de verificada, e há rollback automático e manual. As migrações do esquema também são automáticas. Os quatro serviços já foram promovidos assim para a versão final. Falta ligar à produção o HTTPS e a observabilidade, que esperam pela resposta do DEI (IP público, DNS e certificado). As limitações estão em 7.6.
+O sistema corre em dois ambientes separados, cada um numa VM do DEI com o seu runner, e tudo corre em contentores com a configuração no repositório. Os segredos estão só nos GitHub Secrets e num `.env` com permissões `600` escrito pelos scripts de deploy. Em dev, o esquema das bases é migrado com registo e checksums, e há métricas, um alerta e logs em JSON com o ID de correlação. Desde 02/12, a produção usa o blue-green: a versão nova sobe ao lado da que está a servir, só recebe tráfego depois de verificada, e há rollback automático e manual. As migrações do esquema também são automáticas. Os quatro serviços já foram promovidos assim para a versão final. O HTTPS está ligado na produção desde 05/12, com um certificado de uma autoridade própria (7.6.1), porque o DEI não respondeu aos pedidos. A observabilidade em produção fica como melhoria futura (só há `/metrics` e logs em JSON). As limitações estão em 7.6.
 
 ## 7.1 Contentores e infraestrutura
 
@@ -132,7 +132,7 @@ O `03-linhas-ativas` do Core nunca tinha sido aplicado em produção. A deteçã
 - **Antes da ativação, manual:** um `pg_dump` das 4 bases de produção. Fonte: PR #84, "Como foi feito".
 - **Em dev:** um `pg_dump` manual das bases antes do PR #80. Fonte: corpo do PR #80, "Depois do merge".
 
-[a completar pelo Diogo: cópias de segurança das bases de produção (há snapshots das VMs pelo DEI?), depois da resposta do DEI]
+O DEI não respondeu sobre cópias das VMs, por isso não há snapshots das VMs. O que existe são as cópias das bases feitas pelo grupo antes de cada alteração de esquema em produção (em `~/backups`, pasta `700` e ficheiros `600`) e as cópias automáticas `copias/antes-ativacao-*` do `arrancar.sh`.
 
 **Avisos contra a perda de dados.** Os dois READMEs proíbem o `docker compose down -v`, que apaga os volumes: em dev, as bases; em produção, também as contas dos passageiros. Fonte: `deploy/dev/README.md`, "Volume criado com outra password"; `deploy/prod/README.md`, "Se a VM reiniciar".
 
@@ -154,7 +154,7 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 
 **Alerta `TaxaDeErros5xxAlta`.** Dispara quando mais de 5% das respostas de um serviço são 5xx durante 5 minutos seguidos, só com pelo menos 1 pedido por minuto. Os testes do `promtool` provam 4 casos: dispara com 10%; não dispara com 1%, com um pico de 3 minutos nem com tráfego quase nulo. Correm na pipeline (6.2, gate 2). Não há Alertmanager: o alerta vê-se no Prometheus e no Grafana. Fonte: `deploy/dev/README.md`, "Alerta `TaxaDeErros5xxAlta`".
 
-[a completar pelo Diogo: Prometheus e Grafana em produção, depois da resposta do DEI]
+**Em produção.** O Prometheus e o Grafana ficaram só em dev, com o alerta `TaxaDeErros5xxAlta`. Em produção, a observação faz-se pelos `/metrics` e pelos logs em JSON. Pô-los em produção fica como melhoria futura.
 
 **Diagnóstico de falhas.**
 
@@ -170,7 +170,7 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 
 | Limitação | Fonte |
 | --- | --- |
-| HTTPS com autoridade própria (mkcert), só nos computadores do grupo com o `rootCA.pem` instalado; sem IP público nem DNS: o acesso à produção é só pela rede privada do DEI. O certificado do DEI substitui-o quando chegar | `deploy/prod/README.md`, topo, "Ativar o HTTPS" e "Riscos aceites" |
+| HTTPS com autoridade própria (mkcert, plano B da #106, o DEI não respondeu), só nos computadores do grupo com o `rootCA.pem` instalado; sem IP público nem DNS: o acesso à produção é só pela rede privada do DEI. O certificado do DEI substitui-o se chegar. Ver 7.6.1 | `deploy/prod/README.md`, topo, "Ativar o HTTPS" e "Riscos aceites" |
 | A prova do blue-green com tráfego contínuo cobre só o Core. Em produção, os 4 serviços já fizeram a troca, mas sem essa medição | `deploy/prod/BLUEGREEN.md`, "Limitação"; 7.2 |
 | Cópias de segurança: sem mecanismo periódico; só as cópias automáticas da ativação e os pg_dump manuais | 7.4 |
 | Issue #58 (aberta): no nginx de produção, um `%2F` num ID passa a separar segmentos | `gh issue view 58` |
@@ -182,6 +182,26 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 | Segredos de produção sem environment protegido (plano Free) | `deploy/prod/README.md`, "Riscos aceites" |
 | Rotação de passwords manual | `deploy/prod/README.md`, "Passwords: o que acontece quando mudam" |
 
-[a completar pelo Diogo: IP público fixo e DNS, depois da resposta do DEI]
+### 7.6.1 HTTPS: o plano B (#106)
 
-[a completar pelo Diogo: HTTPS ativado (data, certificado, issuer https), depois da resposta do DEI]
+**Porquê o plano B.** O DEI não respondeu aos pedidos de certificado e de DNS: o helpdesk só reencaminhou o pedido, sem resposta. Por isso a produção não tem IP público nem DNS, e seguiu-se o plano B (#106): um certificado de uma autoridade própria.
+
+**Certificado.** A autoridade foi criada com o mkcert no portátil do Diogo, e a chave da autoridade nunca sai de lá. O certificado cobre `10.17.0.204` e `metroisjustabus.dei.uc.pt` e foi emitido a 04/12/2026 às 15:43:49 UTC e é válido até 04/03/2029 às 15:43:49 UTC. No servidor ficam `fullchain.pem` (644), `privkey.pem` (600) e `rootCA.pem` (644).
+
+**nginx.** A porta 443 serve as rotas; a 80 redireciona com 301 para HTTPS; a 8080 só está em `127.0.0.1` da VM, para as verificações internas. O nginx corre com o UID do dono da chave privada. Não há HSTS enquanto o certificado for de uma autoridade privada.
+
+**Keycloak e serviços.** O `url_publico` é `https://10.17.0.204`. Em cada arranque, o `urls-cliente-web.sh` atualiza os redirect URIs do cliente `web` no Keycloak (idempotente). Uma correção encontrada pelo caminho: o `CORE_URL` das Notificações passou a `http://nginx:8080/api/core`.
+
+**Ativação.** A primeira ativação do HTTPS recria o nginx uma vez: cerca de 2,5 s sem serviço, medido.
+
+**Limitações.** Os browsers só confiam no site depois de instalada a autoridade: o Chrome e o Edge sim; o Firefox não, porque tem o seu próprio repositório de certificados. O `curl` do Windows precisa de `--ssl-no-revoke`. Sem IP público nem DNS, o acesso continua só pela rede privada do DEI. Fonte: `deploy/prod/README.md`, "Ativar o HTTPS".
+
+**Operação a 05/12.**
+
+| Operação | Run | Resultado |
+| --- | --- | --- |
+| Arranque da produção com HTTPS | 47510617778 | 10:40:59 → 10:42:20 UTC, 1 min 21 s, sucesso |
+| Promoção do Core para `47237e2` | 47539738781 | 16:03:16 → 16:04:25 UTC, 1 min 9 s, sucesso |
+| Promoção da Web App para `47237e2` | 47539874201 | 16:04:42 → 16:05:54 UTC, 1 min 12 s, sucesso |
+
+As promoções foram verificadas com o `/version`, com 200 na pesquisa e com 401 no histórico de perturbações sem login. Fonte: os runs e o `historico-promocoes.jsonl` da metro-prod.

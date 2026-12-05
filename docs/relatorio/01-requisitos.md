@@ -81,6 +81,39 @@ Foram identificadas 22 ambiguidades ou lacunas, cada uma com um pressuposto prop
 | A-04 | Só há validação à entrada, por isso não se sabe quando o passageiro sai | A ocupação é estimada pelas entradas e reposta a zero no fim da viagem; limitação documentada |
 | A-13 | "Quando algo relevante muda" não é definido | Notificam-se perturbações (criadas, alteradas, encerradas), viagens canceladas e alterações de horário; a lotação não gera notificações |
 
+**Pressupostos novos, acrescentados durante a implementação.** A especificação da M1 tem A-01 a A-22. Os seguintes surgiram depois, nas issues indicadas, e seguem a numeração.
+
+| ID | Pressuposto adotado | Origem |
+| --- | --- | --- |
+| A-23 | Uma perturbação de âmbito `periodo` é a rede inteira durante esse período (sem `elemento_id`). Ver 2.6.2 | #11, PR #18 e PR #49 |
+| A-24 | A sequência das paragens de uma linha só se substitui enquanto a linha não tiver viagens (ativas ou inativas); com viagens, dá 409. Um percurso novo é uma linha nova e a antiga desativa-se (P-a no CLAUDE.md) | #91 |
+| A-25 | Desativar uma paragem que está na sequência de uma linha ativa dá 409. Um fecho temporário regista-se como perturbação (P-b no CLAUDE.md) | #91 |
+| A-26 | Uma perturbação numa linha chega às subscrições da linha e às das viagens dessa linha que circulam hoje | #96 |
+| A-27 | Uma perturbação de âmbito `periodo` notifica todos os passageiros com pelo menos uma subscrição ativa, uma vez cada um, segundo as preferências | #96 |
+| A-28 | Os eventos publicados antes de a fila das notificações existir não chegam (o relay não declara filas) | #96 |
+| A-29 | A ocupação de uma viagem é uma estimativa a partir das validações (só há validação à entrada, A-04): a percentagem pode passar de 100. O nível de lotação para o passageiro (RF-43) está fora do âmbito | #93 |
+| A-30 | Validade dos bilhetes: nos bilhetes com viagens começa na compra; nos passes, na primeira validação (diário 24 h reais, mensal até às 00:00 do dia 1 do mês seguinte, em Lisboa); um passe nunca validado não expira | #27 |
+| A-31 | Janela do instante de uma validação: entre 24 h antes e 5 min depois da receção (limites incluídos); fora dela, 422 | #86 |
+| A-32 | Precedência da revalidação (precisa A-03): se o bilhete já foi validado com sucesso na mesma viagem e data, a nova validação é aceite como revalidação, sem consumir viagem. Vem antes do esgotado e do expirado | #86 |
+| A-33 | O histórico de perturbações (RF-14) mostra as "passadas" como o complemento do RF-12: as encerradas e também as que passaram o fim previsto sem serem encerradas | #113, PR #114 |
+| A-34 | A pesquisa pública de paragens só mostra as ativas (A-15); a de linhas, como o RF-01, mostra todas | #113, PR #114 |
+| A-21 (nota) | Os limites do RNF-07 (p95 500 ms, 50 utilizadores) e do RNF-08 (p95 300 ms) são propostas da especificação, não confirmadas pelo docente. | #117, PR #118 |
+
+Os pressupostos da especificação que o código aplica (A-03, A-07, A-08, A-10, A-11, A-15, A-17, A-18, A-19, A-20) estão na secção 5 da especificação da M1. Em resumo:
+
+| ID | Pressuposto da especificação |
+| --- | --- |
+| A-03 | A segunda validação do mesmo bilhete na mesma viagem é aceite, sem consumir nova viagem nem aumentar a ocupação |
+| A-07 | Tipos de dia: útil, sábado, domingo/feriado, mais um calendário de exceções (por exemplo, feriados) |
+| A-08 | Desvio = lista de paragens não servidas, com paragens alternativas opcionais e descrição livre |
+| A-10 | Pagamento simulado, sempre aprovado (com opção de forçar falha para testes) |
+| A-11 | Bilhete identificado por código único (QR); um simulador envia validações por API |
+| A-15 | Os elementos são desativados, nunca apagados; os subscritores são notificados e a subscrição fica marcada como inativa |
+| A-17 | Fuso Europe/Lisbon; as viagens depois da meia-noite pertencem ao dia de serviço anterior (ex.: 24:30) |
+| A-18 | Dois papéis: `staff` (operação e bilhetes) e `administrador` (gere contas de staff) |
+| A-19 | Aplica-se o RGPD: dados mínimos (nome, email); o passageiro pode apagar a conta |
+| A-20 | As recusas ficam num registo separado, só para métricas e auditoria; não contam como validações |
+
 ## 1.7 Conflitos e alterações aos requisitos durante o projeto
 
 **Conflitos identificados.** O enunciado pede que só as validações aceites sejam registadas, mas o staff quer consultar a "atividade de validação". O pressuposto A-20 resolve-o: as recusas ficam num registo separado, só para métricas e auditoria, e não contam como validações.

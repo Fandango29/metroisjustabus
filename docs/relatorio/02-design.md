@@ -468,7 +468,7 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Porquê.** O âmbito `periodo` foi "interpretado como "toda a rede durante esse período" (a greve de exemplo). A confirmar no grupo, e a registar como pressuposto novo na parte 1 do relatório" (PR #18). O PR #49 chama-lhe A-23.
 
-**Estado.** O pressuposto foi seguido em toda a implementação (RF-08 e RF-12). Ainda só aparece no PR #49: a especificação da M1 e a parte 1 têm 22 pressupostos (A-01 a A-22), por isso falta registá-lo como A-23 na secção 1.7.
+**Estado.** O pressuposto foi seguido em toda a implementação (RF-08 e RF-12). Ainda só aparece no PR #49: a especificação da M1 e a parte 1 têm 22 pressupostos (A-01 a A-22), por isso foi registado como A-23 na secção 1.6 (tabela de pressupostos novos).
 
 ### 2.6.3 A perturbação conta no instante de partida da viagem
 
