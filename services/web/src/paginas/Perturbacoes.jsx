@@ -9,18 +9,14 @@ import {
   obterParagensDaLinha,
   obterPerturbacoes,
 } from '../api/core.js'
+import AmbitoPerturbacao from '../componentes/AmbitoPerturbacao.jsx'
 import { ResultadoPedido } from '../componentes/Estados.jsx'
 import { EstadoPerturbacao } from '../componentes/Etiquetas.jsx'
 import { usePedido } from '../hooks/usePedido.js'
 import { caminhos } from '../utils/caminhos.js'
 import { dataHoraDeInstante } from '../utils/horas.js'
+import { TIPOS_PERTURBACAO } from '../utils/perturbacoes.js'
 
-const TIPOS = {
-  atraso: 'Atraso',
-  cancelamento: 'Cancelamento',
-  desvio: 'Desvio',
-  outro: 'Outra perturbação',
-}
 
 export default function Perturbacoes() {
   const [query, setQuery] = useSearchParams()
@@ -136,28 +132,11 @@ export default function Perturbacoes() {
   )
 }
 
-function Ambito({ ambito, elementoId, nomesDasLinhas }) {
-  if (ambito === 'periodo' || !elementoId) return 'Toda a rede'
-  if (ambito === 'linha') {
-    const nome = nomesDasLinhas[elementoId]
-    return (
-      <Link to={caminhos.linha(elementoId)}>
-        Linha {elementoId}
-        {nome ? `: ${nome}` : ''}
-      </Link>
-    )
-  }
-  if (ambito === 'paragem') {
-    return <Link to={caminhos.paragem(elementoId)}>Paragem {elementoId}</Link>
-  }
-  return `Viagem ${elementoId}`
-}
-
 function Perturbacao({ perturbacao, nomesDasLinhas }) {
   const naoServidas = perturbacao.paragens_nao_servidas ?? []
   return (
     <article className={`perturbacao perturbacao-${perturbacao.estado}`}>
-      <h2>{TIPOS[perturbacao.tipo] ?? 'Perturbação'}</h2>
+      <h2>{TIPOS_PERTURBACAO[perturbacao.tipo] ?? 'Perturbação'}</h2>
       <p>
         <EstadoPerturbacao estado={perturbacao.estado} />
       </p>
@@ -165,7 +144,7 @@ function Perturbacao({ perturbacao, nomesDasLinhas }) {
       <dl className="detalhes">
         <dt>Afeta</dt>
         <dd>
-          <Ambito
+          <AmbitoPerturbacao
             ambito={perturbacao.ambito}
             elementoId={perturbacao.elemento_id}
             nomesDasLinhas={nomesDasLinhas}
