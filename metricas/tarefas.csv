@@ -1,55 +1,55 @@
-tarefa,semana,descricao,requisitos,responsavel,agente,pr,iteracoes,autonomia,defeitos_pipeline,defeitos_revisao,retrabalho,notas
-—,S1,"CLAUDE.md, modelos de issue e PR, metricas/ e prompts-m2.md",processo,Diogo,Claude Code,,0,—,,0,0,Sem issue nem PR (trabalho feito antes do fluxo de PRs)
-—,S1,Registar os prompts das sessões de 17 e 19/11,processo,Diogo,Claude Code,1,1,alta,0,0,0,O PR regista também as sessões de 26/11
-2,S1,RabbitMQ e Keycloak no docker-compose de dev,arquitetura;RF-13;RF-50;RF-51,Diogo,Claude Code,3,1,alta,0,0,0,Agente confirmou as versões das imagens antes de as usar e evitou imprimir segredos; avisou que o Keycloak em start-dev não guarda dados
-4,S1,Estrutura do relatório e parte 1,relatório,Diogo,Claude Code,5,1,alta,0,0,0,
-—,S1,"VMs, Docker e runners dev/prod",infraestrutura,Diogo,—,,0,—,,0,0,"Trabalho manual nas VMs, sem issue nem PR"
-6,S1,deploy.ps1 para bash e runner principal na VM de dev,CI/CD,Diogo,Claude Code,7,1,media,1,0,0,"1 falha na main (CI/CD Core, 2026-11-27T13:00) atribuída por ter ocorrido menos de 30 min depois do merge do PR 7"
-—,S1,Issues do Core da onda 1 com critérios,RF-03..RF-13,Bernardo,Claude Code,,0,—,,0,0,Criar as issues não gera issue nem PR; as issues resultantes são #9 a #16
-8,S1,"Modelo de dados do Core (horários, viagens, perturbações)",RF-03..RF-12,Bernardo,Claude Code,18,1,alta,0,0,0,
-19,S1,"Esqueleto das Notificações (/health, /version, testes, Dockerfile, BD, pipeline)",arquitetura,Bernardo,Claude Code,20,1,alta,0,0,0,A issue #17 tem o mesmo título que a #19 (duplicada)
-—,S1,Issues do Bilhetes e da identidade da onda 1,RF-21..RF-26;RF-50;RF-51,Tomás,Claude Code,,0,—,,0,0,Criar as issues não gera issue nem PR
-21,S1,Base de dados do Bilhetes no compose e repositório,RF-21..RF-26,Tomás,Claude Code,30,1,alta,0,0,0,
-22,S1,"Keycloak (realm, papéis, cliente web, exportação)",RF-50;RF-51,Tomás,Claude Code,31,1,alta,0,0,0,
-23,S1,"Esqueleto da Web App (React, Vite, ESLint, Dockerfile, pipeline)",arquitetura,Tomás,Claude Code,33,1,alta,0,0,0,
-34,S2,Cobertura na pipeline ≥70%,RNF-18,Diogo,Claude Code,38,1,alta,0,0,0,O ramo teste/34-cobertura-abaixo falhou de propósito (prova de que a pipeline falha abaixo do limite) e não conta como defeito
-35,S2,ID de correlação e logs JSON,RNF-12,Diogo,Claude Code,39,1,alta,0,0,0,
-36;32,S2,"VM de produção, compose de produção, nginx, segredos PROD_",deploy,Diogo,Claude Code,40,1,alta,0,0,0,
-37,S2,Workflow Promover para produção com smoke test e rollback,RNF-16,Diogo,Claude Code,41,1,media,2,0,0,"1 falha na main (Promover para produção, 2026-11-29T11:29) atribuída por ter ocorrido menos de 30 min depois do merge do PR 41; 1 falha na main (Promover para produção, 2026-11-29T11:25) atribuída por ter ocorrido menos de 30 min depois do merge do PR 41"
-70,S2,Paleta de cores e menu lateral da Web App (extra),RNF-19,Diogo,Claude Code,71,1,media,0,2,0,Plano usava um rgba literal que falharia o teste de CSS; plano não dizia que o agente não pode arrancar o ambiente do utilizador
-9;10;11;12;13,S2,RF-03 a RF-06 e RF-08,RF-03..RF-08,Bernardo,Claude Code,45;46;47;48;49,5,alta,0,0,0,"Cinco issues, cinco PRs"
-14;15,S2,RF-10 a RF-12 perturbações,RF-10..RF-12,Bernardo,Claude Code,50;51,2,alta,0,0,0,Dois PRs
-16,S2,RF-13 PerturbacaoAlterada com outbox,RF-13,Bernardo,Claude Code,54,1,alta,0,0,0,
-52,S2,Testes de integração do Core,testes,Bernardo,Claude Code,53,1,alta,0,0,0,
-55,S2,"Web App linhas, paragens, horários e perturbações",RF-03..RF-12,Bernardo,Claude Code,56,1,alta,0,0,0,
-—,S2,Relatório parte 2,relatório,Bernardo,Claude Code,57,1,alta,0,0,0,Sem issue
-25,S2,RF-21 tipos de bilhete,RF-21,Tomás,Claude Code,63,1,alta,0,0,0,
-26;27;28;59,S2,"RF-22 a RF-26 compra com idempotência, BilheteEmitido",RF-22..RF-26,Tomás,Claude Code,64;65;66;67,4,alta,0,0,0,"Quatro issues, quatro PRs"
-24,S2,RF-50 e RF-51 contas e JWT,RF-50;RF-51,Tomás,Claude Code,62,1,alta,0,0,0,A issue #24 é o RF-51; o login (RF-50) está na linha da Web App
-60,S2,Testes de integração do Bilhetes,testes,Tomás,Claude Code,,0,—,,0,0,Issue #60 fechada sem PR que a referencie
-29;61,S2,"Web App login, compra e os meus bilhetes",RF-22..RF-26,Tomás,Claude Code,68;69,2,alta,0,0,0,Dois PRs
-72,S2,Relatório parte 4,relatório,Tomás,Claude Code,73,1,media,0,1,0,Plano omitiu um ajuste pedido
-74,S3,Prometheus e Grafana com alerta,monitorização,Diogo,Claude Code,78,1,alta,0,0,0,
-75,S3,Testes de sistema em dev na pipeline,testes,Diogo,Claude Code,79,1,alta,0,0,0,
-76,S3,Migrações versionadas,deploy,Diogo,Claude Code,80,1,media,0,2,0,1.º plano voltava a correr scripts «idempotentes» sobre dados de dev (mudou para linha de base por deteção); checksums falhavam com CRLF. A #76 também fecha na ativação
-77,S3,Blue-green e rollback em produção,RNF-16,Diogo,Claude Code,81,1,media,0,2,0,Plano alterava promover.sh contra a condição dada; prova precisou de ajuste (mínimo de pedidos)
-76;77,S3,Primeiro deploy completo em produção (ativação),deploy,Diogo,Claude Code,84;85,2,alta,0,0,0,PR 84 (ativação) e PR 85 (relatório)
-82,S3,Relatório partes 6 e 7,relatório,Diogo,Claude Code,83,1,media,0,1,0,O texto afirmava um erro 500 em produção sem prova (removido)
-106,S3,"HTTPS em produção, plano B",segurança,Diogo,Claude Code,107,1,media,0,4,0,NGINX_USER em falta; kcadm devolvia atributos vazios; prova apontava a portas antigas; plano usava o IP antigo .186
-93,S3,RF-40 a RF-42 e RF-44 lotação,RF-40..RF-44,Bernardo,Claude Code,100,1,media,1,0,0,"(no plano: #94, mas a lotação é a #93 e a #94 é a Web App)"
-91,S3,"RF-15 a RF-18 gestão da rede, HorarioAlterado",RF-15..RF-18,Bernardo,Claude Code,98,1,alta,0,0,0,
-92,S3,RF-52 a RF-54 subscrições e preferências,RF-52..RF-54,Bernardo,Claude Code,99,1,alta,0,0,0,
-96,S3,RF-60 a RF-62 envio de notificações,RF-60..RF-62,Bernardo,Claude Code,101,1,media,2,0,0,"Falhas de CI por listas/JSON fixos desatualizados nos testes, input em falta no workflow das Notificações e corrida na contagem do RabbitMQ"
-94,S3,"Web App subscrições, gestão da rede e lotação",RF-15..RF-18;RF-40..RF-44;RF-52..RF-54,Bernardo,Claude Code,104,1,media,1,1,0,"Menu «Conta» com botões mortos, apanhado no teste manual; falha de CI por corrida na contagem do RabbitMQ"
-95,S3,Relatório parte 3,relatório,Bernardo,Claude Code,112,1,media,0,1,0,Afirmava que a pipeline bloqueia o merge sem verificar (corrigido após consultar o ruleset)
-89,S3,Testes ponta a ponta Playwright,RNF-19,Bernardo,Claude Code,105;108,2,baixa,1,0,108,"(no plano: Tomás) Falha do tar no CI depois do merge, corrigida no PR 108 (retrabalho); 1 falha na main (CI/CD Web App, 2026-12-04T15:35) atribuída por ter ocorrido menos de 30 min depois do merge do PR 105"
-86,S3,"RF-30 a RF-35 validação, BilheteValidado",RF-30..RF-35,Tomás,Claude Code,97,1,media,0,1,0,criar-validador.sh falhava o login de admin (passou a ler do contentor)
-87,S3,RF-36 simulador de validador,RF-36,Diogo,Claude Code,102,1,alta,0,0,0,(no plano: Tomás)
-88,S3,Web App atividade de validação,RF-30..RF-35,Diogo,Claude Code,103,1,media,0,1,0,"(no plano: Tomás) Menu «Conta» com botões mortos, apanhado no teste manual"
-90,S3,Relatório parte 5,relatório,Diogo,Claude Code,111,1,alta,0,0,0,(no plano: Tomás)
-109,S3,Testes de falha,testes,Diogo,Claude Code,110,1,alta,0,0,0,(no plano: Todos) Passou à primeira (OK 4/4)
-113,S4,RF-07 e RF-14 pesquisa por nome e histórico,RF-07;RF-14,Diogo,Claude Code,114,1,alta,0,0,0,"Passou à primeira (o erro local era a base de dados do portátil desatualizada, não do agente)"
-115,S4,Testes RF-63 e RF-64,RF-63;RF-64,Diogo,Claude Code,116,1,alta,0,0,0,O agente parou sozinho ao detetar que o RF-19 estava só parcial
-117,S4,Prova de carga RNF-07 e RNF-08,RNF-07;RNF-08,Diogo,Claude Code,118,1,media,0,3,0,"carga.js com a forma da resposta errada (apanhado na verificação pedida); 0 bilhetes em dev; permissões do ficheiro no contentor. O RNF-07 falhou por 19 ms (resultado da prova, não defeito)"
-119,S4,Relatório pressupostos e HTTPS,relatório,Diogo,Claude Code,120,1,media,0,1,0,O agente tentou usar uma ferramenta MCP de artifacts sem motivo (recusado)
-121,S4,Métricas,métricas,Diogo,Claude Code,,0,—,,0,0,Em curso: o PR ainda não existe
+tarefa,semana,descricao,requisitos,responsavel,agente,pr,iteracoes,autonomia,defeitos_pipeline,defeitos_revisao,retrabalho
+—,S1,"CLAUDE.md, modelos de issue e PR, metricas/ e prompts-m2.md",processo,Diogo,Claude Code,,0,—,,0,0
+—,S1,Registar os prompts das sessões de 17 e 19/11,processo,Diogo,Claude Code,1,1,alta,0,0,0
+2,S1,RabbitMQ e Keycloak no docker-compose de dev,arquitetura;RF-13;RF-50;RF-51,Diogo,Claude Code,3,1,alta,0,0,0
+4,S1,Estrutura do relatório e parte 1,relatório,Diogo,Claude Code,5,1,alta,0,0,0
+—,S1,"VMs, Docker e runners dev/prod",infraestrutura,Diogo,—,,0,—,,0,0
+6,S1,deploy.ps1 para bash e runner principal na VM de dev,CI/CD,Diogo,Claude Code,7,1,media,1,0,0
+—,S1,Issues do Core da onda 1 com critérios,RF-03..RF-13,Bernardo,Claude Code,,0,—,,0,0
+8,S1,"Modelo de dados do Core (horários, viagens, perturbações)",RF-03..RF-12,Bernardo,Claude Code,18,1,alta,0,0,0
+19,S1,"Esqueleto das Notificações (/health, /version, testes, Dockerfile, BD, pipeline)",arquitetura,Bernardo,Claude Code,20,1,alta,0,0,0
+—,S1,Issues do Bilhetes e da identidade da onda 1,RF-21..RF-26;RF-50;RF-51,Tomás,Claude Code,,0,—,,0,0
+21,S1,Base de dados do Bilhetes no compose e repositório,RF-21..RF-26,Tomás,Claude Code,30,1,alta,0,0,0
+22,S1,"Keycloak (realm, papéis, cliente web, exportação)",RF-50;RF-51,Tomás,Claude Code,31,1,alta,0,0,0
+23,S1,"Esqueleto da Web App (React, Vite, ESLint, Dockerfile, pipeline)",arquitetura,Tomás,Claude Code,33,1,alta,0,0,0
+34,S2,Cobertura na pipeline ≥70%,RNF-18,Diogo,Claude Code,38,1,alta,0,0,0
+35,S2,ID de correlação e logs JSON,RNF-12,Diogo,Claude Code,39,1,alta,0,0,0
+36;32,S2,"VM de produção, compose de produção, nginx, segredos PROD_",deploy,Diogo,Claude Code,40,1,alta,0,0,0
+37,S2,Workflow Promover para produção com smoke test e rollback,RNF-16,Diogo,Claude Code,41,1,media,2,0,0
+70,S2,Paleta de cores e menu lateral da Web App (extra),RNF-19,Diogo,Claude Code,71,1,media,0,2,0
+9;10;11;12;13,S2,RF-03 a RF-06 e RF-08,RF-03..RF-08,Bernardo,Claude Code,45;46;47;48;49,5,alta,0,0,0
+14;15,S2,RF-10 a RF-12 perturbações,RF-10..RF-12,Bernardo,Claude Code,50;51,2,alta,0,0,0
+16,S2,RF-13 PerturbacaoAlterada com outbox,RF-13,Bernardo,Claude Code,54,1,alta,0,0,0
+52,S2,Testes de integração do Core,testes,Bernardo,Claude Code,53,1,alta,0,0,0
+55,S2,"Web App linhas, paragens, horários e perturbações",RF-03..RF-12,Bernardo,Claude Code,56,1,alta,0,0,0
+—,S2,Relatório parte 2,relatório,Bernardo,Claude Code,57,1,alta,0,0,0
+25,S2,RF-21 tipos de bilhete,RF-21,Tomás,Claude Code,63,1,alta,0,0,0
+26;27;28;59,S2,"RF-22 a RF-26 compra com idempotência, BilheteEmitido",RF-22..RF-26,Tomás,Claude Code,64;65;66;67,4,alta,0,0,0
+24,S2,RF-50 e RF-51 contas e JWT,RF-50;RF-51,Tomás,Claude Code,62,1,alta,0,0,0
+60,S2,Testes de integração do Bilhetes,testes,Tomás,Claude Code,,0,—,,0,0
+29;61,S2,"Web App login, compra e os meus bilhetes",RF-22..RF-26,Tomás,Claude Code,68;69,2,alta,0,0,0
+72,S2,Relatório parte 4,relatório,Tomás,Claude Code,73,1,media,0,1,0
+74,S3,Prometheus e Grafana com alerta,monitorização,Diogo,Claude Code,78,1,alta,0,0,0
+75,S3,Testes de sistema em dev na pipeline,testes,Diogo,Claude Code,79,1,alta,0,0,0
+76,S3,Migrações versionadas,deploy,Diogo,Claude Code,80,1,media,0,2,0
+77,S3,Blue-green e rollback em produção,RNF-16,Diogo,Claude Code,81,1,media,0,2,0
+76;77,S3,Primeiro deploy completo em produção (ativação),deploy,Diogo,Claude Code,84;85,2,alta,0,0,0
+82,S3,Relatório partes 6 e 7,relatório,Diogo,Claude Code,83,1,media,0,1,0
+106,S3,"HTTPS em produção, plano B",segurança,Diogo,Claude Code,107,1,media,0,4,0
+93,S3,RF-40 a RF-42 e RF-44 lotação,RF-40..RF-44,Bernardo,Claude Code,100,1,media,1,0,0
+91,S3,"RF-15 a RF-18 gestão da rede, HorarioAlterado",RF-15..RF-18,Bernardo,Claude Code,98,1,alta,0,0,0
+92,S3,RF-52 a RF-54 subscrições e preferências,RF-52..RF-54,Bernardo,Claude Code,99,1,alta,0,0,0
+96,S3,RF-60 a RF-62 envio de notificações,RF-60..RF-62,Bernardo,Claude Code,101,1,media,2,0,0
+94,S3,"Web App subscrições, gestão da rede e lotação",RF-15..RF-18;RF-40..RF-44;RF-52..RF-54,Bernardo,Claude Code,104,1,media,1,1,0
+95,S3,Relatório parte 3,relatório,Bernardo,Claude Code,112,1,media,0,1,0
+89,S3,Testes ponta a ponta Playwright,RNF-19,Bernardo,Claude Code,105;108,2,baixa,1,0,108
+86,S3,"RF-30 a RF-35 validação, BilheteValidado",RF-30..RF-35,Tomás,Claude Code,97,1,media,0,1,0
+87,S3,RF-36 simulador de validador,RF-36,Diogo,Claude Code,102,1,alta,0,0,0
+88,S3,Web App atividade de validação,RF-30..RF-35,Diogo,Claude Code,103,1,media,0,1,0
+90,S3,Relatório parte 5,relatório,Diogo,Claude Code,111,1,alta,0,0,0
+109,S3,Testes de falha,testes,Diogo,Claude Code,110,1,alta,0,0,0
+113,S4,RF-07 e RF-14 pesquisa por nome e histórico,RF-07;RF-14,Diogo,Claude Code,114,1,alta,0,0,0
+115,S4,Testes RF-63 e RF-64,RF-63;RF-64,Diogo,Claude Code,116,1,alta,0,0,0
+117,S4,Prova de carga RNF-07 e RNF-08,RNF-07;RNF-08,Diogo,Claude Code,118,1,media,0,3,0
+119,S4,Relatório pressupostos e HTTPS,relatório,Diogo,Claude Code,120,1,media,0,1,0
+121,S4,Métricas,métricas,Diogo,Claude Code,,0,—,,0,0
