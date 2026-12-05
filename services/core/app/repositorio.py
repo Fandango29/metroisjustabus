@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.rows import dict_row
 
-from app import dados, envelope, eventos
+from app import dados, envelope, eventos, pesquisa
 
 logger = logging.getLogger(__name__)
 
@@ -61,13 +61,45 @@ def _url_base_dados():
     return os.getenv("DATABASE_URL")
 
 
-def obter_linhas():
+def obter_linhas(q: str | None = None):
+    """RF-01: as linhas pelo ID; RF-07: com q, só as que têm q no nome (pesquisa.contem)."""
     url = _url_base_dados()
     if not url:
         # Só id e nome, como no SELECT abaixo
-        return [{"id": linha["id"], "nome": linha["nome"]} for linha in dados.LINHAS]
+        return sorted(
+            (
+                {"id": linha["id"], "nome": linha["nome"]}
+                for linha in dados.LINHAS
+                if q is None or pesquisa.contem(linha["nome"], q)
+            ),
+            key=lambda linha: linha["id"],
+        )
+    sql, parametros = "SELECT id, nome FROM linhas", ()
+    if q is not None:
+        sql += " WHERE " + pesquisa.SQL_NOME_CONTEM.format(coluna="nome")
+        parametros = pesquisa.parametros_sql(q)
     with psycopg.connect(url, row_factory=dict_row) as ligacao:
-        return ligacao.execute("SELECT id, nome FROM linhas ORDER BY id").fetchall()
+        return ligacao.execute(sql + " ORDER BY id", parametros).fetchall()
+
+
+def obter_paragens_publicas(q: str | None = None):
+    """RF-07: as paragens ativas (A-15) pelo ID, {id, nome}; com q, só as que têm q no nome."""
+    url = _url_base_dados()
+    if not url:
+        return sorted(
+            (
+                {"id": paragem["id"], "nome": paragem["nome"]}
+                for paragem in dados.PARAGENS
+                if paragem["ativa"] and (q is None or pesquisa.contem(paragem["nome"], q))
+            ),
+            key=lambda paragem: paragem["id"],
+        )
+    sql, parametros = "SELECT id, nome FROM paragens WHERE ativa", ()
+    if q is not None:
+        sql += " AND " + pesquisa.SQL_NOME_CONTEM.format(coluna="nome")
+        parametros = pesquisa.parametros_sql(q)
+    with psycopg.connect(url, row_factory=dict_row) as ligacao:
+        return ligacao.execute(sql + " ORDER BY id", parametros).fetchall()
 
 
 def obter_paragens(linha_id: str):
@@ -502,6 +534,56 @@ def obter_perturbacoes_publicas(
         ((p, estado) for p, estado in resultado if estado is not None),
         key=lambda par: (par[0]["inicio"], par[0]["id"]),
     )
+
+
+# RF-14: as perturbações passadas são o complemento das do RF-12 (situacao() é None): as
+# encerradas e as que, sem encerramento, já passaram o fim previsto. 1 parâmetro (agora)
+_SQL_HISTORICO = (
+    """
+    SELECT p.id, p.tipo, p.ambito, p.elemento_id, p.descricao, p.inicio, p.fim_previsto,
+           p.encerrada_em, p.atraso_min,"""
+    + _SQL_AGREGAR_PARAGENS
+    + """    WHERE NOT (p.encerrada_em IS NULL
+               AND """
+    + _SQL_TERMINA_DEPOIS
+    + ")"
+)
+# Mais recentes primeiro (pelo fim efetivo, nunca NULL aqui) e depois o ID; 2 parâmetros
+_SQL_HISTORICO_ORDEM = """
+    GROUP BY p.id
+    ORDER BY LEAST(p.fim_previsto, p.encerrada_em) DESC, p.id DESC
+    LIMIT %s OFFSET %s"""
+
+
+def listar_historico_perturbacoes(
+    agora: datetime, linha: str | None, limite: int, pagina: int
+) -> tuple[list[dict], bool]:
+    """RF-14: as perturbações passadas em agora, das mais recentes para as mais antigas.
+
+    Passadas = situacao(p, agora) is None (encerradas ou com o fim previsto já passado). O
+    filtro por linha é o do RF-12 (a linha, as suas paragens e viagens e o periodo; uma linha
+    inexistente dá lista vazia). Lê limite + 1 para saber se há página seguinte, sem COUNT.
+    Devolve (perturbações da página, tem_seguinte).
+    """
+    inicio = (pagina - 1) * limite
+    url = _url_base_dados()
+    if not url:
+        passadas = sorted(
+            (p for p in _filtrar_em_memoria(linha, None) if situacao(p, agora) is None),
+            key=lambda p: (_fim_efetivo(p), p["id"]),
+            reverse=True,
+        )
+        lidas = passadas[inicio : inicio + limite + 1]
+    else:
+        sql, parametros = _SQL_HISTORICO, [agora]
+        if linha is not None:
+            sql += _SQL_FILTRO_LINHA
+            parametros += [linha] * 4
+        sql += _SQL_HISTORICO_ORDEM
+        parametros += [limite + 1, inicio]
+        with psycopg.connect(url, row_factory=dict_row) as ligacao:
+            lidas = ligacao.execute(sql, tuple(parametros)).fetchall()
+    return lidas[:limite], len(lidas) > limite
 
 
 def _afeta(perturbacao, viagem_id: str, linha_id: str, paragens) -> bool:
