@@ -18,7 +18,7 @@ export const NAVEGACAO = Object.freeze([
     entradas: [
       { para: caminhos.inicio(), texto: 'Início' },
       { para: caminhos.linhas(), texto: 'Linhas, paragens e horários' },
-      { para: caminhos.paragens(), texto: 'Paragens' },
+      { para: caminhos.paragens(), texto: 'Pesquisar paragens' },
       { para: caminhos.perturbacoes(), texto: 'Perturbações' },
     ],
   },

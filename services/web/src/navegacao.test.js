@@ -10,7 +10,7 @@ const sessao = (estado, papeis = []) => ({ estado, temPapel: (papel) => papeis.i
 const resumo = (s) =>
   Object.fromEntries(gruposVisiveis(s).map(({ titulo, entradas }) => [titulo, entradas.map(({ texto }) => texto)]))
 
-const VIAJAR = ['Início', 'Linhas, paragens e horários', 'Paragens', 'Perturbações']
+const VIAJAR = ['Início', 'Linhas, paragens e horários', 'Pesquisar paragens','Perturbações']
 const GESTAO = ['Gestão da rede', 'Atividade de validação', 'Histórico de perturbações']
 
 describe('#70: grupos e entradas do menu por sessão', () => {
