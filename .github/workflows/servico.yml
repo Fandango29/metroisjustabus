@@ -346,5 +346,5 @@ jobs:
           -e E2E_URL=http://localhost:8003
           -v "$PWD/services/web:/origem:ro" -w /work
           "$IMAGEM_PLAYWRIGHT"
-          bash -c 'tar -C /origem --exclude=node_modules --exclude=dist -cf - . | tar -xf - &&
+          bash -c 'tar -C /origem --exclude=node_modules --exclude=dist -cf - . | tar --no-same-owner --no-same-permissions -xf - &&
           npm ci --ignore-scripts --no-audit --no-fund && npm run e2e:publico'
