@@ -20,12 +20,17 @@
 # nunca responde), bilhetes A e B (o mesmo código), notificações A e web A.
 #
 # Casos, todos com tráfego contínuo pelo nginx (/api/core/linhas, /api/bilhetes/tipos-bilhete,
-# /api/notificacoes/health e /), com pedidos, erros e a maior janela de erros por rota:
+# /api/notificacoes/health e /), com pedidos, erros, a maior janela de erros e os códigos por rota
+# (0 erros em todas as rotas, exceto durante o arranque dos casos a e d: ver ROTAS_SEM_BASE):
 #   (a) ativação (arrancar.sh novo);
 #   (b) troca do bilhetes A -> B como o workflow (preparar-migracoes.sh e bluegreen.sh);
 #   (c) arranque outra vez com os SHAs em produção;
 #   (d) falha na ativação (core C), num estado de partida novo;
-#   (e) preparar-migracoes.sh com um SHA anterior à #76.
+#   (e) preparar-migracoes.sh com um SHA anterior à #76;
+#   (f) HTTPS (#106, só em Linux e fora do root): certificado autoassinado gerado aqui; o arrancar.sh
+#       recusa a chave 644, e depois arranca com https://: 301 na porta de HTTP, /health em HTTP,
+#       200 em HTTPS com --cacert, nginx com o UID do dono da chave e o grupo 0, e o
+#       urls-cliente-web.sh (muda os URLs do cliente web e, outra vez, não muda nada).
 #
 # Limpeza no fim, também quando falha: "down -v" dos projetos, as imagens e a pasta temporária.
 # No início, apaga os restos de execuções anteriores com a mesma label.
@@ -43,14 +48,34 @@ PREPARAR="$PROD/preparar-migracoes.sh"
 ETIQUETA=${ATIVACAO_ETIQUETA:-ativacao-local}
 [[ "$ETIQUETA" =~ ^[a-z0-9-]+$ ]] || { echo "ATIVACAO_ETIQUETA inválida: $ETIQUETA" >&2; exit 1; }
 export ATIVACAO_ETIQUETA="$ETIQUETA"
+
+# Porta do nginx para as rotas em HTTP (8080 do contentor), escolhida aqui ao acaso e livre, só em
+# 127.0.0.1. Tem de ser fixa durante a prova: a ativação recria o nginx (o compose novo tem o
+# "user" e as portas novas), e uma porta escolhida pelo Docker mudava com ele, deixando o
+# --url-local e o tráfego a apontar para uma porta morta (#106).
+ATIVACAO_PORTA_HTTP=""
+for _ in $(seq 1 50); do
+    candidata=$((20000 + RANDOM % 30000))
+    if ! (exec 3<>"/dev/tcp/127.0.0.1/${candidata}") 2>/dev/null; then
+        ATIVACAO_PORTA_HTTP=$candidata
+        break
+    fi
+done
+[[ "$ATIVACAO_PORTA_HTTP" =~ ^[0-9]+$ ]] || { echo "Não encontrei uma porta local livre." >&2; exit 1; }
+export ATIVACAO_PORTA_HTTP
 LABEL="metro.testes=${ETIQUETA}"
 REPO_GIT=${ATIVACAO_REPO:-$REPO}
 COMMIT_PARTIDA=56eae29
 COMMIT_76=d477bf2
 MINIMO_PEDIDOS=100
-# As duas primeiras dependem de uma base que a ativação recria (core-db e bilhetes-db): nos casos
-# a e d, a janela de erros delas é medida e mostrada; nas outras exige-se 0 erros
+# As duas primeiras dependem de uma base que a ativação recria (core-db e bilhetes-db). As outras
+# duas (ROTAS_SEM_BASE) só dependem do nginx, que a ativação também recria uma vez (#106: o compose
+# novo tem outras portas, o "user" e o volume dos certificados). Nos casos a e d, durante o
+# arranque, a janela de erros é medida e mostrada em todas as rotas, e nas rotas sem base não pode
+# passar de JANELA_MAXIMA_NGINX segundos; nos outros casos exige-se 0 erros em todas as rotas.
 ROTAS=(/api/core/linhas /api/bilhetes/tipos-bilhete /api/notificacoes/health /)
+ROTAS_SEM_BASE=(/api/notificacoes/health /)
+JANELA_MAXIMA_NGINX=10
 IMAGEM_POSTGRES=postgres:16.16
 
 for comando in docker git jq curl openssl awk timeout; do
@@ -199,8 +224,7 @@ partida() {
     mapfile -t compose < <(args_compose "$projeto" "$pasta" antigo)
     timeout 600 docker compose "${compose[@]}" up -d --wait --wait-timeout 420 \
         >>"$TMP/preparacao.log" 2>&1 || falha_preparacao "o estado de partida (${projeto}) não ficou pronto."
-    PORTA=$(docker compose "${compose[@]}" port nginx 8080 | tr -d '\r' | awk -F: 'END { print $NF }')
-    [[ "$PORTA" =~ ^[0-9]+$ ]] || falha_preparacao "não encontrei a porta do nginx (${projeto})."
+    PORTA=$ATIVACAO_PORTA_HTTP
     for ((i = 1; i <= 60; i++)); do
         if curl -fsS --max-time 5 "http://127.0.0.1:${PORTA}/api/bilhetes/version" 2>/dev/null |
             jq -e ".commit == \"${SHA[bilhetes_a]}\"" >/dev/null 2>&1 &&
@@ -327,37 +351,47 @@ terminar_trafego() {
     parar_trafego
 }
 
-# Resumo do tráfego por rota: "rota pedidos erros janela_s" (janela: a maior sequência de erros,
-# do primeiro erro ao pedido certo seguinte)
+# Resumo do tráfego por rota: "rota pedidos erros janela_s códigos" (janela: a maior sequência de
+# erros, do primeiro erro ao pedido certo seguinte; códigos: "<código>x<n>" dos erros, separados por
+# vírgulas, ou "-": um ligacao_7 é o nginx sem ninguém na porta, um 502 é o serviço atrás dele)
 resumo_trafego() {
     awk '
         { t = $1; r = $2; ok = ($3 ~ /^2[0-9][0-9]$/) }
         { pedidos[r]++ }
-        !ok { erros[r]++; if (!(r in inicio)) inicio[r] = t; ultimo[r] = t }
+        !ok { erros[r]++; codigos[r, $3]++; if (!(r in inicio)) inicio[r] = t; ultimo[r] = t }
         ok && (r in inicio) { j = t - inicio[r]; if (j > janela[r]) janela[r] = j; delete inicio[r] }
         END {
             for (r in inicio) { j = ultimo[r] - inicio[r]; if (j > janela[r]) janela[r] = j }
-            for (r in pedidos) printf "%s %d %d %.1f\n", r, pedidos[r], erros[r] + 0, janela[r] + 0
+            for (k in codigos) {
+                split(k, p, SUBSEP)
+                lista[p[1]] = lista[p[1]] (lista[p[1]] == "" ? "" : ",") p[2] "x" codigos[k]
+            }
+            for (r in pedidos)
+                printf "%s %d %d %.1f %s\n", r, pedidos[r], erros[r] + 0, janela[r] + 0, (r in lista ? lista[r] : "-")
         }' "$TMP/trafego" | sort
 }
 
-# Verifica o tráfego: pelo menos MINIMO_PEDIDOS por rota; 0 erros nas rotas de $@ (todas se vazio).
-# Escreve o texto em $TRAFEGO.
+# Verifica o tráfego: pelo menos MINIMO_PEDIDOS por rota e 0 erros em todas as rotas. Com
+# "ativacao" em $1 (casos a e d, durante o arranque), a janela de erros é medida e mostrada em vez
+# de se exigir 0: nas rotas sem base (a recriação do nginx) não pode passar de JANELA_MAXIMA_NGINX
+# segundos; nas rotas com base (a recriação das bases) não tem máximo. Escreve o texto em $TRAFEGO.
 verificar_trafego() {
-    local -a sem_erros=("$@")
-    local rota pedidos erros janela texto=""
-    [[ ${#sem_erros[@]} -gt 0 ]] || sem_erros=("${ROTAS[@]}")
+    local modo=${1:-}
+    local rota pedidos erros janela codigos texto=""
     for rota in "${ROTAS[@]}"; do
-        read -r _ pedidos erros janela < <(resumo_trafego | awk -v r="$rota" '$1 == r' || true)
+        read -r _ pedidos erros janela codigos < <(resumo_trafego | awk -v r="$rota" '$1 == r' || true)
         pedidos=${pedidos:-0}
         erros=${erros:-0}
         janela=${janela:-0.0}
         texto+="${texto:+; }${rota} ${pedidos} pedidos, ${erros} erros"
-        [[ "$erros" == 0 ]] || texto+=" (janela ${janela} s)"
+        [[ "$erros" == 0 ]] || texto+=" (janela ${janela} s: ${codigos})"
         [[ "$pedidos" -ge "$MINIMO_PEDIDOS" ]] ||
             falhar "${rota}: só ${pedidos} pedidos (mínimo ${MINIMO_PEDIDOS}): o '0 erros' não teria significado"
-        if printf '%s\n' "${sem_erros[@]}" | grep -qxF -- "$rota"; then
+        if [[ "$modo" != ativacao ]]; then
             igual "erros em ${rota}" "0" "$erros"
+        elif printf '%s\n' "${ROTAS_SEM_BASE[@]}" | grep -qxF -- "$rota"; then
+            awk -v j="$janela" -v m="$JANELA_MAXIMA_NGINX" 'BEGIN { exit !(j <= m) }' ||
+                falhar "${rota}: janela de erros de ${janela} s (máximo ${JANELA_MAXIMA_NGINX} s, a recriação do nginx)"
         fi
     done
     TRAFEGO="$texto"
@@ -433,7 +467,7 @@ caso_a() {
     local copias n dump base saida linhas fonte copias_norm
     arrancar_com_trafego --core "${SHA[core_a]}" --bilhetes "${SHA[bilhetes_a]}" \
         --notificacoes "${SHA[notificacoes_a]}" --web "${SHA[web_a]}"
-    verificar_trafego /api/notificacoes/health /
+    verificar_trafego ativacao
     igual "código de saída" "0" "$RC"
 
     # Migrações
@@ -593,11 +627,89 @@ caso_e() {
     DETALHE="recusado com código ${RC}, destino vazio, contentores iguais"
 }
 
+# Certificado autoassinado para 127.0.0.1 em $P_PASTA/certs (fullchain.pem 644 e privkey.pem $1)
+gerar_certificado() {
+    local certs="$P_PASTA/certs"
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=127.0.0.1" \
+        -addext "subjectAltName=IP:127.0.0.1" -keyout "$certs/privkey.pem" -out "$certs/fullchain.pem" \
+        >>"$TMP/preparacao.log" 2>&1 || { falhar "não foi possível gerar o certificado de teste"; return 1; }
+    chmod "$1" "$certs/privkey.pem"
+    chmod 644 "$certs/fullchain.pem"
+}
+
+porta_publicada() {
+    compose_novo port nginx "$1" | tr -d '\r' | awk -F: 'END { print $NF }'
+}
+
+caso_f() {
+    local antes depois p80 p443 resposta i certs="$P_PASTA/certs"
+    local -a args
+    if [[ "$PERMISSOES_VERIFICAVEIS" != true || "$(id -u)" == 0 ]]; then
+        DETALHE="ignorado: precisa de Linux e de um utilizador que não seja o root (permissões da chave)"
+        return 0
+    fi
+    mapfile -t args < <(argumentos_arrancar)
+
+    # (1) Chave com as permissões erradas: recusa antes de mexer em nada
+    gerar_certificado 644 || return 0
+    antes=$(contentores)
+    RC=0
+    (cd "$TMP" && timeout 300 bash "$ARRANCAR" "${args[@]}" --url-publico https://127.0.0.1 \
+        --core "${SHA[core_a]}" --bilhetes "${SHA[bilhetes_b]}" --notificacoes "${SHA[notificacoes_a]}" \
+        --web "${SHA[web_a]}") >"$TMP/saida" 2>&1 || RC=$?
+    [[ "$RC" -ne 0 ]] || falhar "o arrancar.sh aceitou uma chave 644"
+    grep -q 'tem de ter as permissões 600' "$TMP/saida" || falhar "mensagem de recusa da chave 644 em falta"
+    depois=$(contentores)
+    [[ "$antes" == "$depois" ]] || falhar "contentores mudaram com a chave 644"
+    grep -q 'PRIVATE KEY' "$TMP/saida" && falhar "a saída mostra o conteúdo da chave"
+
+    # (2) Chave 600: arranque em HTTPS
+    chmod 600 "$certs/privkey.pem"
+    RC=0
+    (cd "$TMP" && timeout 1200 bash "$ARRANCAR" "${args[@]}" --url-publico https://127.0.0.1 \
+        --core "${SHA[core_a]}" --bilhetes "${SHA[bilhetes_b]}" --notificacoes "${SHA[notificacoes_a]}" \
+        --web "${SHA[web_a]}") >"$TMP/saida" 2>&1 || RC=$?
+    igual "código de saída do arranque em HTTPS" "0" "$RC"
+    grep -q 'a atualizar redirectUris, webOrigins e post.logout.redirect.uris para https://127.0.0.1' "$TMP/saida" ||
+        falhar "o urls-cliente-web.sh não atualizou o cliente web"
+    igual "utilizador do nginx" "$(id -u):0" \
+        "$(docker inspect --format '{{.Config.User}}' "$(compose_novo ps -q nginx | tr -d '\r')" | tr -d '\r')"
+
+    # (3) As portas: 301 na de HTTP, /health em HTTP, 200 em HTTPS com a autoridade do teste
+    p80=$(porta_publicada 8081)
+    p443=$(porta_publicada 8443)
+    [[ "$p80" =~ ^[0-9]+$ && "$p443" =~ ^[0-9]+$ ]] || { falhar "portas do nginx não encontradas"; return 0; }
+    igual "redirecionamento em HTTP" "301 https://127.0.0.1/api/core/linhas" \
+        "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 5 "http://127.0.0.1:${p80}/api/core/linhas")"
+    curl -fsS --max-time 5 "http://127.0.0.1:${p80}/health" | jq -e '.status == "ok"' >/dev/null ||
+        falhar "o /health em HTTP não respondeu ok"
+    resposta=""
+    for ((i = 1; i <= 20; i++)); do
+        resposta=$(curl -sS --max-time 5 --cacert "$certs/fullchain.pem" -o /dev/null -w '%{http_code}' \
+            --resolve "127.0.0.1:${p443}:127.0.0.1" "https://127.0.0.1:${p443}/api/core/health" 2>/dev/null) || true
+        [[ "$resposta" == 200 ]] && break
+        sleep 2
+    done
+    igual "HTTPS com a autoridade do teste" "200" "$resposta"
+    igual "issuer anunciado" "https://127.0.0.1/auth/realms/metroisjustabus" \
+        "$(curl -fsS --max-time 5 --cacert "$certs/fullchain.pem" \
+            "https://127.0.0.1:${p443}/auth/realms/metroisjustabus/.well-known/openid-configuration" |
+            jq -r '.issuer')"
+
+    # (4) urls-cliente-web.sh outra vez: já está certo, não escreve nada
+    RC=0
+    bash "$PROD/urls-cliente-web.sh" --url-publico https://127.0.0.1 --pasta "$P_PASTA" --projeto "$P_PROJETO" \
+        --compose-extra "$EXTRA" --compose-extra "$EXTRA_CORES" >"$TMP/saida" 2>&1 || RC=$?
+    igual "código do urls-cliente-web.sh repetido" "0" "$RC"
+    grep -q 'os URLs já são os de https://127.0.0.1' "$TMP/saida" || falhar "o urls-cliente-web.sh repetido escreveu algo"
+    DETALHE="chave 644 recusada; 301, /health e HTTPS ok; nginx com o UID do dono da chave; URLs do cliente web atualizados e depois sem alterações"
+}
+
 caso_d() {
     local depois_falha
     arrancar_com_trafego --core "${SHA[core_c]}" --bilhetes "${SHA[bilhetes_a]}" \
         --notificacoes "${SHA[notificacoes_a]}" --web "${SHA[web_a]}"
-    verificar_trafego /api/notificacoes/health /
+    verificar_trafego ativacao
     depois_falha="$TRAFEGO"
     [[ "$RC" -ne 0 ]] || falhar "o arrancar.sh não falhou com o core C"
     grep -q 'Há cores que não ficaram saudáveis' "$TMP/saida" || falhar "não parou no passo das cores"
@@ -620,6 +732,8 @@ P_PROJETO="$PROJETO"
 P_PASTA="$TMP/prod"
 partida "$P_PROJETO" "$P_PASTA"
 URL="http://127.0.0.1:${PORTA}"
+# Pasta dos certificados criada por nós: se faltasse, o Docker criava-a como root ao montá-la
+mkdir -p "$P_PASTA/certs"
 semear
 
 OK=0
@@ -646,6 +760,7 @@ correr_caso a
 correr_caso b
 correr_caso c
 correr_caso e
+correr_caso f
 
 # Caso d num estado de partida novo (o primeiro projeto desce antes, para poupar memória)
 descer "$PROJETO" "$TMP/prod"

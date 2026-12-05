@@ -89,6 +89,8 @@ docker image ls -q --filter "label=$LABEL" | sort -u | xargs -r docker image rm 
 mkdir -p "$PASTA/nginx" "$TMP/migracoes"
 cp "$PROD/docker-compose.yml" "$PROD/docker-compose.cores.yml" "$PASTA/"
 cp -r "$PROD/nginx/conf.d" "$PASTA/nginx/"
+# Sem certificados (a prova é em HTTP): o metro_https.conf não se carrega, como o arrancar.sh com http:// (#106)
+rm -f "$PASTA/nginx/conf.d/metro_https.conf"
 cp "$PROD/nginx/rotas.conf" "$PROD/nginx/proxy-comum.conf" "$PASTA/nginx/"
 cp "$PROD/nginx/destinos-bluegreen.conf" "$PASTA/nginx/destinos.conf"
 cp "$REPO/deploy/dev/init-db/"*.sql "$TMP/migracoes/"
@@ -98,7 +100,7 @@ chmod -R a+rX "$PASTA/nginx"
 (
     umask 077
     {
-        printf 'BLUEGREEN_ETIQUETA=%s\nURL_PUBLICO=http://127.0.0.1\n' "$ETIQUETA"
+        printf 'BLUEGREEN_ETIQUETA=%s\nURL_PUBLICO=http://127.0.0.1\nNGINX_USER=101:0\n' "$ETIQUETA"
         for s in CORE BILHETES NOTIFICACOES WEB; do
             printf '%s_IMAGE=metro-testes-nao-usada:%s\n' "$s" "$ETIQUETA"
             if [[ "$s" == CORE ]]; then

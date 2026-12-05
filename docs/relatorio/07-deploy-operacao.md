@@ -79,7 +79,7 @@ No fim, os 4 serviços estão em `d477bf2`, todos na cor green. Fonte: `historic
 
 ## 7.3 Configuração e segredos (RNF-10)
 
-**Configuração em código.** Tudo o que define os ambientes está no repositório e chega às VMs pelo checkout do runner: os dois compose, o nginx de produção (`destinos-bluegreen.conf`, `rotas.conf`, `metro.conf` e o `https.conf.desativado`, pronto para o HTTPS), o realm do Keycloak (`deploy/dev/keycloak/`, usado nos dois ambientes; o `arrancar.sh` troca os URLs do cliente `web`), o Prometheus, as regras de alerta e os seus testes, e o provisioning e o painel do Grafana. Fonte: `deploy/prod/README.md`, "Ficheiros"; `deploy/dev/README.md`, "Prometheus e Grafana".
+**Configuração em código.** Tudo o que define os ambientes está no repositório e chega às VMs pelo checkout do runner: os dois compose, o nginx de produção (`destinos-bluegreen.conf`, `rotas.conf`, `metro.conf` e o `metro_https.conf`, o HTTPS com certificado de uma autoridade própria), o realm do Keycloak (`deploy/dev/keycloak/`, usado nos dois ambientes; o `arrancar.sh` troca os URLs do cliente `web`), o Prometheus, as regras de alerta e os seus testes, e o provisioning e o painel do Grafana. Fonte: `deploy/prod/README.md`, "Ficheiros"; `deploy/dev/README.md`, "Prometheus e Grafana".
 
 **Segredos.** Só os nomes; os valores existem só nos GitHub Secrets e no `.env` de cada VM.
 
@@ -170,7 +170,7 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 
 | Limitação | Fonte |
 | --- | --- |
-| Só HTTP, sem IP público nem DNS: o acesso à produção é só pela rede privada do DEI. O HTTPS está preparado mas desligado | `deploy/prod/README.md`, topo, "Ativar o HTTPS" e "Riscos aceites" |
+| HTTPS com autoridade própria (mkcert), só nos computadores do grupo com o `rootCA.pem` instalado; sem IP público nem DNS: o acesso à produção é só pela rede privada do DEI. O certificado do DEI substitui-o quando chegar | `deploy/prod/README.md`, topo, "Ativar o HTTPS" e "Riscos aceites" |
 | A prova do blue-green com tráfego contínuo cobre só o Core. Em produção, os 4 serviços já fizeram a troca, mas sem essa medição | `deploy/prod/BLUEGREEN.md`, "Limitação"; 7.2 |
 | Cópias de segurança: sem mecanismo periódico; só as cópias automáticas da ativação e os pg_dump manuais | 7.4 |
 | Issue #58 (aberta): no nginx de produção, um `%2F` num ID passa a separar segmentos | `gh issue view 58` |
