@@ -13,6 +13,7 @@ Os testes estão organizados por níveis, do mais barato e rápido (muitos teste
 | Integração | pytest, marcador `integracao`, com PostgreSQL 16.16 e RabbitMQ 4.1.8 reais e descartáveis | Job "Lint e testes" do Core, do Bilhetes e das Notificações | 127 funções no Core, 74 no Bilhetes, 23 nas Notificações (contagem de `def test_` em `tests/integracao/`) | SQL real, transações, restrições UNIQUE, trincos, concorrência, outbox e relay com o broker real |
 | Sistema | pytest + httpx (`tests-sistema/`) | Job "Testes de sistema em dev", depois do deploy, só na `main` | 13 funções, 47 casos executados | O serviço publicado na metro-dev responde: `/health`, `/version` com o SHA do run, consultas públicas, SPA, `/config.json`, 401 sem token válido |
 | Ponta a ponta | Playwright 1.65.2, projetos `telemovel` (360×640) e `computador` (1280×800) | Conjunto `publico`: job "Testes ponta a ponta em dev" (só `web`, só `main`). Conjuntos com sessão: à mão, no portátil | 8 públicos (16 execuções, 2 projetos); 4 do passageiro e 3 do staff com sessão | Fluxos do utilizador no browser, título, menu e ausência de deslocamento horizontal a 360 px (RNF-19) |
+| Carga | k6 1.5.0 (`deploy/dev/testes-carga/`) | À mão, na metro-dev, contra o ambiente de dev | 2 cenários de referência (horários, validações) mais 1 de horários com pausa | O p95 das consultas de horários (RNF-07) e das validações (RNF-08) sob carga |
 | Provas de operação | Scripts bash com projetos compose próprios | Migrações: job "Lint e testes". Blue-green, ativação e falha: à mão (portátil ou metro-dev) | Migrações 12 casos; blue-green 4 (a, b1, b2, c); ativação 6 (a a f); falha 4 (a a d) | Os mecanismos de deploy e de recuperação fazem o que dizem, fora de produção |
 
 ### Unitários
@@ -146,7 +147,21 @@ O caso d dos testes de falha (5.2) prova o mesmo à escala do sistema, com uma p
 
 ### Desempenho
 
-Não se fizeram testes de carga nem de desempenho (ver as limitações, 5.5). Os únicos tempos medidos são a duração dos casos dos testes de falha (5.2) e as durações dos runs (5.5).
+A prova de carga (#117) usa o k6 1.5.0 e está em `deploy/dev/testes-carga/` (`carga.js`, `testar.sh`). Correu na metro-dev a 05/12/2026, no ambiente de dev (imagens `dev-latest`), com o k6 na mesma VM que os serviços.
+
+| Cenário | Carga | p95 | p99 | Pedidos/s | Erros | Limite | Resultado |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Horários, pior caso | 50 VUs sem pausa, 60 s | 519,3 ms | 597,4 ms | 126,8 | 0% | p95 < 500 ms (RNF-07) | **Falha**, por 19 ms |
+| Horários com pausa de 1 s | 50 VUs, 60 s | 87,5 ms | 266,6 ms | 49,2 | 0% | p95 < 500 ms (RNF-07) | OK (cenário à parte; não substitui o pior caso) |
+| Validações | 20/s, 60 s, 1500 bilhetes semeados, passageiro `carga-teste`; cada validação é a primeira de um bilhete | 25,4 ms | 74,8 ms | 20,4 | 0; 1201 aceites (201) | p95 < 300 ms (RNF-08) | OK |
+
+Limitações destes números:
+
+- O k6 corre na mesma VM pequena que os serviços, por isso disputa o CPU com eles.
+- O pior caso não tem tempo de reflexão entre pedidos.
+- Os limites são propostas da especificação, a confirmar com o docente.
+- Não se otimizou o horário (melhoria futura: cache ou índice).
+- Os bilhetes semeados para as validações ficam em dev.
 
 ### Validação de artefactos gerados por IA
 
@@ -181,7 +196,6 @@ Provas de operação:
 - **Ponta a ponta com sessão fora do CI.** Os fluxos do passageiro e do staff com login (compra, os meus bilhetes, gestão) só correm no portátil e dependem de alguém os correr; uma regressão nessas páginas não faz falhar a pipeline. A causa é a metro-dev não ter HTTPS.
 - **Provas de operação manuais.** O blue-green, a ativação e os testes de falha não correm na pipeline; só provam o estado do código na altura em que foram corridos.
 - **Sistema só com leituras.** Os testes de sistema não fazem login nem escrevem; as escritas em dev só são verificadas pelos testes de integração e pelos ponta a ponta com sessão.
-- **Sem testes de carga nem de desempenho.** Não se fizeram; não há medição de desempenho nem de capacidade (ver 5.4).
 - **Sem testes de mutação.** Não se fizeram; não há prova sistemática de que os testes falham quando o comportamento é removido (ver 5.3).
 - **Validação pelo Keycloak real.** A autenticação nos testes Python usa tokens gerados nos testes; o Keycloak real só entra nos ponta a ponta com sessão e nas verificações manuais.
 - **Cobertura da Web App.** A cobertura de ramos (88,29%) é a mais baixa; acima do limite, mas com caminhos de erro não exercitados.
