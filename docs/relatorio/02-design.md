@@ -248,7 +248,7 @@ O script insere os quatro tipos do A-01: `SIMPLES` (150 cêntimos), `DIARIO` (45
 
 ### 2.2.3 Notificações
 
-> Esqueleto criado pelo Bernardo (issue #19, PR #20). Responsável pelo resto do serviço: O responsável pelo resto do serviço na onda 2 ainda não foi decidido pelo grupo.
+> Esqueleto criado pelo Bernardo (issue #19, PR #20).
 
 A base é criada vazia (`deploy/dev/init-db-notificacoes/01-notificacoes.sql`). As tabelas de subscrições, preferências e eventos já processados chegam na onda 2 (RF-52 a RF-54, RF-60 a RF-62).
 

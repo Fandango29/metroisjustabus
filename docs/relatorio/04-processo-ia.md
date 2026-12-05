@@ -1,8 +1,8 @@
 # 4. Processo de desenvolvimento com IA e agentes
 
-> Responsável: Tomás. O enunciado pede: ferramentas e modelos usados, como os agentes foram configurados e que contexto receberam, que tipos de tarefas lhes foram delegadas, e como o uso dos agentes evoluiu ao longo do projeto.
+> Responsável: Tomás. **Esta parte e o anexo cobrem até 01/12** (PR #1 a #71); os números e as datas que se seguem são "à data de 01/12". A parte 8 cobre até 05/12. O enunciado pede: ferramentas e modelos usados, como os agentes foram configurados e que contexto receberam, que tipos de tarefas lhes foram delegadas, e como o uso dos agentes evoluiu ao longo do projeto.
 
-Na M1, na M2 e no planeamento da entrega final, a equipa usou o Claude Opus 5.5 numa conversa no claude.ai. Na entrega final, a partir de 26/11, o código, os testes, a infraestrutura e a documentação foram feitos com o Claude Code, uma tarefa por issue, por branch e por pull request. O agente recebeu o contexto por três vias: o `CLAUDE.md`, que passou de 83 para 219 linhas em 24 commits; as issues, escritas com um modelo próprio; e regras guardadas na memória do Claude Code depois de cada correção. Os PRs registam quatro pontos de controlo humano: o plano do agente, revisto e corrigido antes de ser executado; a aprovação manual de cada edição e de cada comando; os testes manuais, feitos fora da sessão do agente quando precisavam de credenciais; e a aprovação de cada pull request por outro membro. 158 dos 162 commits dos 35 pull requests fundidos têm o trailer `Co-Authored-By: Claude Opus 5.5`. Há duas falhas de registo: o registo verbatim dos prompts e o `metricas/tarefas.csv` param na issue #2, e as revisões dos PRs não deixaram comentários escritos.
+Na M1, na M2 e no planeamento da entrega final, a equipa usou o Claude Opus 5.5 numa conversa no claude.ai. Na entrega final, a partir de 26/11, o código, os testes, a infraestrutura e a documentação foram feitos com o Claude Code, uma tarefa por issue, por branch e por pull request. O agente recebeu o contexto por três vias: o `CLAUDE.md`, que passou, à data de 01/12, de 83 para 219 linhas em 24 commits; as issues, escritas com um modelo próprio; e regras guardadas na memória do Claude Code depois de cada correção. Os PRs registam quatro pontos de controlo humano: o plano do agente, revisto e corrigido antes de ser executado; a aprovação manual de cada edição e de cada comando; os testes manuais, feitos fora da sessão do agente quando precisavam de credenciais; e a aprovação de cada pull request por outro membro. 158 dos 162 commits dos 35 pull requests fundidos têm o trailer `Co-Authored-By: Claude Opus 5.5`. Há duas falhas de registo: o registo verbatim dos prompts e o `metricas/tarefas.csv` param na issue #2, e as revisões dos PRs não deixaram comentários escritos.
 
 ## 4.1 Ferramentas e modelos
 
@@ -105,7 +105,7 @@ As decisões ficaram com os humanos. Os PRs registam várias decisões tomadas n
 
 Commits com o trailer `Co-Authored-By: Claude Opus 5.5`, por autor e por semana ISO, em todas as refs do repositório (`git log --all`), sem os 35 commits de merge e squash feitos pelo GitHub:
 
-| Autor | Semana 48 (23 a 29/11) | Semana 49 (30/11 a 06/12) | Total |
+| Autor | Semana de 23 a 29/11 | Semana de 30/11 a 06/12 (contada até 01/12) | Total |
 | --- | --- | --- | --- |
 | Bernardo | 14 de 14 | 47 de 48 | 61 de 62 |
 | Diogo | 32 de 36 | 5 de 5 | 37 de 41 |
@@ -199,7 +199,7 @@ O uso da IA passou de uma conversa, com o contexto copiado à mão, para um agen
 
 **Menos registo do processo.** Ao mesmo tempo, o registo do processo diminuiu. A primeira tarefa tem o prompt registado e uma linha no `tarefas.csv`; as seguintes não têm. Os 11 primeiros PRs dizem como o agente foi usado; os 24 seguintes não (4.2.2 e 4.2.4).
 
-**Volume.** Na semana 48, os três membros fizeram 59 commits com o trailer; na semana 49 (até 01/12), 99 (4.3.3).
+**Volume.** Na semana de 23 a 29/11, os três membros fizeram 59 commits com o trailer; na semana de 30/11 a 06/12 (contada até 01/12), 99 (4.3.3).
 
 [a completar pelo Tomás: como mudou a autonomia dada ao agente entre a #2 e a #61? Por exemplo: os planos passaram a ser aprovados com menos correções? As tarefas passaram a ser maiores? Houve tarefas que deixaram de ser delegadas?]
 

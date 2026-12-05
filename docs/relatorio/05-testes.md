@@ -178,7 +178,7 @@ Resultados dos runs de referência da pipeline na `main` (números retirados dos
 | Notificações | 47513371549 | `ruff`: sem problemas | 248 passed (12,45 s) | 99% | 47 passed | — |
 | Web App | 47513371655 | ESLint: passou | 460 passed (Vitest) | 94,27% (instruções) | 47 passed | 14 passed (19,6 s) |
 
-Os 14 testes ponta a ponta são os 7 do conjunto `publico` em cada um dos dois projetos (`telemovel` e `computador`). Os testes de sistema correm em cada run e verificam o ambiente de dev inteiro, por isso o total é o mesmo nos quatro.
+Os 14 testes ponta a ponta deste run (05/12, antes da #113) são os 7 que o conjunto `publico` tinha nessa altura, em cada um dos dois projetos (`telemovel` e `computador`). Com o teste do RF-07 (#113, integrada a 05/12 às 13:19 UTC) o conjunto tem **8 testes, 16 execuções**: é o valor final (`services/web/e2e/publico.spec.js`). Os testes de sistema correm em cada run e verificam o ambiente de dev inteiro, por isso o total é o mesmo nos quatro.
 
 Provas de operação:
 
