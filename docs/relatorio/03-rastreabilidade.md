@@ -34,7 +34,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RF-04 Horário de uma linha para uma data | #10, #55 | #46, #56 | (23) C `tests/test_core.py`, `tests/test_dados.py`, `int/test_integracao_consultas.py`, `int/test_integracao_esquema.py`, S `test_core.py`; W `paginas/Linha.test.jsx` | C `app/main.py`, `app/repositorio.py`; W `paginas/Linha.jsx`, `componentes/Passagens.jsx` | Implementado |
 | RF-05 Próximas passagens numa paragem | #11, #55 | #47, #56 | (28) C `tests/test_core.py`, `tests/test_dados.py`, `int/test_integracao_consultas.py`; W `paginas/Paragem.test.jsx` | C `app/main.py`, `app/repositorio.py`; W `paginas/Paragem.jsx` | Implementado |
 | RF-06 Detalhe e estado de uma viagem | #12, #55 | #48, #56 | (16) C `tests/test_core.py`, `int/test_integracao_consultas.py`; W `paginas/Viagem.test.jsx` | C `app/main.py`, `app/repositorio.py`; W `paginas/Viagem.jsx` | Implementado |
-| RF-07 Pesquisar paragens e linhas (S) | #113 | (por abrir) | (18) C `tests/test_rf07_pesquisa.py`, `int/test_integracao_rf07_rf14.py`; W `paginas/Paragens.test.jsx`, `paginas/Linhas.test.jsx`; `services/web/e2e/publico.spec.js` | C `app/pesquisa.py`, `app/main.py`, `app/repositorio.py`; W `paginas/Linhas.jsx`, `paginas/Paragens.jsx`, `componentes/CaixaPesquisa.jsx`, `hooks/usePesquisa.js`, `api/core.js` | Implementado |
+| RF-07 Pesquisar paragens e linhas (S) | #113 | #114 | (18) C `tests/test_rf07_pesquisa.py`, `int/test_integracao_rf07_rf14.py`; W `paginas/Paragens.test.jsx`, `paginas/Linhas.test.jsx`; `services/web/e2e/publico.spec.js` | C `app/pesquisa.py`, `app/main.py`, `app/repositorio.py`; W `paginas/Linhas.jsx`, `paginas/Paragens.jsx`, `componentes/CaixaPesquisa.jsx`, `hooks/usePesquisa.js`, `api/core.js` | Implementado |
 | RF-08 Horários e viagens refletem as perturbações ativas | #13 | #49 | (75) C `tests/test_rf08_perturbacoes.py`, `int/test_integracao_perturbacoes.py`, `int/test_integracao_esquema.py`; W `paginas/Linha.test.jsx`, `Paragem.test.jsx`, `Viagem.test.jsx` | C `app/repositorio.py`, `app/main.py`; W `componentes/Etiquetas.jsx` | Implementado |
 
 ### Perturbações (Core)
@@ -45,7 +45,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RF-11 O staff altera e encerra uma perturbação | #14 | #50 | (34) C `tests/test_rf10_rf11_perturbacoes.py`, `tests/test_rf10_rf11_repositorio.py`, `int/test_integracao_escritas.py` | C `app/perturbacoes.py`, `app/repositorio.py`, `app/main.py` | Implementado |
 | RF-12 Consultar perturbações ativas e planeadas | #15, #55 | #51, #56 | (39) C `tests/test_rf12_perturbacoes.py`, `int/test_integracao_escritas.py`, `int/test_integracao_perturbacoes.py`, S `test_core.py`; W `paginas/Perturbacoes.test.jsx` | C `app/perturbacoes.py`, `app/repositorio.py`; W `paginas/Perturbacoes.jsx` | Implementado |
 | RF-13 Evento `PerturbacaoAlterada` (outbox) | #16 | #54 | (27) C `tests/test_rf13_outbox.py`, `int/test_integracao_outbox.py`, `int/test_integracao_rabbitmq.py`, `int/test_integracao_esquema.py` | C `app/eventos.py`, `app/envelope.py`, `app/relay.py`, `app/repositorio.py` | Implementado |
-| RF-14 Histórico de perturbações passadas para o staff (S) | #113 | (por abrir) | (15) C `tests/test_rf14_historico_perturbacoes.py`, `int/test_integracao_rf07_rf14.py`; W `paginas/HistoricoPerturbacoes.test.jsx` | C `app/main.py`, `app/repositorio.py`, `app/perturbacoes.py`; W `paginas/HistoricoPerturbacoes.jsx`, `api/core.js` | Implementado |
+| RF-14 Histórico de perturbações passadas para o staff (S) | #113 | #114 | (15) C `tests/test_rf14_historico_perturbacoes.py`, `int/test_integracao_rf07_rf14.py`; W `paginas/HistoricoPerturbacoes.test.jsx` | C `app/main.py`, `app/repositorio.py`, `app/perturbacoes.py`; W `paginas/HistoricoPerturbacoes.jsx`, `api/core.js` | Implementado |
 
 ### Gestão da rede e dos horários pelo staff (Core e Web App)
 
@@ -191,7 +191,6 @@ Requisitos ou células da matriz sem issue, pull request ou teste identificável
 - [[FALTA: RF-20 — issue e pull request (os testes e o código têm o ID; nenhum título de issue o cita)]]
 - [[FALTA: RF-50 — testes Python com o ID (só há testes da Web App; o login é do Keycloak)]]
 - [[FALTA: RF-55 — issue, pull request, teste e código (não implementado)]]
-- [[FALTA: RF-07, RF-14 — número do pull request da #113 (por abrir)]]
 - [[FALTA: RF-19 — issue, pull request, teste com o ID e consulta do histórico (parcial)]]
 - [[FALTA: RF-43 — fora do âmbito; confirmar o registo da decisão na parte 1]]
 - [[FALTA: RNF-02, RNF-05, RNF-06, RNF-13, RNF-14 — issue e teste com o ID (parciais)]]
