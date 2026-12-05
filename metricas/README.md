@@ -12,21 +12,22 @@ O registo contínuo das tarefas **falhou**: não se foi escrevendo no dia em que
 
 ## `tarefas.csv`
 
+A justificação dos `defeitos_revisao` está na secção 8.5 do relatório (`docs/relatorio/08-analise-critica.md`). Já não há coluna `notas` nem ficheiro `notas.md`.
+
 | Coluna | Significado |
 | --- | --- |
 | `tarefa` | Número da issue (`a;b` se a tarefa fecha várias). `—` se não há issue |
 | `semana` | `S1` a `S4`, a do plano |
 | `descricao` | O que se fez (a do plano) |
 | `requisitos` | IDs cobertos, separados por `;` |
-| `responsavel` | Quem supervisionou. É o autor do PR; se diferir do plano, as notas dizem `(no plano: X)` |
+| `responsavel` | Quem supervisionou. É o autor do PR (pode diferir do que o plano previa) |
 | `agente` | `Claude Code` nas tarefas de código e de documentos; `—` se não houve agente |
 | `pr` | PR(s) que fecham ou referem a issue (`Closes`/`Refs #N` no corpo, ou o ramo), separados por `;`. Vazio se não há |
 | `iteracoes` | Número de PRs da tarefa (o principal mais os de correção) |
 | `autonomia` | Ver a regra abaixo. `—` sem PR |
 | `defeitos_pipeline` | Execuções com `conclusion=failure` no ramo do PR antes do merge, mais as falhas na `main` atribuídas à tarefa |
-| `defeitos_revisao` | Problemas apanhados por humanos (plano, revisão ou teste manual), a partir das notas |
+| `defeitos_revisao` | Problemas apanhados por humanos (plano, revisão ou teste manual), a partir das notas de quem supervisionou; a justificação, tarefa a tarefa, está na secção 8.5 do relatório |
 | `retrabalho` | PRs de correção posteriores ao merge; `0` se nenhum |
-| `notas` | Observações, incluindo as falhas atribuídas por proximidade |
 
 ### Regra da autonomia (fixa)
 
@@ -37,13 +38,9 @@ O registo contínuo das tarefas **falhou**: não se foi escrevendo no dia em que
 ### Atribuição das falhas
 
 - Falha num ramo: à tarefa do PR com esse ramo.
-- Falha na `main`: à tarefa do último PR integrado nos 30 minutos anteriores (critério mecânico, assinalado nas notas). Sem PR nesse intervalo fica por atribuir (a falha de `Promover para produção` de 02/12 às 22:48 e as de 05/11 não estão em nenhuma tarefa).
+- Falha na `main`: à tarefa do último PR integrado nos 30 minutos anteriores (critério mecânico). Sem PR nesse intervalo fica por atribuir (a falha de `Promover para produção` de 02/12 às 22:48 e as de 05/11 não estão em nenhuma tarefa).
 - O ramo `teste/34-cobertura-abaixo` falhou de propósito, para provar o limite de cobertura: não conta como defeito.
 - Os dados só guardam as últimas execuções listadas e só o resultado global de cada uma, não os jobs.
-
-### Tarefas sem issue ou sem PR
-
-Das 54 tarefas, 6 ficaram sem issue (CLAUDE.md e modelos, prompts, VMs e runners, as duas linhas de criação de issues, relatório parte 2) e 6 sem PR (CLAUDE.md e modelos, VMs e runners, as duas linhas de criação de issues, testes de integração do Bilhetes e esta tarefa, ainda em curso). Há linhas do plano que não geram issue nem PR (trabalho de processo e infraestrutura), e a issue #60 foi fechada sem um PR que a referencie. O PR 42 (convenção de eventos) e a issue #58 (aberta) não estão no plano.
 
 ## `pipeline.md` e figuras
 
