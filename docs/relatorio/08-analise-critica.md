@@ -136,7 +136,7 @@ Os controlos são complementares: nenhum teria apanhado tudo. O que mais falhou 
 
 ## 8.7 Tarefas representativas
 
-Contagem do pedido ao merge, com o que o `tarefas.csv` e o `notas.md` registam. A duração e o número de prompts não existem (8.1).
+Contagem do pedido ao merge, com o que o `tarefas.csv` e esta parte registam. A duração e o número de prompts não existem (8.1).
 
 **#76 Migrações versionadas (PR 80; média; 2 defeitos de revisão).** O agente escreveu o `migrar.sh` (tabela de controlo, checksums, linha de base por deteção do efeito no esquema) e o `testar.sh` das migrações, e o fluxo ficou no `deploy.sh` e no `arrancar.sh`. *Humano:* recusou o 1.º plano (voltava a correr scripts "idempotentes" sobre dados de dev) e a prova mostrou que os checksums falhavam com CRLF. A #76 voltou a fechar na ativação (PR 84 e 85).
 
