@@ -18,7 +18,7 @@ A ligação entre um requisito e o código que o cumpre não depende de um docum
 
 Como os merges na `main` são feitos por squash, cada pull request aparece na `main` como um só commit, com o número do pull request e o da issue no título (por exemplo `2316907 RF-22, RF-23: compra de bilhete com chave de idempotência (#26) (#64)`). Os requisitos não-funcionais de operação (deploy, rollback, portabilidade) não têm testes unitários: a ligação faz-se pelos scripts e workflows, que citam o requisito no cabeçalho (`deploy/prod/bluegreen.sh`, `.github/workflows/promover-prod.yml`).
 
-**Como a matriz foi construída.** A matriz da secção 3.2 foi montada com pesquisas no repositório, sem ler os ficheiros inteiros: a lista de issues (número, estado, título) e a de pull requests (número, título, `Closes`/`Refs`) foram exportadas do GitHub; os testes saem de `grep -E "def test_rn?f[0-9]+"` nos serviços Python e em `tests-sistema/`, e de `grep "RF-"` nos testes da Web App; o código sai de `grep "RN?F-[0-9]+"` em `services/*/app/`, `services/web/src/`, `deploy/` e `.github/workflows/`. Uma issue só aparece ligada a um requisito se o título da issue, o docstring do código ou o cabeçalho de um script a ligar a esse requisito; a ligação issue → pull request vem só do `Closes`/`Refs`. Onde nenhuma destas fontes liga um requisito, a célula tem "—" e o caso está na lista da secção 3.5.
+**Como a matriz foi construída.** A matriz da secção 3.2 foi montada com pesquisas no repositório, sem ler os ficheiros inteiros: a lista de issues (número, estado, título) e a de pull requests (número, título, `Closes`/`Refs`) foram exportadas do GitHub; os testes saem de `grep -E "def test_rn?f[0-9]+"` nos serviços Python e em `tests-sistema/`, e de `grep "RF-"` nos testes da Web App; o código sai de `grep "RN?F-[0-9]+"` em `services/*/app/`, `services/web/src/`, `deploy/` e `.github/workflows/`. Uma issue só aparece ligada a um requisito se o título da issue, o docstring do código ou o cabeçalho de um script a ligar a esse requisito; a ligação issue → pull request vem só do `Closes`/`Refs`. Onde nenhuma destas fontes liga um requisito, a célula tem "—" e o caso está explicado na secção 3.3.
 
 ## 3.2 Matriz requisito → issue → pull request → testes → código
 
@@ -28,8 +28,8 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 
 | Requisito | Issue(s) | PR(s) | Testes | Código | Estado |
 | --- | --- | --- | --- | --- | --- |
-| RF-01 Lista de linhas | — (Core); #55 (Web) | — (Core); #56 (Web) | (6) C `tests/test_core.py`, C `int/test_integracao_consultas.py`, C `int/test_integracao_esquema.py`, S `test_core.py`; W `paginas/Linhas.test.jsx` | C `app/main.py`; W `paginas/Linhas.jsx`, `api/core.js` | Implementado |
-| RF-02 Paragens de uma linha, por ordem | — (Core); #55 (Web) | — (Core); #56 (Web) | (6) C `tests/test_core.py`, C `int/test_integracao_consultas.py`, S `test_core.py`; W `paginas/Linha.test.jsx` | C `app/main.py`; W `paginas/Linha.jsx` | Implementado |
+| RF-01 Lista de linhas | — (Core: sem issue própria; feito no commit inicial do Core, `3be1b7e`); #55 (Web) | — (Core); #56 (Web) | (6) C `tests/test_core.py`, C `int/test_integracao_consultas.py`, C `int/test_integracao_esquema.py`, S `test_core.py`; W `paginas/Linhas.test.jsx` | C `app/main.py`; W `paginas/Linhas.jsx`, `api/core.js` | Implementado |
+| RF-02 Paragens de uma linha, por ordem | — (Core: sem issue própria; feito no commit inicial do Core, `3be1b7e`); #55 (Web) | — (Core); #56 (Web) | (6) C `tests/test_core.py`, C `int/test_integracao_consultas.py`, S `test_core.py`; W `paginas/Linha.test.jsx` | C `app/main.py`; W `paginas/Linha.jsx` | Implementado |
 | RF-03 Paragem e linhas que a servem | #9, #55 | #45, #56 | (11) C `tests/test_core.py`, `tests/test_dados.py`, `int/test_integracao_consultas.py`, S `test_core.py`; W `paginas/Paragem.test.jsx` | C `app/main.py`; W `paginas/Paragem.jsx` | Implementado |
 | RF-04 Horário de uma linha para uma data | #10, #55 | #46, #56 | (23) C `tests/test_core.py`, `tests/test_dados.py`, `int/test_integracao_consultas.py`, `int/test_integracao_esquema.py`, S `test_core.py`; W `paginas/Linha.test.jsx` | C `app/main.py`, `app/repositorio.py`; W `paginas/Linha.jsx`, `componentes/Passagens.jsx` | Implementado |
 | RF-05 Próximas passagens numa paragem | #11, #55 | #47, #56 | (28) C `tests/test_core.py`, `tests/test_dados.py`, `int/test_integracao_consultas.py`; W `paginas/Paragem.test.jsx` | C `app/main.py`, `app/repositorio.py`; W `paginas/Paragem.jsx` | Implementado |
@@ -61,7 +61,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 
 | Requisito | Issue(s) | PR(s) | Testes | Código | Estado |
 | --- | --- | --- | --- | --- | --- |
-| RF-20 Consultar os tipos de bilhete | — | — | (11) B `tests/test_bilhetes.py`, B `int/test_integracao_rf21.py`, S `test_bilhetes.py`; W `paginas/TiposBilhete.test.jsx`, `utils/bilhetes.test.js` | B `app/tipos_bilhete.py`, `app/main.py`; W `paginas/TiposBilhete.jsx` | Implementado |
+| RF-20 Consultar os tipos de bilhete | — (sem issue própria; feito no commit `8b2995e`, que cria o serviço Bilhetes) | — | (11) B `tests/test_bilhetes.py`, B `int/test_integracao_rf21.py`, S `test_bilhetes.py`; W `paginas/TiposBilhete.test.jsx`, `utils/bilhetes.test.js` | B `app/tipos_bilhete.py`, `app/main.py`; W `paginas/TiposBilhete.jsx` | Implementado |
 | RF-21 O staff cria, altera e desativa tipos de bilhete | #25 | #63 | (58) B `tests/test_rf21_tipos_bilhete.py`, `tests/test_rf21_repositorio.py`, `int/test_integracao_rf21.py` | B `app/tipos_bilhete.py`, `app/repositorio.py` | Implementado |
 | RF-22 Compra de um bilhete com pagamento simulado | #26, #59, #61 | #64, #67, #69 | (43) B `tests/test_rf22_compra.py`, `tests/test_rf22_pedido_compra.py`, `tests/test_rf23_repositorio_compra.py`, `tests/test_rf22_bilhete_emitido.py`, `int/test_integracao_rf22.py`, `int/test_integracao_rf22_outbox.py`, `int/test_integracao_rabbitmq.py`; W `paginas/Comprar.test.jsx`, `api/bilhetes.test.js` | B `app/compra.py`, `app/pagamento.py`, `app/repositorio.py`, `app/eventos.py`; W `paginas/Comprar.jsx`, `api/bilhetes.js` | Implementado |
 | RF-23 Compra repetida com a mesma chave não duplica | #26, #61 | #64, #69 | (23) B `tests/test_rf22_compra.py`, `tests/test_rf23_repositorio_compra.py`, `int/test_integracao_rf22.py`, `int/test_integracao_rf22_outbox.py`; W `paginas/Comprar.test.jsx`, `api/cliente.test.js` | B `app/compra.py`, `app/repositorio.py`; W `paginas/Comprar.jsx` | Implementado |
@@ -95,7 +95,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 
 | Requisito | Issue(s) | PR(s) | Testes | Código | Estado |
 | --- | --- | --- | --- | --- | --- |
-| RF-50 Criar conta de passageiro e autenticar-se | #22, #29 | #31, #68 | W `autenticacao/sessaoKeycloak.test.js`, `autenticacao/configuracao.test.js`, `autenticacao/RotaProtegida.test.jsx`, `main.test.jsx`, `componentes/Estados.test.jsx` | W `autenticacao/sessaoKeycloak.js`, `autenticacao/RotaProtegida.jsx`; realm em `deploy/dev/keycloak/` | Implementado |
+| RF-50 Criar conta de passageiro e autenticar-se | #22, #29 | #31, #68 | (indireto) B `tests/test_autenticacao.py` (validação do token emitido pelo Keycloak; os nomes levam `rnf09`, não `rf50`); W `autenticacao/sessaoKeycloak.test.js`, `autenticacao/configuracao.test.js`, `autenticacao/RotaProtegida.test.jsx`, `main.test.jsx`, `componentes/Estados.test.jsx` | W `autenticacao/sessaoKeycloak.js`, `autenticacao/RotaProtegida.jsx`; realm em `deploy/dev/keycloak/` | Implementado |
 | RF-51 O staff autentica-se com um papel distinto | #24 | #62 | (8) B `tests/test_rf51_papeis.py`, N `tests/test_rf51_papeis.py`; W `autenticacao/RotaProtegida.test.jsx`, `paginas/Comprar.test.jsx`, `paginas/AtividadeValidacao.test.jsx` | `app/autenticacao.py` (C, B e N); W `autenticacao/RotaProtegida.jsx`, `rotas.jsx` | Implementado |
 | RF-52 Subscrever uma linha, uma paragem ou uma viagem | #92, #94 | #99, #104 | (16) N `tests/test_rf52_subscricoes.py`, `int/test_integracao_rf52_rf54.py`; W `componentes/BotaoSubscrever.test.jsx`, `paginas/Subscricoes.test.jsx` | N `app/subscricoes.py`, `app/repositorio.py`; W `componentes/BotaoSubscrever.jsx`, `paginas/Subscricoes.jsx` | Implementado |
 | RF-53 Listar e remover as subscrições | #92 | #99 | (9) N `tests/test_rf52_subscricoes.py`, `int/test_integracao_rf52_rf54.py` | N `app/subscricoes.py`, `app/repositorio.py`; W `api/notificacoes.js` | Implementado |
@@ -118,40 +118,48 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | --- | --- | --- | --- | --- | --- |
 | RNF-01 A falha de um componente não derruba o que não depende dele | #109 | #110 | (18) C e B `tests/test_relay.py`, B `int/test_integracao_rabbitmq.py`, B `tests/test_rf22_bilhete_emitido.py`; `deploy/dev/testes-falha/testar.sh` | `app/relay.py` (C, B), C `app/lotacao.py`, N `app/consumidor.py`, `app/metricas.py` | Implementado |
 | RNF-02 Com o Bilhetes parado, a consulta da rede continua | — | — | — | — | Parcial (ver 3.3) |
-| RNF-03 Operações com efeitos são idempotentes | — | — | (11) B `tests/test_rf22_compra.py`, `tests/test_rf23_repositorio_compra.py`, `tests/test_rf33_idempotencia.py`, `int/test_integracao_rf22.py`, `int/test_integracao_rf33_concorrencia.py`, C `int/test_integracao_escritas.py`, `int/test_integracao_rf15_rf16.py` | B `app/repositorio.py`, `app/main.py`; C `app/repositorio.py` | Implementado |
+| RNF-03 Operações com efeitos são idempotentes | — (sem issue própria; feito em #26 e #86) | #64, #97 | (11) B `tests/test_rf22_compra.py`, `tests/test_rf23_repositorio_compra.py`, `tests/test_rf33_idempotencia.py`, `int/test_integracao_rf22.py`, `int/test_integracao_rf33_concorrencia.py`, C `int/test_integracao_escritas.py`, `int/test_integracao_rf15_rf16.py` | B `app/repositorio.py`, `app/main.py`; C `app/repositorio.py` | Implementado |
 | RNF-04 Os eventos entre serviços não se perdem | #16, #59, #109 | #54, #67, #110 | (24) C e B `tests/test_relay.py`, C e B `int/test_integracao_rabbitmq.py`; `deploy/dev/testes-falha/testar.sh` | `app/envelope.py`, `app/relay.py` (C, B); `docs/convencao-eventos.md` | Implementado |
-| RNF-05 Chamadas síncronas com timeout e retries com backoff | — | — | — | N `app/clientecore.py` (`TEMPO_LIMITE_S = 5`) | Parcial (ver 3.3) |
+| RNF-05 Chamadas síncronas com timeout e retries com backoff | — | — | N `tests/test_rf60_rf62_notificacoes.py` (`test_rf60_core_em_baixo_nao_confirma_a_mensagem_e_nao_grava_nada`; só o Core em baixo, não o prazo nem o backoff) | N `app/clientecore.py` (`TEMPO_LIMITE_S = 5`) | Parcial (ver 3.3) |
 | RNF-06 A ocupação reflete uma validação em ≤ 5 s | — | — | — | — | Parcial (ver 3.3) |
 | RNF-07 p95 < 500 ms nas consultas de horários | #117 | — | `deploy/dev/testes-carga/` (`carga.js`, `testar.sh`) | `deploy/dev/testes-carga/` | Parcial (ver 3.3) |
 | RNF-08 p95 < 300 ms por validação | #117 | — | `deploy/dev/testes-carga/` (`carga.js`, `testar.sh`) | `deploy/dev/testes-carga/` | Implementado |
 | RNF-09 Autorização por papel em cada endpoint protegido | #24 | #62 | (164) `tests/test_autenticacao.py` (C, B, N), B `tests/test_rnf09_papeis_validacao.py`, `tests/test_rf51_papeis.py` (B, N), C `int/test_integracao_escritas.py`, S `test_rnf09_recusa.py` | `app/autenticacao.py` (C, B, N); W `autenticacao/RotaProtegida.jsx` | Implementado |
-| RNF-10 Segredos fora do repositório | #32, #36, #76, #77 | #40, #80, #81, #84, #85 | — | `deploy/prod/README.md`, `deploy/dev/keycloak/`, `app/autenticacao.py` | Implementado |
-| RNF-11 Dados pessoais mínimos | — | — | (6) C e B `tests/test_relay.py`, B `tests/test_rf22_bilhete_emitido.py`, `tests/test_rf32_resposta.py`, `tests/test_rf34_bilhete_validado.py` | B `app/eventos.py`, `app/validacao.py`; N `app/envio.py`; `app/observabilidade.py` | Implementado |
+| RNF-10 Segredos fora do repositório | #32, #36, #76, #77 | #40, #80, #81, #84, #85 | C, B e N `tests/test_autenticacao.py` (`test_rnf09_token_e_cabecalhos_nunca_vao_para_os_logs`), C e B `tests/test_metricas.py`; os segredos fora do repositório só se verificam à mão | `deploy/prod/README.md`, `deploy/dev/keycloak/`, `app/autenticacao.py` | Implementado |
+| RNF-11 Dados pessoais mínimos | — (sem issue própria; feito em #59 e #86) | #67, #97 | (6) C e B `tests/test_relay.py`, B `tests/test_rf22_bilhete_emitido.py`, `tests/test_rf32_resposta.py`, `tests/test_rf34_bilhete_validado.py` | B `app/eventos.py`, `app/validacao.py`; N `app/envio.py`; `app/observabilidade.py` | Implementado |
 | RNF-12 Health check, métricas e logs com ID de correlação | #35, #74 | #39, #78 | (90) `tests/test_observabilidade.py` e `tests/test_metricas.py` (C, B, N), B `tests/test_rnf12_metricas_bilhetes.py`, `tests/test_core.py`, `test_bilhetes.py`, `test_notificacoes.py`, S `test_saude.py`; W `api/cliente.test.js` | `app/observabilidade.py`, `app/metricas.py` (C, B, N); `deploy/dev/prometheus/` | Implementado |
 | RNF-13 Histórico conservado depois de um redeploy | — | — | — | C `app/main.py`, `app/repositorio.py` | Parcial (ver 3.3) |
 | RNF-14 Contratos OpenAPI e AsyncAPI ou JSON Schema | — | — | — | `docs/convencao-eventos.md` | Parcial (ver 3.3) |
-| RNF-15 Cada componente implantado sozinho | #36, #76, #77 | #40, #80, #81, #84, #85 | — | `deploy/dev/deploy.sh`, `deploy/prod/README.md` | Implementado |
+| RNF-15 Cada componente implantado sozinho | #36, #76, #77 | #40, #80, #81, #84, #85 | sem teste automático; prova pelo `ci-cd-<serviço>.yml` de cada serviço (ver 3.3) | `deploy/dev/deploy.sh`, `deploy/prod/README.md` | Implementado |
 | RNF-16 Rollback automático de um deploy falhado | #77 | #81, #84, #85 | `deploy/prod/testes-bluegreen/testar.sh` | `deploy/prod/bluegreen.sh`, `.github/workflows/promover-prod.yml`, `.github/workflows/rollback-prod.yml` | Implementado |
 | RNF-17 Cada versão ligada ao commit | #36, #76, #77 | #40, #80, #81, #84, #85 | (6) `tests/test_core.py`, `test_bilhetes.py`, `test_notificacoes.py`, S `test_saude.py` | `app/main.py` (`/version`, C, B, N), `.github/workflows/promover-prod.yml` | Implementado |
 | RNF-18 Lint sem erros e cobertura ≥ 70% | #34 | #38 | (6) B `int/test_integracao_rf21.py`, C `int/test_integracao_esquema.py`; limite na pipeline | `.github/workflows/servico.yml`, `services/web/vite.config.js` | Implementado |
 | RNF-19 A Web App funciona a 360 px | #89 | #105, #108 | `services/web/e2e/publico.spec.js`, `sessao-passageiro.spec.js`, `sessao-staff.spec.js` | `services/web/e2e/apoio.js`, W `estilos/app.css` | Implementado |
-| RNF-20 Ambientes recriados só a partir do repositório | #22, #36, #76, #77 | #31, #40, #80, #81, #84, #85 | — | `deploy/dev/`, `deploy/prod/`, `deploy/dev/keycloak/` | Implementado |
+| RNF-20 Ambientes recriados só a partir do repositório | #22, #36, #76, #77 | #31, #40, #80, #81, #84, #85 | sem teste automático; `deploy/prod/testes-bluegreen/testar-ativacao.sh` recria o ambiente a partir do repositório (ver 3.3) | `deploy/dev/`, `deploy/prod/`, `deploy/dev/keycloak/` | Implementado |
 
 **Totais.** Dos 48 requisitos funcionais, 45 estão implementados, 1 parcial (RF-19), 1 não implementado (RF-55) e 1 fora do âmbito (RF-43). Dos 20 não-funcionais, 14 estão implementados, 6 parciais (RNF-02, RNF-05, RNF-06, RNF-07, RNF-13, RNF-14) e nenhum não implementado.
 
-## 3.3 Requisitos não implementados e porquê
+## 3.3 Requisitos que ficaram por fazer e lacunas assumidas
 
 | Requisito | Estado | Motivo |
 | --- | --- | --- |
 | RF-19 | Parcial | Desativar não apaga, mas os PATCH de nome e horas e o PUT de exceções substituem o valor anterior e não há consulta do histórico de alterações. |
-| RF-43 | Fora do âmbito | A #93 cobre só RF-40 a RF-42 e RF-44: o nível de lotação para o passageiro ficou de fora. |
-| RF-55 | Não implementado | "Could"; nenhuma issue foi aberta. |
+| RF-43 | Fora do âmbito (não implementado; "Should") | A #93 cobre só RF-40 a RF-42 e RF-44: o nível de lotação para o passageiro ficou de fora. A decisão está no pressuposto A-29 da parte 1. |
+| RF-55 | Não implementado | "Could" (o único); nenhuma issue foi aberta, por falta de tempo e por ter a prioridade mais baixa. |
 | RNF-02 | Parcial | O Core não chama o Bilhetes, mas não há um teste de falha automático com o Bilhetes parado (a prova da #109 para o RabbitMQ, o Core e as Notificações). |
 | RNF-05 | Parcial | A única chamada síncrona (Notificações → Core) tem 5 s de tempo limite, acima dos 2 s do critério; a repetição é a reentrega da mensagem, sem um teste com o serviço lento. |
 | RNF-06 | Parcial | A ocupação é atualizada pelo consumidor do `BilheteValidado` (#93), mas o prazo de 5 s não é medido em nenhum teste. |
 | RNF-07 | Parcial | No pior caso (50 utilizadores sem pausa) o p95 foi 519,3 ms, 19 ms acima do limite; com pausa de 1 s cumpre (87,5 ms). Ver 5.4. |
 | RNF-13 | Parcial | As migrações não apagam dados (#76), mas não há um teste que faça um redeploy completo e confirme os dados. |
 | RNF-14 | Parcial | Os eventos seguem a convenção em `docs/convencao-eventos.md`, mas não há especificação AsyncAPI nem testes de contrato. |
+
+**Lacunas assumidas na verificação** (o requisito está cumprido, mas sem teste automático com o seu ID):
+
+- RNF-15 e RNF-20: só scripts e documentação (`deploy/`, `.github/workflows/`); a prova é a própria pipeline e o `testar-ativacao.sh`, não um teste com o ID.
+- RNF-10: os testes cobrem só os logs (nunca o token nem os cabeçalhos); que não há segredos no repositório verifica-se à mão e pelo `.gitignore`.
+- RF-50: a conta e o login são do Keycloak (realm em `deploy/dev/keycloak/`); em Python só há os testes da validação do token, com o ID `rnf09`.
+- RNF-03 e RNF-11 não têm issue própria: são propriedades transversais, feitas dentro de #26, #59 e #86.
+- RF-01, RF-02 e RF-20 (Core e Bilhetes) vêm do código inicial dos serviços, anterior às issues, por isso não têm issue nem pull request.
 
 ## 3.4 Como se verifica
 
@@ -182,17 +190,3 @@ A partir da issue, o pull request é o que tem `Closes #NN` no corpo; a partir d
    - O evento em `tests/test_rf22_bilhete_emitido.py`: `test_rf22_compra_nova_escreve_exatamente_um_bilhete_emitido`.
    - Na Web App, `services/web/src/paginas/Comprar.test.jsx`: `describe('RF-22: comprar um bilhete')` e `describe('RF-23: chave de idempotência por tentativa de compra')`.
 6. **Verificação contínua.** Estes testes correm no job "Lint e testes" do `ci-cd-bilhetes.yml` em cada push; um teste partido impede o merge do pull request.
-
-## 3.5 Ligações em falta
-
-Requisitos ou células da matriz sem issue, pull request ou teste identificável nas fontes usadas:
-
-- [[FALTA: RF-01 e RF-02 — issue e pull request do lado do Core (só há a #55/#56 da Web App)]]
-- [[FALTA: RF-20 — issue e pull request (os testes e o código têm o ID; nenhum título de issue o cita)]]
-- [[FALTA: RF-50 — testes Python com o ID (só há testes da Web App; o login é do Keycloak)]]
-- [[FALTA: RF-55 — issue, pull request, teste e código (não implementado)]]
-- [[FALTA: RF-19 — issue, pull request, teste com o ID e consulta do histórico (parcial)]]
-- [[FALTA: RF-43 — fora do âmbito; confirmar o registo da decisão na parte 1]]
-- [[FALTA: RNF-02, RNF-05, RNF-06, RNF-13, RNF-14 — issue e teste com o ID (parciais)]]
-- [[FALTA: RNF-03, RNF-11 — issue (os testes e o código têm o ID; nenhum título de issue o cita)]]
-- [[FALTA: RNF-10, RNF-15, RNF-20 — teste automático com o ID (só scripts e documentação)]]
