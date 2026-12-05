@@ -109,8 +109,8 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RF-60 Determinar os passageiros afetados por um evento | #96 | #101 | (32) N `tests/test_rf60_rf62_notificacoes.py`, `int/test_integracao_rf60_rf62.py` | N `app/consumidor.py`, `app/eventos.py`, `app/clientecore.py` | Implementado |
 | RF-61 Envio segundo as preferências e os canais | #94, #96 | #101, #104 | (14) N `tests/test_rf60_rf62_notificacoes.py`, `int/test_integracao_rf60_rf62.py`; W `paginas/Notificacoes.test.jsx` | N `app/repositorio.py` (`notificar`), `app/envio.py`; W `paginas/Notificacoes.jsx` | Implementado |
 | RF-62 No máximo uma notificação por passageiro e evento | #96 | #101 | (5) N `tests/test_rf60_rf62_notificacoes.py`, `int/test_integracao_rf60_rf62.py` | N `app/repositorio.py`, `app/envio.py` | Implementado |
-| RF-63 Histórico das notificações na aplicação (S) | — | — | — | — | Parcial (ver 3.3) |
-| RF-64 Eventos produzidos com as Notificações em baixo são processados depois (S) | — | — | — | — | Parcial (ver 3.3) |
+| RF-63 Histórico das notificações na aplicação (S) | #94, #96, #115 | #101, #104 | (2) N `tests/test_rf63_rf64_historico_e_recuperacao.py`; W `paginas/Notificacoes.test.jsx` | N `app/main.py` (`GET /notificacoes`), `app/repositorio.py`; W `paginas/Notificacoes.jsx` | Implementado |
+| RF-64 Eventos produzidos com as Notificações em baixo são processados depois (S) | #96, #115 | #101 | (3) N `tests/test_rf63_rf64_historico_e_recuperacao.py` | N `app/consumidor.py` | Implementado |
 
 ### Requisitos não-funcionais
 
@@ -137,17 +137,15 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RNF-19 A Web App funciona a 360 px | #89 | #105, #108 | `services/web/e2e/publico.spec.js`, `sessao-passageiro.spec.js`, `sessao-staff.spec.js` | `services/web/e2e/apoio.js`, W `estilos/app.css` | Implementado |
 | RNF-20 Ambientes recriados só a partir do repositório | #22, #36, #76, #77 | #31, #40, #80, #81, #84, #85 | — | `deploy/dev/`, `deploy/prod/`, `deploy/dev/keycloak/` | Implementado |
 
-**Totais.** Dos 48 requisitos funcionais, 43 estão implementados, 3 parciais (RF-19, RF-63, RF-64), 1 não implementado (RF-55) e 1 fora do âmbito (RF-43). Dos 20 não-funcionais, 13 estão implementados, 5 parciais (RNF-02, RNF-05, RNF-06, RNF-13, RNF-14) e 2 não implementados (RNF-07, RNF-08).
+**Totais.** Dos 48 requisitos funcionais, 45 estão implementados, 1 parcial (RF-19), 1 não implementado (RF-55) e 1 fora do âmbito (RF-43). Dos 20 não-funcionais, 13 estão implementados, 5 parciais (RNF-02, RNF-05, RNF-06, RNF-13, RNF-14) e 2 não implementados (RNF-07, RNF-08).
 
 ## 3.3 Requisitos não implementados e porquê
 
 | Requisito | Estado | Motivo |
 | --- | --- | --- |
-| RF-19 | Parcial | As paragens, linhas e viagens desativam-se e nunca se apagam (#91), mas não há issue, teste nem código com o ID, nem uma consulta do histórico das alterações. |
+| RF-19 | Parcial | Desativar não apaga, mas os PATCH de nome e horas e o PUT de exceções substituem o valor anterior e não há consulta do histórico de alterações. |
 | RF-43 | Fora do âmbito | A #93 cobre só RF-40 a RF-42 e RF-44: o nível de lotação para o passageiro ficou de fora. |
 | RF-55 | Não implementado | "Could"; nenhuma issue foi aberta. |
-| RF-63 | Parcial | A caixa de entrada `/notificacoes` existe (#94, #96), mas está ligada ao RF-61 no código e nos testes; não há nada com o ID RF-63. |
-| RF-64 | Parcial | A fila `notificacoes.eventos` é durável (#96), mas não há teste com as Notificações em baixo e o ID RF-64; os eventos de antes de a fila existir não chegam. |
 | RNF-02 | Parcial | O Core não chama o Bilhetes, mas não há um teste de falha automático com o Bilhetes parado (a prova da #109 para o RabbitMQ, o Core e as Notificações). |
 | RNF-05 | Parcial | A única chamada síncrona (Notificações → Core) tem 5 s de tempo limite, acima dos 2 s do critério; a repetição é a reentrega da mensagem, sem um teste com o serviço lento. |
 | RNF-06 | Parcial | A ocupação é atualizada pelo consumidor do `BilheteValidado` (#93), mas o prazo de 5 s não é medido em nenhum teste. |
@@ -194,7 +192,7 @@ Requisitos ou células da matriz sem issue, pull request ou teste identificável
 - [[FALTA: RF-50 — testes Python com o ID (só há testes da Web App; o login é do Keycloak)]]
 - [[FALTA: RF-55 — issue, pull request, teste e código (não implementado)]]
 - [[FALTA: RF-07, RF-14 — número do pull request da #113 (por abrir)]]
-- [[FALTA: RF-19, RF-63, RF-64 — issue, pull request e teste com o ID (parciais)]]
+- [[FALTA: RF-19 — issue, pull request, teste com o ID e consulta do histórico (parcial)]]
 - [[FALTA: RF-43 — fora do âmbito; confirmar o registo da decisão na parte 1]]
 - [[FALTA: RNF-02, RNF-05, RNF-06, RNF-13, RNF-14 — issue e teste com o ID (parciais)]]
 - [[FALTA: RNF-07, RNF-08 — issue, teste e código (não implementados)]]
