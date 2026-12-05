@@ -25,3 +25,4 @@ link-repositorio.txt
 
 # Códigos de bilhetes para o simulador de validador (RF-36): nunca no repositório
 *.codigos
+services/web/test-results/
