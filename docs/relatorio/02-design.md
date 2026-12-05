@@ -2,7 +2,7 @@
 
 > Responsável: Bernardo. O enunciado pede: modelos de domínio e de dados, arquitetura, responsabilidades dos componentes, interfaces, mecanismos de comunicação, e as decisões de arquitetura com os seus compromissos.
 
-O sistema tem três serviços Python (Core, Bilhetes, Notificações) e uma Web App React, cada serviço com a sua base PostgreSQL. A Web App só chama as APIs por HTTP, através de um nginx que é a única porta exposta em produção. Entre serviços, os eventos passam pelo RabbitMQ, publicados pelo padrão outbox. A identidade e os papéis são do Keycloak. Nesta fase, o Core está completo para a consulta da rede, dos horários e das perturbações (RF-01 a RF-06, RF-08, RF-10 a RF-13). O Bilhetes e as Notificações têm o esqueleto, a base e a pipeline, e as funcionalidades chegam na onda 2.
+O sistema tem três serviços Python (Core, Bilhetes, Notificações) e uma Web App React, cada serviço com a sua base PostgreSQL. A Web App só chama as APIs por HTTP, através de um nginx que é a única porta exposta em produção. Entre serviços, os eventos passam pelo RabbitMQ, publicados pelo padrão outbox. A identidade e os papéis são do Keycloak. No estado final (05/12), os três serviços estão completos nas suas responsabilidades: o Core tem a consulta e a gestão da rede, dos horários e das perturbações e a lotação das viagens (RF-01 a RF-18, RF-40 a RF-42 e RF-44); o Bilhetes tem os tipos, a compra, a consulta e a validação dos bilhetes (RF-20 a RF-26 e RF-30 a RF-35); as Notificações têm as subscrições, as preferências e o envio (RF-52 a RF-54 e RF-60 a RF-62). A rastreabilidade completa está na parte 3.
 
 ## 2.1 Modelo de domínio
 
@@ -42,7 +42,9 @@ classDiagram
 - **Tipo de dia e calendário** (A-07): o horário de uma data é o do seu tipo de dia (dia útil, sábado, domingo ou feriado), dado pelo dia da semana ou por uma exceção do calendário.
 - **Dia de serviço** (A-17): as viagens depois da meia-noite pertencem ao dia de serviço anterior (a viagem das 24:30 de sexta parte no sábado às 00:30).
 - **Perturbação** (RF-08, RF-10): tem um tipo, que define o efeito nas viagens (atrasada, cancelada, desviada), e um âmbito, que define as viagens afetadas. Um desvio pode deixar paragens por servir (A-08).
-- **Tipo de bilhete e bilhete** (A-01): do serviço Bilhetes (2.2.2). Validação, lotação, subscrição e notificação: Validação, lotação, subscrição e notificação ficam para a onda 2 e entram neste modelo quando forem desenhadas.
+- **Tipo de bilhete, bilhete e validação** (A-01, A-03): do serviço Bilhetes (2.2.2). Uma validação regista um bilhete numa viagem e num dia de serviço; um bilhete só gasta uma viagem por viagem (a revalidação é aceite sem gastar).
+- **Lotação** (RF-40 a RF-42, RF-44): a capacidade é da viagem; a ocupação de uma viagem num dia de serviço é uma estimativa, contada pelas validações (A-29). O nível de lotação para o passageiro (RF-43) está fora do âmbito.
+- **Subscrição, preferências e notificação** (RF-52 a RF-54, RF-60 a RF-62): do serviço Notificações (2.2.3). Um passageiro subscreve uma linha, uma paragem ou uma viagem, escolhe os canais e os tipos de evento, e recebe no máximo uma notificação por evento e canal.
 
 ## 2.2 Modelo de dados (uma base de dados por serviço)
 
@@ -50,7 +52,7 @@ Cada serviço tem a sua base PostgreSQL 16 (`core-db`, `bilhetes-db`, `notificac
 
 ### 2.2.1 Core
 
-O Core guarda a rede, os horários, as perturbações e o outbox dos eventos. Scripts: `deploy/dev/init-db/01-rede.sql`, `02-horarios-perturbacoes.sql` e `03-linhas-ativas.sql`.
+O Core guarda a rede, os horários, as perturbações, o outbox dos eventos e a lotação. Scripts: `deploy/dev/init-db/01-rede.sql`, `02-horarios-perturbacoes.sql`, `03-linhas-ativas.sql`, `04-paragens-ativas.sql` e `05-lotacao.sql`.
 
 ```mermaid
 erDiagram
@@ -175,7 +177,7 @@ A `outbox` não tem relações: guarda uma cópia do evento, e não uma referên
 | `linha_id` | `VARCHAR(10)` | FK → `linhas` | Linha da viagem |
 | `tipo_dia_id` | `VARCHAR(20)` | FK → `tipos_dia` | Tipo de dia em que circula |
 | `partida_min` | `INTEGER` | `>= 0` | Partida em minutos desde o início do dia de serviço (24:30 = 1470, A-17) |
-| `capacidade` | `INTEGER` | `> 0`, 80 por omissão | Lugares, para a lotação (RF-40 a RF-44, ainda não implementados) |
+| `capacidade` | `INTEGER` | `> 0`, 80 por omissão | Lugares, para a lotação (RF-40; a ocupação é a de `ocupacao_viagens`, RF-41 a RF-44; o RF-43 está fora do âmbito, A-29) |
 | `ativa` | `BOOLEAN` | `TRUE` por omissão | `FALSE` desativa a viagem sem a apagar (A-15) |
 
 **`viagem_horas`** — a hora prevista de cada viagem em cada paragem do percurso.
@@ -223,6 +225,16 @@ As duas FKs compostas garantem que a viagem só tem horas nas paragens da sua pr
 
 O índice parcial `outbox_por_publicar` (sobre `criado_em`, só com `publicado_em IS NULL`) serve a consulta do relay.
 
+**`ocupacao_viagens`** — a ocupação estimada de cada viagem num dia de serviço (RF-41, RF-44; `05-lotacao.sql`).
+
+| Coluna | Tipo | Restrições | Significado |
+| --- | --- | --- | --- |
+| `viagem_id` | `VARCHAR(20)` | PK, FK → `viagens` | A viagem |
+| `data_servico` | `DATE` | PK | O dia de serviço (A-17) |
+| `ocupacao` | `INTEGER` | `>= 0`, 0 por omissão | Soma 1 por cada `BilheteValidado` novo |
+
+**`eventos_processados`** — os eventos já tratados pelo consumidor da lotação, para uma entrega repetida não contar duas vezes (RF-44): `id_evento` (`UUID`, PK) e `recebido_em` (`TIMESTAMPTZ`, `now()` por omissão).
+
 **Regras do modelo**
 
 - **Nada se apaga.** As linhas e as viagens desativam-se (`ativa = FALSE`), e as perturbações encerram-se (`encerrada_em`), para não perder o histórico (A-15, RNF-13). Uma linha inativa deixa de aparecer nas consultas, e pedi-la diretamente dá 404.
@@ -235,22 +247,32 @@ O índice parcial `outbox_por_publicar` (sobre `criado_em`, só com `publicado_e
 
 ### 2.2.2 Bilhetes
 
-> Da responsabilidade do Tomás (issues #21, #24 a #29; PR #30). Aqui fica só o que já está no repositório.
+> Da responsabilidade do Tomás (issues #21, #24 a #29; PR #30) e, na validação, da #86.
 
-Script: `deploy/dev/init-db-bilhetes/01-bilhetes.sql`.
+Scripts em `deploy/dev/init-db-bilhetes/`: `01-bilhetes.sql` (tipos e bilhetes), `02-tipos-ilimitados-so-passes.sql` (a regra das viagens ilimitadas nos passes), `03-primeira-validacao.sql` (`primeira_validacao_em`), `04-outbox.sql` e `05-validacoes.sql`.
 
 | Tabela | O que guarda | Regras |
 | --- | --- | --- |
 | `tipos_bilhete` | Tipos de bilhete com nome, preço, validade, n.º de viagens e condições (RF-20, RF-21, A-01) | Preço em cêntimos inteiros. `validade_tipo` é `minutos` (com `validade_minutos`) ou `mes_civil` (sem minutos). `viagens` vazio = ilimitadas. Os tipos desativam-se (`ativo = FALSE`), não se apagam (A-15) |
-| `bilhetes` | Bilhetes comprados (RF-22 a RF-26) | `codigo` único. `passageiro_id` é o `sub` da conta no Keycloak. Estados `emitido`, `ativo`, `esgotado`, `expirado`. `preco_pago_centimos` guarda o preço da compra. `UNIQUE (passageiro_id, chave_idempotencia)`: a mesma chave do mesmo passageiro não cria um segundo bilhete (RF-23) |
+| `bilhetes` | Bilhetes comprados (RF-22 a RF-26) | `codigo` único. `passageiro_id` é o `sub` da conta no Keycloak. Estados `emitido`, `ativo`, `esgotado`, `expirado`. `preco_pago_centimos` guarda o preço da compra. `UNIQUE (passageiro_id, chave_idempotencia)`: a mesma chave do mesmo passageiro não cria um segundo bilhete (RF-23). `primeira_validacao_em` (03) fica vazio até à primeira validação (RF-34). O estado que a API devolve é calculado (RF-25), não lido da coluna `estado` |
+| `outbox` | Os eventos `BilheteEmitido` e `BilheteValidado` por publicar e publicados (RNF-04) | Igual à do Core: `evento_id` PK, `tipo`, `conteudo` JSONB, `criado_em`, `publicado_em` (04) |
+| `validacoes` | As validações aceites de bilhetes numa viagem (RF-30 a RF-35; 05) | FK para `bilhetes` e `tipos_bilhete`. `linha_id`, `viagem_id`, `data_servico` e `paragem_id` guardam-se como chegam, sem consultar o Core (RNF-01). `consumiu_viagem` diz se gastou uma viagem. `UNIQUE (validador_id, chave_idempotencia)` (um pedido repetido não valida duas vezes) e `UNIQUE (bilhete_id, viagem_id, data_servico)` (um bilhete só tem uma validação por viagem e dia). Índices por linha, por viagem e por instante, para a consulta do staff (RF-35) |
 
 O script insere os quatro tipos do A-01: `SIMPLES` (150 cêntimos), `DIARIO` (450), `DEZ_VIAGENS` (1200) e `MENSAL` (4000).
 
 ### 2.2.3 Notificações
 
-> Esqueleto criado pelo Bernardo (issue #19, PR #20).
+> Do Bernardo (issues #19, #92 e #96).
 
-A base é criada vazia (`deploy/dev/init-db-notificacoes/01-notificacoes.sql`). As tabelas de subscrições, preferências e eventos já processados chegam na onda 2 (RF-52 a RF-54, RF-60 a RF-62).
+Scripts em `deploy/dev/init-db-notificacoes/`: `01-notificacoes.sql` (só comentários, nada a criar), `02-subscricoes.sql` e `03-notificacoes-enviadas.sql`.
+
+| Tabela | O que guarda | Regras |
+| --- | --- | --- |
+| `subscricoes` | As subscrições de cada passageiro (RF-52, RF-53) | `tipo` é `linha`, `paragem` ou `viagem`; `alvo_id` só com o formato dos IDs (o Core não é consultado, RNF-01). `passageiro_id` é o `sub` do token. `UNIQUE (passageiro_id, tipo, alvo_id)`: subscrever duas vezes devolve a existente. `ativa` passa a falso quando a linha ou a paragem é desativada (A-15) |
+| `preferencias` | Os canais e os tipos de evento de cada passageiro (RF-54) | `passageiro_id` PK. `canais` só `app` e `email`; `tipos_evento` só `perturbacao`, `horario` e `rede`; nenhuma lista pode ficar vazia |
+| `notificacoes` | As notificações enviadas (RF-60 a RF-62) | `canal` `app` ou `email`; `estado` `entregue` (caixa de entrada) ou `simulado` (email, sem endereços); texto de 1 a 200 caracteres. `UNIQUE (passageiro_id, id_evento, canal)`: uma só notificação por passageiro, evento e canal (RF-62). Índice `notificacoes_caixa` para a caixa de entrada |
+
+Nas Notificações não há tabela de eventos processados: a deduplicação do consumidor é o `UNIQUE` de `notificacoes`, com `ON CONFLICT DO NOTHING` (2.5.4). O Core, que conta ocupação e por isso precisa de uma por evento, tem a `eventos_processados` (2.2.1).
 
 ## 2.3 Arquitetura e responsabilidades dos componentes
 
@@ -259,13 +281,13 @@ A base é criada vazia (`deploy/dev/init-db-notificacoes/01-notificacoes.sql`). 
 | Componente | Responsabilidade | Porta em dev | Imagem |
 | --- | --- | --- | --- |
 | Web App (`services/web/`) | SPA React. Sem lógica de negócio: só chama as APIs | 8003 (nginx no contentor; 5173 com `npm run dev`) | `ghcr.io/fandango29/metroisjustabus-web` |
-| nginx da frente (só produção) | Única porta exposta (80; 443 preparado). Encaminha `/`, `/api/<serviço>/` e `/auth/` | — | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
-| Core (`services/core/`) | Rede, linhas, paragens, horários, viagens, perturbações e, na onda 2, lotação. Publica os eventos das perturbações | 8000 | `ghcr.io/fandango29/metroisjustabus-core` |
-| Bilhetes (`services/bilhetes/`) | Tipos de bilhete, compra, estados e validação | 8001 | `ghcr.io/fandango29/metroisjustabus-bilhetes` |
-| Notificações (`services/notificacoes/`) | Subscrições, preferências e envio de notificações | 8002 | `ghcr.io/fandango29/metroisjustabus-notificacoes` |
+| nginx da frente (só produção) | Única porta exposta: HTTPS na 443 (certificado de uma autoridade própria, o plano B da 7.6.1) e a 80 a redirecionar para HTTPS. Encaminha `/`, `/api/<serviço>/` e `/auth/` | — | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
+| Core (`services/core/`) | Rede, linhas, paragens, horários, viagens, perturbações e lotação. Publica os eventos das perturbações, dos horários e da rede e consome as validações para a lotação | 8000 | `ghcr.io/fandango29/metroisjustabus-core` |
+| Bilhetes (`services/bilhetes/`) | Tipos de bilhete, compra, estados e validação. Publica os eventos dos bilhetes emitidos e validados | 8001 | `ghcr.io/fandango29/metroisjustabus-bilhetes` |
+| Notificações (`services/notificacoes/`) | Subscrições, preferências e envio de notificações; consome os eventos do Core | 8002 | `ghcr.io/fandango29/metroisjustabus-notificacoes` |
 | PostgreSQL | Uma base por serviço (`core-db`, `bilhetes-db`, `notificacoes-db`) e, em produção, a do Keycloak (`keycloak-db`) | só rede interna | `postgres:16.16` |
 | RabbitMQ | Broker dos eventos entre serviços (exchange `metro.eventos`) | 5672 (só `127.0.0.1`), 15672 | `rabbitmq:4.1.8-management` |
-| Keycloak | Contas, login e papéis `passageiro`, `staff` e `administrador` (realm em `deploy/dev/keycloak/`) | 8080 | `quay.io/keycloak/keycloak:26.4.7` |
+| Keycloak | Contas, login e papéis `passageiro`, `staff`, `administrador` e `validador` (este só no cliente `validador`; realm em `deploy/dev/keycloak/`) | 8080 | `quay.io/keycloak/keycloak:26.4.7` |
 
 Todos os serviços expõem `GET /health` (RNF-12) e `GET /version` com o SHA do commit (RNF-17).
 
@@ -280,22 +302,27 @@ flowchart LR
     N -->|/api/notificacoes/| NO[Notificações]
     N -->|/auth/| K[Keycloak]
     C --> CDB[(core-db<br/>+ outbox)]
-    BI --> BDB[(bilhetes-db)]
+    BI --> BDB[(bilhetes-db<br/>+ outbox)]
     NO --> NDB[(notificacoes-db)]
     K --> KDB[(keycloak-db)]
     C -.->|JWKS: chaves públicas| K
+    BI -.->|JWKS| K
+    NO -.->|JWKS| K
     CDB -.->|relay do outbox| R{{RabbitMQ<br/>metro.eventos}}
-    R -.->|"core.perturbacao.* (onda 2)"| NO
+    BDB -.->|relay do outbox| R
+    R -.->|"core.perturbacao.alterada<br/>core.horario.alterado<br/>core.rede.alterada"| NO
+    R -.->|"bilhetes.bilhete.validado"| C
+    NO -->|"GET públicos (linhas de uma paragem, viagens de uma linha)"| C
 ```
 
 Setas cheias: pedidos HTTP síncronos. Tracejadas: chaves do Keycloak e eventos.
 
-- **Síncrono (REST) quando quem chama precisa da resposta:** o browser para a Web App e para as APIs, sempre pelo mesmo endereço do site (sem CORS, 2.6.9), e o Core para o JWKS do Keycloak, para validar os tokens (2.4.2).
-- **Assíncrono (eventos) nos restantes casos:** o Core escreve o evento no outbox na mesma transação da alteração, e um relay publica-o no RabbitMQ (2.5). Quem publica não espera por quem consome, por isso as Notificações em baixo não bloqueiam o staff.
+- **Síncrono (REST) quando quem chama precisa da resposta:** o browser para a Web App e para as APIs, sempre pelo mesmo endereço do site (sem CORS, 2.6.9), e cada serviço para o JWKS do Keycloak, para validar os tokens (2.4.2). As Notificações também pedem ao Core, por REST (`CORE_URL`), as linhas de uma paragem e as viagens de uma linha, para saberem quem é afetado por um evento.
+- **Assíncrono (eventos) nos restantes casos:** o Core e o Bilhetes escrevem o evento no outbox na mesma transação da alteração, e um relay de cada serviço publica-o no RabbitMQ (2.5). Quem publica não espera por quem consome, por isso as Notificações em baixo não bloqueiam o staff nem a compra de bilhetes.
 - **Nenhuma base partilhada.** Cada serviço só lê a sua base; o que outro serviço precisa chega por REST ou por evento.
 - **Falhas isoladas (RNF-01).** Os upstreams do nginx de produção usam `resolve`: o nginx arranca e responde mesmo com um serviço em baixo, e só as rotas desse serviço dão erro. O Core responde e aceita escritas com o RabbitMQ em baixo (os eventos ficam no outbox), e as rotas públicas não dependem do Keycloak.
 
-O que ainda não existe: `HorárioAlterado` e `ViagemCancelada` (Core), `BilheteValidado` (Bilhetes), os consumidores das Notificações e as chamadas REST entre serviços.
+Eventos publicados: `PerturbacaoAlterada` (`core.perturbacao.alterada`), `HorarioAlterado` (`core.horario.alterado`) e `RedeAlterada` (`core.rede.alterada`) pelo Core; `BilheteEmitido` (`bilhetes.bilhete.emitido`) e `BilheteValidado` (`bilhetes.bilhete.validado`) pelo Bilhetes. Consumidores: o Core, na fila `core.lotacao` (só o `BilheteValidado`, para a lotação), e as Notificações, na fila `notificacoes.eventos` (os três do Core). Ninguém consome o `BilheteEmitido`. Detalhes na 2.5.
 
 ### 2.3.3 Ambientes
 
@@ -322,21 +349,25 @@ flowchart LR
     I --> D[Deploy em dev<br/>smoke test, rollback]
     D -.->|manual| PR[promover-prod.yml]
     PR --> V[Confirma run verde<br/>do SHA na main]
-    V --> S[Troca a imagem, recria o contentor,<br/>smoke test pelo nginx]
-    S -->|falha| RB[Rollback]
-    S --> H[historico-promocoes.jsonl<br/>métricas DORA]
+    V --> M[Migrações do SHA<br/>core e bilhetes]
+    M --> N[Arranca a cor inativa<br/>blue ou green]
+    N --> VI[Verifica a cor nova<br/>pela rede interna]
+    VI --> S[Troca no nginx<br/>nginx -t e reload]
+    S --> O[Observa pela frente]
+    O -->|falha| RB[Rollback automático<br/>para a cor anterior]
+    O --> H[historico-promocoes.jsonl<br/>métricas DORA]
     RB --> H
 ```
 
 - Cada serviço tem o seu workflow (`ci-cd-<serviço>.yml`), que usa o reutilizável `servico.yml`: cada componente é testado e implantado sozinho (RNF-15).
-- Os testes correm no contentor da etapa `teste` do Dockerfile. No Core incluem os de integração, com um PostgreSQL e um RabbitMQ descartáveis. Abaixo de 70% de cobertura, a pipeline falha (RNF-18).
-- A promoção para produção é manual (`workflow_dispatch`) e só para os três membros do grupo (`autorizar-prod.yml`). Promove um serviço de cada vez, com smoke test e rollback automático (RNF-16).
+- Os testes correm no contentor da etapa `teste` do Dockerfile. No Core e no Bilhetes incluem os de integração, com um PostgreSQL e um RabbitMQ descartáveis. Abaixo de 70% de cobertura, a pipeline falha (RNF-18).
+- A promoção para produção é manual (`workflow_dispatch`) e só para os três membros do grupo (`autorizar-prod.yml`). Promove um serviço de cada vez em blue-green (RNF-16): cada serviço tem duas cores, a nova é verificada pela rede interna antes de receber tráfego, a troca é um `nginx -t` seguido de reload, e uma falha na observação faz rollback automático para a cor anterior. O rollback também se pode pedir à mão (`rollback-prod.yml`). A estratégia e a configuração estão em 7.2 e 7.3.
 
 ## 2.4 Interfaces (APIs REST e contratos OpenAPI)
 
 Em produção, cada API está em `/api/<serviço>/` e o nginx tira o prefixo: `/api/core/linhas` chega ao Core como `/linhas`. Os erros vêm em JSON (`{"detail": "..."}`), e um valor inválido recebido nunca é repetido na mensagem. Cada endpoint tem um docstring que começa pelo ID do requisito.
 
-O FastAPI gera o contrato OpenAPI de cada serviço a partir do código. O FastAPI gera o contrato OpenAPI de cada serviço a partir do código. Nesta fase, o contrato não está exportado nem versionado no repositório: obtém-se em `/openapi.json` de cada serviço. Exportá-lo e versioná-lo na pipeline fica como trabalho futuro (RNF-14).
+O FastAPI gera o contrato OpenAPI de cada serviço a partir do código. Até hoje, o contrato não está exportado nem versionado no repositório: obtém-se em `/openapi.json` de cada serviço. Exportá-lo e versioná-lo na pipeline fica como trabalho futuro (RNF-14).
 
 ### 2.4.1 Endpoints do Core
 
@@ -346,7 +377,8 @@ Fonte: `services/core/app/main.py`.
 | --- | --- | --- | --- | --- | --- |
 | GET | `/health` | público | RNF-12 | 200 `{"status": "ok"}` | — |
 | GET | `/version` | público | RNF-17 | 200 com o SHA do commit | — |
-| GET | `/linhas` | público | RF-01 | 200, lista das linhas | — |
+| GET | `/linhas?q=` | público | RF-01, RF-07 | 200, lista das linhas (com `q`, só as que o têm no nome, sem distinguir acentos nem maiúsculas) | 422 `q` vazio ou com mais de 60 caracteres |
+| GET | `/paragens?q=` | público | RF-07 | 200, as paragens ativas `{id, nome}` (com `q`, só as que o têm no nome) | 422 `q` inválido |
 | GET | `/linhas/{linha_id}/paragens` | público | RF-02 | 200, paragens pela ordem do percurso | 404 linha não encontrada |
 | GET | `/paragens/{paragem_id}` | público | RF-03 | 200, paragem e linhas ativas que a servem | 404 paragem não encontrada |
 | GET | `/linhas/{linha_id}/horario?data=` | público | RF-04, RF-08 | 200, tipo de dia e viagens, cada uma com o estado | 404 linha inexistente ou inativa; 422 data fora de `AAAA-MM-DD` |
@@ -356,8 +388,26 @@ Fonte: `services/core/app/main.py`.
 | POST | `/perturbacoes` | staff | RF-10, RF-13 | 201, perturbação criada com o `id` | 401, 403, 503; 422 dados inválidos |
 | PATCH | `/perturbacoes/{id}` | staff | RF-11, RF-13 | 200, perturbação alterada (só os campos enviados; `null` limpa um campo opcional) | 401, 403, 503; 404 inexistente; 409 encerrada; 422 dados inválidos |
 | POST | `/perturbacoes/{id}/encerrar` | staff | RF-11, RF-13 | 200, perturbação encerrada; repetir não dá erro nem muda a data (RNF-03) | 401, 403, 503; 404 inexistente |
+| GET | `/gestao/perturbacoes/historico?linha_id=&limite=&pagina=` | staff | RF-14 | 200, `{itens, pagina, limite, tem_seguinte}`: as perturbações passadas, das mais recentes para as mais antigas | 401, 403, 503; 422 filtro inválido |
+| POST | `/paragens` | staff | RF-15 | 201, paragem `{id, nome, ativa}` | 401, 403, 503; 409 ID repetido; 422 dados inválidos |
+| PATCH | `/paragens/{id}` | staff | RF-15 | 200, paragem com o nome novo | 401, 403, 503; 404; 422 |
+| POST | `/paragens/{id}/desativar` | staff | RF-15 | 200; desativar de novo não dá erro | 401, 403, 503; 404; 409 há linhas ativas que a servem |
+| GET | `/gestao/paragens` | staff | RF-15 | 200, todas as paragens, ativas e inativas | 401, 403, 503 |
+| POST | `/linhas` | staff | RF-16 | 201, linha com a sequência de paragens | 401, 403, 503; 409 ID repetido; 422 |
+| PATCH | `/linhas/{id}` | staff | RF-16 | 200, linha com o nome novo | 401, 403, 503; 404; 422 |
+| POST | `/linhas/{id}/desativar` | staff | RF-16 | 200; desativar de novo não dá erro | 401, 403, 503; 404 |
+| PUT | `/linhas/{id}/paragens` | staff | RF-16 | 200, a sequência substituída numa transação | 401, 403, 503; 404; 409 a linha já tem viagens; 422 |
+| POST | `/tipos-dia` | staff | RF-17 | 201, tipo de dia criado | 401, 403, 503; 409; 422 |
+| PATCH | `/tipos-dia/{id}` | staff | RF-17 | 200, tipo de dia com o nome novo | 401, 403, 503; 404; 422 |
+| PUT | `/calendario-excecoes/{data}` | staff | RF-17 | 200, exceção criada ou substituída (A-07) | 401, 403, 503; 422 |
+| GET | `/gestao/tipos-dia` | staff | RF-17 | 200, os tipos de dia e as exceções | 401, 403, 503 |
+| POST | `/viagens` | staff | RF-17, RF-40 | 201, viagem com as horas e a capacidade | 401, 403, 503; 409; 422 |
+| PATCH | `/viagens/{id}` | staff | RF-17, RF-40 | 200, viagem com o tipo de dia, as horas ou a capacidade novos | 401, 403, 503; 404; 409 viagem desativada; 422 |
+| POST | `/viagens/{id}/desativar` | staff | RF-17 | 200; desativar de novo não dá erro | 401, 403, 503; 404 |
+| GET | `/gestao/viagens?linha_id=` | staff | RF-17, RF-40 | 200, todas as viagens da linha, ativas e inativas | 401, 403, 503; 404 linha inexistente; 422 sem `linha_id` |
+| GET | `/viagens/{id}/ocupacao?data=` | staff | RF-42 | 200, `capacidade`, `ocupacao`, `disponivel` e `percentagem` (estimativa, pode passar de 100) | 401, 403, 503; 404 viagem inexistente; 422 data inválida |
 
-Sem `data`, as consultas usam o dia de hoje em Lisboa (A-17). Os estados das viagens são `normal`, `atrasada`, `cancelada` e `desviada` (RF-08); as passagens trazem `servida: false` nas paragens não servidas de um desvio.
+Os 401, 403 e 503 vêm da dependência do papel `staff` (2.4.2). Os 404, 409 e 422 são os das exceções que o `main.py` mapeia (`RecursoNaoEncontrado`, `Conflito` e `DadosInvalidos`) e que o repositório levanta em cada rota; um ID fora do formato no caminho também dá 404. Cada escrita que muda alguma coisa gera o evento da 2.5. Sem `data`, as consultas usam o dia de hoje em Lisboa (A-17). Os estados das viagens são `normal`, `atrasada`, `cancelada` e `desviada` (RF-08); as passagens trazem `servida: false` nas paragens não servidas de um desvio.
 
 O registo (RF-10) recusa com 422: tipo ou âmbito fora dos valores, elemento do âmbito inexistente (exceto `periodo`), fim previsto que não é depois do início, `atraso_minutos` fora de um atraso ou em falta num atraso, e paragens não servidas fora de um desvio ou fora do âmbito.
 
@@ -374,14 +424,33 @@ Fonte: `services/core/app/autenticacao.py`.
 
 ### 2.4.3 Bilhetes e Notificações
 
-| Serviço | Endpoints existentes |
-| --- | --- |
-| Bilhetes (Tomás) | `GET /health`, `GET /version`, `GET /tipos-bilhete` (RF-20, público: os tipos ativos com preço, validade, condições e n.º de viagens) |
-| Notificações | `GET /health`, `GET /version` |
+Fonte: `services/bilhetes/app/main.py` e `services/notificacoes/app/main.py`. Os dois validam o token como o Core (2.4.2). O `validador` é o papel das máquinas de validação, só no cliente `validador` do Keycloak (um token da Web App nunca valida).
+
+| Serviço | Método | Caminho | Acesso | Requisito |
+| --- | --- | --- | --- | --- |
+| Bilhetes | GET | `/health`, `/version` | público | RNF-12, RNF-17 |
+| Bilhetes | GET | `/tipos-bilhete` | público | RF-20 (os tipos ativos) |
+| Bilhetes | POST | `/tipos-bilhete` | staff | RF-21 |
+| Bilhetes | PATCH | `/tipos-bilhete/{tipo_id}` | staff | RF-21 |
+| Bilhetes | POST | `/tipos-bilhete/{tipo_id}/desativar` | staff | RF-21 |
+| Bilhetes | POST | `/bilhetes` (cabeçalho `Idempotency-Key`) | passageiro | RF-22, RF-23 |
+| Bilhetes | GET | `/bilhetes/meus` | passageiro | RF-24 |
+| Bilhetes | GET | `/bilhetes/{bilhete_id}` | passageiro | RF-24 a RF-26 |
+| Bilhetes | POST | `/validacoes` (cabeçalho `Idempotency-Key`) | validador | RF-30 a RF-34 |
+| Bilhetes | GET | `/validacoes` | staff | RF-35 |
+| Notificações | GET | `/health`, `/version` | público | RNF-12, RNF-17 |
+| Notificações | POST | `/subscricoes` | passageiro | RF-52 |
+| Notificações | GET | `/subscricoes` | passageiro | RF-53 |
+| Notificações | DELETE | `/subscricoes/{subscricao_id}` | passageiro | RF-53 |
+| Notificações | GET | `/preferencias` | passageiro | RF-54 |
+| Notificações | PUT | `/preferencias` | passageiro | RF-54 |
+| Notificações | GET | `/notificacoes` | passageiro | RF-61 |
+
+O bilhete e as subscrições são sempre os do `sub` do token: o bilhete de outro passageiro dá 404, igual ao inexistente.
 
 ## 2.5 Comunicação por eventos (RabbitMQ, outbox, idempotência)
 
-Todos os eventos seguem `docs/convencao-eventos.md`, acordada pelo grupo (#42). Há dois eventos publicados: o `PerturbacaoAlterada` do Core (RF-13, #16) e o `BilheteEmitido` do Bilhetes (RF-22, #59), com o mesmo mecanismo.
+Todos os eventos seguem `docs/convencao-eventos.md`, acordada pelo grupo (#42). Há cinco eventos publicados, todos com o mesmo mecanismo: no Core, o `PerturbacaoAlterada` (RF-13, #16), o `HorarioAlterado` e o `RedeAlterada` (RF-15 a RF-18, #91); no Bilhetes, o `BilheteEmitido` (RF-22, #59) e o `BilheteValidado` (RF-34, #86). Há dois consumidores (2.5.4). Não existe nenhum evento `ViagemCancelada`: o cancelamento de uma viagem é uma perturbação do tipo `cancelamento`, e chega no `PerturbacaoAlterada`.
 
 ### 2.5.1 O evento `PerturbacaoAlterada`
 
@@ -406,6 +475,15 @@ Envelope (igual em todos os eventos; fonte: `app/envelope.py`, igual no Core e n
 
 **Versões.** Acrescentar campos não muda a versão; remover um campo ou mudar o seu significado aumenta a `versao`.
 
+**Os outros dois eventos do Core** têm o mesmo envelope (`origem` `core`, fonte `services/core/app/eventos.py`) e são escritos no outbox na transação de cada escrita do staff que muda alguma coisa:
+
+| Evento | Routing key | `dados` (lista fixa) | Quando |
+| --- | --- | --- | --- |
+| `HorarioAlterado` | `core.horario.alterado` | `acao`, `viagem_id`, `linha_id`, `tipo_dia_id`, `data`, `campos` (os que não se aplicam à ação vão a `null`) | Ações `viagem_criada`, `viagem_alterada`, `viagem_desativada`, `tipo_dia_criado`, `tipo_dia_alterado` e `excecao_definida` |
+| `RedeAlterada` | `core.rede.alterada` | `acao`, `paragem_id`, `linha_id`, `campos` | Ações `paragem_criada`, `paragem_alterada`, `paragem_desativada`, `linha_criada`, `linha_alterada`, `linha_desativada` e `sequencia_alterada` |
+
+As escritas que não mudam nada não geram evento, e os eventos nunca levam nomes, horas nem o `sub` do staff.
+
 ### 2.5.2 O evento `BilheteEmitido`
 
 | Campo | Valor |
@@ -415,7 +493,9 @@ Envelope (igual em todos os eventos; fonte: `app/envelope.py`, igual no Core e n
 | Envelope | O da 2.5.1, com `tipo` `BilheteEmitido`, `origem` `bilhetes` e `ocorrido_em` = `comprado_em` do bilhete; fonte: `services/bilhetes/app/eventos.py` |
 | `dados` | `bilhete_id`, `tipo_bilhete_id`, `preco_pago_centimos` |
 
-Os dados são os mínimos (RNF-11, A-19): nunca o código do bilhete, que é a credencial lida no QR (RF-26), nem a chave de idempotência, nem o `passageiro_id`. Com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Se um consumidor vier a precisar dele, acrescenta-se o campo sem mudar a versão. Ainda não há consumidor.
+Os dados são os mínimos (RNF-11, A-19): nunca o código do bilhete, que é a credencial lida no QR (RF-26), nem a chave de idempotência, nem o `passageiro_id`. Com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Se um consumidor vier a precisar dele, acrescenta-se o campo sem mudar a versão. Nenhum consumidor atual o consome.
+
+**`BilheteValidado`** (RF-34, `repositorio._depois_de_validar`): routing key `bilhetes.bilhete.validado`, `origem` `bilhetes`, escrito no outbox na transação de cada validação aceite nova (a revalidação e as recusadas não geram evento). O `ocorrido_em` é o instante da validação. `dados`: `validacao_id`, `tipo_bilhete_id`, `linha_id`, `viagem_id`, `data_servico`, `paragem_id` e `validado_em`. Também sem o `validador_id` e sem o `bilhete_id`: juntá-lo às viagens seguia as deslocações de uma pessoa (A-19). É consumido pelo Core para a lotação.
 
 ### 2.5.3 Outbox e relay
 
@@ -446,9 +526,12 @@ sequenceDiagram
 
 ### 2.5.4 Garantias para os consumidores
 
-- **Pelo menos uma vez.** Se o commit que marca a linha falhar depois da confirmação do broker, a linha volta a ser publicada (`relay.py`). Os consumidores têm de ser idempotentes pelo `id_evento` (tabela de eventos já processados).
+- **Pelo menos uma vez.** Se o commit que marca a linha falhar depois da confirmação do broker, a linha volta a ser publicada (`relay.py`). Os consumidores têm de ser idempotentes pelo `id_evento`: o Core com a tabela de eventos já processados, as Notificações com o `UNIQUE` das notificações (ver as filas abaixo).
 - **Ordem.** Não é garantida entre perturbações diferentes. Para a mesma perturbação, o consumidor usa o `ocorrido_em` para descartar versões antigas.
-- **Filas.** Cada consumidor tem a sua fila durável, com uma dead-letter queue (p. ex. `notificacoes.perturbacoes`, ligada a `core.perturbacao.*`). Ainda não há consumidores: chegam com as Notificações, na onda 2.
+- **Filas.** Cada consumidor declara a sua fila durável e liga-a às routing keys que lhe interessam, com prefetch 10 e confirmação (ack) só depois do commit. Não há dead-letter queue: uma mensagem malformada ou de versão desconhecida regista um aviso (sem o corpo) e é confirmada.
+  - `core.lotacao` (Core, `app/lotacao.py`): ligada a `bilhetes.bilhete.validado`. A deduplicação é a tabela `eventos_processados`: o `id_evento` regista-se na mesma transação que soma 1 a `ocupacao_viagens`, e um evento repetido não muda nada. Uma viagem desconhecida regista um aviso, não muda a ocupação e o evento fica processado.
+  - `notificacoes.eventos` (Notificações, `app/consumidor.py`): ligada a `core.perturbacao.alterada`, `core.horario.alterado` e `core.rede.alterada`. A deduplicação é o `UNIQUE (passageiro_id, id_evento, canal)` de `notificacoes`, com `ON CONFLICT DO NOTHING`: o canal só é chamado nas notificações novas. Se o Core não responder ao pedir os afetados, a mensagem não é confirmada e volta.
+  - Os eventos de antes de a fila existir não lhe chegam (2.6.8).
 
 ## 2.6 Decisões de arquitetura e compromissos
 
@@ -505,7 +588,7 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 ### 2.6.8 Relay dentro do Core, com `SKIP LOCKED` e sem `mandatory`
 
-**Decisão.** O relay do outbox é uma thread do próprio Core, que arranca no `lifespan`, e não um processo à parte. Reserva as linhas com `FOR UPDATE SKIP LOCKED`, não declara filas e publica sem `mandatory`.
+**Decisão.** O relay do outbox é uma thread do próprio serviço que publica (o Core e, com a mesma cópia do código, o Bilhetes), que arranca no `lifespan`, e não um processo à parte. Reserva as linhas com `FOR UPDATE SKIP LOCKED`, não declara filas e publica sem `mandatory`.
 
 **Porquê.**
 - Sem processo à parte, "a promoção e o rollback do Core levam o relay junto" (`CLAUDE.md`): a versão do relay é sempre a do Core que escreveu os eventos.
@@ -544,6 +627,6 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Decisão.** O `BilheteEmitido` (issue #59) leva só `bilhete_id`, `tipo_bilhete_id` e `preco_pago_centimos` (2.5.2), sem o `passageiro_id`. A especificação atribui o evento ao Bilhetes ("Publica BilheteEmitido e BilheteValidado"), e a #59 publicou-o pelo outbox, com o mesmo envelope e o mesmo relay do Core.
 
-**Porquê.** Dados pessoais mínimos (RNF-11, A-19): com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Ainda não há consumidor que precise dele. Se vier a haver, acrescenta-se o campo sem mudar a `versao` (acrescentar campos não muda a versão, 2.5.1 e `docs/convencao-eventos.md`).
+**Porquê.** Dados pessoais mínimos (RNF-11, A-19): com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Os consumidores atuais (a lotação do Core e as Notificações) não precisam dele: a lotação conta validações e as Notificações resolvem os afetados pelas subscrições. Se vier a haver um que precise, acrescenta-se o campo sem mudar a `versao` (acrescentar campos não muda a versão, 2.5.1 e `docs/convencao-eventos.md`).
 
-**Limitação.** Ainda não há consumidor: os eventos de antes de um consumidor declarar a sua fila não lhe chegam (2.6.8).
+**Limitação.** Os eventos de antes de um consumidor declarar a sua fila não lhe chegam (2.6.8).
