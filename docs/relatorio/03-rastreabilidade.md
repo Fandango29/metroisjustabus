@@ -122,8 +122,8 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RNF-04 Os eventos entre serviços não se perdem | #16, #59, #109 | #54, #67, #110 | (24) C e B `tests/test_relay.py`, C e B `int/test_integracao_rabbitmq.py`; `deploy/dev/testes-falha/testar.sh` | `app/envelope.py`, `app/relay.py` (C, B); `docs/convencao-eventos.md` | Implementado |
 | RNF-05 Chamadas síncronas com timeout e retries com backoff | — | — | — | N `app/clientecore.py` (`TEMPO_LIMITE_S = 5`) | Parcial (ver 3.3) |
 | RNF-06 A ocupação reflete uma validação em ≤ 5 s | — | — | — | — | Parcial (ver 3.3) |
-| RNF-07 p95 < 500 ms nas consultas de horários | — | — | — | — | Não implementado |
-| RNF-08 p95 < 300 ms por validação | — | — | — | — | Não implementado |
+| RNF-07 p95 < 500 ms nas consultas de horários | #117 | — | `deploy/dev/testes-carga/` (`carga.js`, `testar.sh`) | `deploy/dev/testes-carga/` | Parcial (ver 3.3) |
+| RNF-08 p95 < 300 ms por validação | #117 | — | `deploy/dev/testes-carga/` (`carga.js`, `testar.sh`) | `deploy/dev/testes-carga/` | Implementado |
 | RNF-09 Autorização por papel em cada endpoint protegido | #24 | #62 | (164) `tests/test_autenticacao.py` (C, B, N), B `tests/test_rnf09_papeis_validacao.py`, `tests/test_rf51_papeis.py` (B, N), C `int/test_integracao_escritas.py`, S `test_rnf09_recusa.py` | `app/autenticacao.py` (C, B, N); W `autenticacao/RotaProtegida.jsx` | Implementado |
 | RNF-10 Segredos fora do repositório | #32, #36, #76, #77 | #40, #80, #81, #84, #85 | — | `deploy/prod/README.md`, `deploy/dev/keycloak/`, `app/autenticacao.py` | Implementado |
 | RNF-11 Dados pessoais mínimos | — | — | (6) C e B `tests/test_relay.py`, B `tests/test_rf22_bilhete_emitido.py`, `tests/test_rf32_resposta.py`, `tests/test_rf34_bilhete_validado.py` | B `app/eventos.py`, `app/validacao.py`; N `app/envio.py`; `app/observabilidade.py` | Implementado |
@@ -137,7 +137,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RNF-19 A Web App funciona a 360 px | #89 | #105, #108 | `services/web/e2e/publico.spec.js`, `sessao-passageiro.spec.js`, `sessao-staff.spec.js` | `services/web/e2e/apoio.js`, W `estilos/app.css` | Implementado |
 | RNF-20 Ambientes recriados só a partir do repositório | #22, #36, #76, #77 | #31, #40, #80, #81, #84, #85 | — | `deploy/dev/`, `deploy/prod/`, `deploy/dev/keycloak/` | Implementado |
 
-**Totais.** Dos 48 requisitos funcionais, 45 estão implementados, 1 parcial (RF-19), 1 não implementado (RF-55) e 1 fora do âmbito (RF-43). Dos 20 não-funcionais, 13 estão implementados, 5 parciais (RNF-02, RNF-05, RNF-06, RNF-13, RNF-14) e 2 não implementados (RNF-07, RNF-08).
+**Totais.** Dos 48 requisitos funcionais, 45 estão implementados, 1 parcial (RF-19), 1 não implementado (RF-55) e 1 fora do âmbito (RF-43). Dos 20 não-funcionais, 14 estão implementados, 6 parciais (RNF-02, RNF-05, RNF-06, RNF-07, RNF-13, RNF-14) e nenhum não implementado.
 
 ## 3.3 Requisitos não implementados e porquê
 
@@ -149,7 +149,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RNF-02 | Parcial | O Core não chama o Bilhetes, mas não há um teste de falha automático com o Bilhetes parado (a prova da #109 para o RabbitMQ, o Core e as Notificações). |
 | RNF-05 | Parcial | A única chamada síncrona (Notificações → Core) tem 5 s de tempo limite, acima dos 2 s do critério; a repetição é a reentrega da mensagem, sem um teste com o serviço lento. |
 | RNF-06 | Parcial | A ocupação é atualizada pelo consumidor do `BilheteValidado` (#93), mas o prazo de 5 s não é medido em nenhum teste. |
-| RNF-07, RNF-08 | Não implementados | Não há testes de carga nem medição do p95. |
+| RNF-07 | Parcial | No pior caso (50 utilizadores sem pausa) o p95 foi 519,3 ms, 19 ms acima do limite; com pausa de 1 s cumpre (87,5 ms). Ver 5.4. |
 | RNF-13 | Parcial | As migrações não apagam dados (#76), mas não há um teste que faça um redeploy completo e confirme os dados. |
 | RNF-14 | Parcial | Os eventos seguem a convenção em `docs/convencao-eventos.md`, mas não há especificação AsyncAPI nem testes de contrato. |
 
@@ -194,6 +194,5 @@ Requisitos ou células da matriz sem issue, pull request ou teste identificável
 - [[FALTA: RF-19 — issue, pull request, teste com o ID e consulta do histórico (parcial)]]
 - [[FALTA: RF-43 — fora do âmbito; confirmar o registo da decisão na parte 1]]
 - [[FALTA: RNF-02, RNF-05, RNF-06, RNF-13, RNF-14 — issue e teste com o ID (parciais)]]
-- [[FALTA: RNF-07, RNF-08 — issue, teste e código (não implementados)]]
 - [[FALTA: RNF-03, RNF-11 — issue (os testes e o código têm o ID; nenhum título de issue o cita)]]
 - [[FALTA: RNF-10, RNF-15, RNF-20 — teste automático com o ID (só scripts e documentação)]]
