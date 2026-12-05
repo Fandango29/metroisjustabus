@@ -2,7 +2,7 @@
 
 > Responsável: Diogo. O enunciado pede: arquitetura da pipeline, gates de validação, criação e promoção de artefactos, deploy em dev e em produção, e mecanismos para lidar com builds ou deploys falhados.
 
-Cada serviço tem a sua pipeline, e as quatro usam o mesmo workflow reutilizável (`servico.yml`). Um commit na `main` passa por 9 gates até ficar no ambiente de dev, e por mais 2 antes de tocar na produção, onde ainda há um smoke test com rollback automático. O artefacto é uma imagem no GHCR com a etiqueta do SHA do commit: a mesma imagem vai do dev para a produção, sem novo build, e o `/version` de cada serviço devolve esse SHA. Entre 04/11 e 02/12 houve 203 execuções e 6 falhas, todas provocadas de propósito para provar um mecanismo: 2 bloqueios por testes, 3 rollbacks por smoke test simulado e 1 promoção recusada (6.5, 6.6; recolha anterior à ativação do blue-green). Depois da ativação, na noite de 02/12, os quatro serviços foram promovidos para a versão final (`d477bf2`) pelo blue-green, e o rollback automático e o manual foram provados no Core, já em produção (6.4).
+Cada serviço tem a sua pipeline, e as quatro usam o mesmo workflow reutilizável (`servico.yml`). Um commit na `main` passa por 9 gates até ficar no ambiente de dev, e por mais 2 antes de tocar na produção, onde ainda há um smoke test com rollback automático. O artefacto é uma imagem no GHCR com a etiqueta do SHA do commit: a mesma imagem vai do dev para a produção, sem novo build, e o `/version` de cada serviço devolve esse SHA. À data de 02/12 (recolha anterior à ativação do blue-green), entre 04/11 e 02/12 houve 203 execuções e 6 falhas, todas provocadas de propósito para provar um mecanismo: 2 bloqueios por testes, 3 rollbacks por smoke test simulado e 1 promoção recusada (6.5, 6.6). Os números até 05/12 (312 execuções, 12 falhas, das quais 5 reais depois de 02/12) estão na 8.3. Depois da ativação, na noite de 02/12, os quatro serviços foram promovidos para a versão final (`d477bf2`) pelo blue-green, e o rollback automático e o manual foram provados no Core, já em produção (6.4).
 
 ## 6.1 Arquitetura da pipeline
 
@@ -20,7 +20,7 @@ O diagrama está em 2.3.4. Aqui fica o detalhe.
 Fonte: `.github/workflows/`.
 
 - **Um serviço, uma pipeline (RNF-15).** Os `paths` fazem com que um commit só no Bilhetes não teste nem implante o Core. Um commit em `deploy/dev/**` ou no `servico.yml` dispara os quatro. O `scripts/verificar-copias.sh` está nos `paths` dos três serviços Python, porque compara ficheiros que eles partilham. Fonte: `on.push.paths` de cada `ci-cd-<serviço>.yml`.
-- **O que muda por serviço são só os inputs.** A Web App passa `comando_lint: npm run lint` e `comando_testes: npm run test:cobertura`; os serviços Python usam os valores por omissão (`ruff check .` e `pytest … --cov-fail-under=70`). O Core e o Bilhetes passam ainda `init_db_testes`, `imagem_postgres_testes` e `imagem_rabbitmq_testes`, para os testes de integração. Fonte: `servico.yml`, `inputs`; `ci-cd-core.yml`, `ci-cd-web.yml`.
+- **O que muda por serviço são só os inputs.** A Web App passa `comando_lint: npm run lint` e `comando_testes: npm run test:cobertura`; os serviços Python usam os valores por omissão (`ruff check .` e `pytest … --cov-fail-under=70`). O Core, o Bilhetes e as Notificações passam ainda `init_db_testes`, `imagem_postgres_testes` e `imagem_rabbitmq_testes`, para os testes de integração. Fonte: `servico.yml`, `inputs`; `ci-cd-core.yml`, `ci-cd-web.yml`.
 - **Os jobs de dev só correm em dois casos.** Em qualquer branch correm os testes e o build da imagem. Só na `main` a imagem é publicada e correm o deploy e os testes de sistema (`if: github.ref == 'refs/heads/main'`). Fonte: `servico.yml`, jobs `imagem`, `deploy-dev` e `testes-sistema`.
 - **Runners self-hosted nas VMs do DEI.** Os jobs que precisam do Docker do ambiente correm no runner da VM (`[self-hosted, dev]` ou `[self-hosted, prod]`). A autorização e a verificação do SHA correm em `ubuntu-latest`: se falharem, a VM de produção não chega a ser usada. Fonte: `runs-on` em `servico.yml`, `promover-prod.yml`, `rollback-prod.yml` e `autorizar-prod.yml`.
 - **Concurrency.** Cada `ci-cd-<serviço>.yml` tem o grupo `ci-cd-<serviço>`, sem cancelar o run em curso: o deploy e os testes de sistema de um run não se cruzam com os de outro run do mesmo serviço. Serviços diferentes podem correr em paralelo. O arranque, a promoção e o rollback manual partilham o grupo `producao`: nunca há duas operações em produção ao mesmo tempo. Fonte: `concurrency` nos workflows; `tests-sistema/README.md`, "Concurrency".
@@ -33,11 +33,11 @@ Um gate falhado faz falhar o job, e os jobs seguintes (`needs`) não correm.
 | --- | --- | --- | --- | --- |
 | 1 | Cópias partilhadas iguais (`verificar-copias.sh`) | `testes` | Um ficheiro partilhado (autenticação, logs, métricas, outbox) alterado só num serviço | `servico.yml`, passo "Cópias partilhadas iguais"; PR #62 |
 | 2 | Configuração do Prometheus (`promtool check config`, `check rules`, `test rules`) | `testes` | Uma configuração ou regra de alerta inválida, ou uma regra que não passa nos 4 casos de teste (o `deploy.sh` de qualquer serviço aplica esta configuração) | `servico.yml` l.67–79; PR #78 |
-| 3 | Migrações do esquema (`testes-migracoes/testar.sh`, 10 casos) | `testes` (Core e Bilhetes) | Uma alteração ao `migrar.sh` que reaplica scripts, aceita um script editado ou deixa uma migração a meio | `servico.yml` l.85–89; PR #80 |
+| 3 | Migrações do esquema (`testes-migracoes/testar.sh`, 12 casos; eram 10 na #76 e passaram a 12 com as Notificações, #99) | `testes` (Core, Bilhetes e Notificações) | Uma alteração ao `migrar.sh` que reaplica scripts, aceita um script editado ou deixa uma migração a meio | `servico.yml` l.85–89; PR #80 |
 | 4 | Lint (`ruff check .` ou `npm run lint`) | `testes` | Erros de lint | `servico.yml`, passo "Lint" |
 | 5 | Testes, com cobertura mínima de 70% (RNF-18) | `testes` | Um teste falhado, ou cobertura abaixo de 70%. No Core e no Bilhetes inclui os testes de integração contra um PostgreSQL e um RabbitMQ descartáveis, criados no job e sempre removidos no fim. A percentagem vai para o resumo do job, também quando falha | `servico.yml` l.100–212 |
 | 6 | Build da imagem final | `imagem` | Uma imagem que não se constrói (também nos branches) | `servico.yml` l.227–233 |
-| 7 | Migração no deploy (Core e Bilhetes) | `deploy-dev` | Uma migração que falha na base de dev: o deploy para antes de recriar o serviço | `deploy/dev/deploy.sh` l.237–248 |
+| 7 | Migração no deploy (Core, Bilhetes e Notificações) | `deploy-dev` | Uma migração que falha na base de dev: o deploy para antes de recriar o serviço | `deploy/dev/deploy.sh` l.237–248 |
 | 8 | Smoke test em dev (`/health` e `/version` com o SHA) | `deploy-dev` | Uma versão que não arranca ou não responde: rollback para a anterior e job falhado | `deploy/dev/deploy.sh` l.84–109 e 257–279 |
 | 9 | Testes de sistema (47 testes, só leitura, sem login) | `testes-sistema` | O ambiente de dev inteiro: `/health` dos quatro serviços, `/version` com o SHA do run, consultas públicas, SPA e `/config.json`, 401 nas rotas protegidas | `servico.yml` l.291–321; `tests-sistema/README.md`; PR #79 |
 | 10 | Quem lançou é um dos três membros do grupo | `autorizar` (produção) | Uma conta de fora do grupo, antes de qualquer segredo ser usado | `autorizar-prod.yml` |
@@ -78,7 +78,7 @@ O job `deploy-dev` corre o `deploy/dev/deploy.sh` no checkout do runner da metro
 2. Escreve o `.env` a partir dos segredos da pipeline, com `chmod 600`.
 3. Garante o RabbitMQ (`up -d --no-build --wait rabbitmq`, sem o recriar se a configuração não mudou) e confirma que o utilizador `metro` entra com o segredo. Se falhar, sai antes de tocar no serviço.
 4. Garante o Prometheus e o Grafana, só com o segredo `GRAFANA_ADMIN_PASSWORD`. Se falhar, só dá um aviso: a monitorização não está no caminho crítico.
-5. Migra o esquema (Core e Bilhetes). Se falhar, o deploy para.
+5. Migra o esquema (Core, Bilhetes e Notificações). Se falhar, o deploy para.
 6. Descarrega a imagem do GHCR e recria só esse contentor (RNF-15).
 7. Smoke test; se falhar, rollback.
 
@@ -88,11 +88,11 @@ Fonte: `deploy/dev/README.md`, "O que o `deploy.sh` faz". O `deploy.ps1` (Window
 
 Há três workflows, todos só com `workflow_dispatch` e só para os três membros do grupo:
 
-- **Arranque** (`arranque-prod.yml`, `deploy/prod/arrancar.sh`): arranca ou volta a arrancar o ambiente completo com os 4 SHAs. Copia a configuração (compose, nginx, realm, esquema) para a pasta fixa da VM, escreve o `.env` com os segredos `PROD_*` e as linhas das cores, sobe a infraestrutura, aplica as migrações do Core e do Bilhetes, sobe as cores ativas e verifica pelo nginx os SHAs, o issuer do Keycloak e o `X-Correlation-ID`. Na ativação do blue-green, faz antes as cópias de segurança (7.4). Não faz rollback de versões. Fonte: `deploy/prod/README.md`, "Primeiro arranque"; `deploy/prod/BLUEGREEN.md`, "Arranque e ativação".
+- **Arranque** (`arranque-prod.yml`, `deploy/prod/arrancar.sh`): arranca ou volta a arrancar o ambiente completo com os 4 SHAs. Copia a configuração (compose, nginx, realm, esquema) para a pasta fixa da VM, escreve o `.env` com os segredos `PROD_*` e as linhas das cores, sobe a infraestrutura, aplica as migrações do Core, do Bilhetes e das Notificações, sobe as cores ativas e verifica pelo nginx os SHAs, o issuer do Keycloak e o `X-Correlation-ID`. Na ativação do blue-green, faz antes as cópias de segurança (7.4). Não faz rollback de versões. Fonte: `deploy/prod/README.md`, "Primeiro arranque"; `deploy/prod/BLUEGREEN.md`, "Arranque e ativação".
 - **Promoção** (`promover-prod.yml` e `deploy/prod/bluegreen.sh`, desde 02/12): leva um serviço para uma versão nova por uma troca blue-green (7.2). É a entrega contínua com aprovação manual (RNF-16, RNF-17): a aprovação é o próprio ato de lançar o workflow, que fica registado no GitHub e no resumo do job. Os passos:
   1. quem lançou (`autorizar-prod.yml`);
   2. o SHA passou na pipeline (job em `ubuntu-latest`, fora da VM);
-  3. no Core e no Bilhetes, o `preparar-migracoes.sh` extrai o `migrar.sh` e os scripts do esquema do SHA promovido (um SHA anterior à #76 é recusado);
+  3. no Core, no Bilhetes e nas Notificações, o `preparar-migracoes.sh` extrai o `migrar.sh` e os scripts do esquema do SHA promovido (um SHA anterior à #76 é recusado);
   4. na VM: trinco, imagem confirmada no GHCR e migrações; se algo falhar aqui, nada muda;
   5. a versão nova sobe na cor inativa (só a linha `<SERVIÇO>_<COR>_IMAGE` do `.env` muda, numa cópia `600` trocada com `mv`, sem a mostrar);
   6. verificação pela rede interna (health e `/version` com o SHA), antes de receber tráfego; se falhar, o nginx não muda (`falhou_antes_da_troca`);
@@ -113,7 +113,7 @@ Dois cuidados, documentados no mesmo README:
 
 Cada troca e cada rollback que chegam a mudar alguma coisa acrescentam uma linha a `historico-promocoes.jsonl`, na pasta fixa da VM, e a mesma linha vai para o resumo do job. As falhas antes disso (autorização, SHA, imagem, migrações) não tocam na produção e não entram no histórico. Desde o blue-green, cada linha tem ainda `acao` (`troca` ou `rollback_manual`), `cor_anterior` e `cor_nova`. Fonte: `deploy/prod/README.md`, "Histórico das promoções (métricas DORA)"; `deploy/prod/BLUEGREEN.md`, "Histórico".
 
-Em `quem` está sempre a conta de um membro do grupo. As linhas de antes da ativação (29/11, `promover.sh`):
+Em `quem` está sempre a conta de um membro do grupo. O histórico inteiro tem 16 registos à data de 05/12 (3 de 29/11, 7 de 02/12 e 6 de 05/12); as tabelas abaixo são o retrato de 02/12 (3 + 7 linhas), e as 6 promoções de 05/12 estão na 7.6.1 e na 8.3. As linhas de antes da ativação (29/11, `promover.sh`):
 
 | `data` (UTC) | `servico` | `sha_anterior` | `sha_novo` | `resultado` | `duracao_s` | O que foi |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -153,7 +153,7 @@ Com as consultas `jq` do README sobre o histórico inteiro (as 3 linhas de 29/11
 1. **Ativação** (run 46987008457, "Arranque da produção", 02/12, 22:38 UTC, sucesso), com os SHAs que estavam em produção: core, bilhetes e notificações `213bc02`, web `00b1b04`. O detalhe está na 7.2 e na 7.4.
 2. **Promoção dos quatro serviços** para `d477bf2`, pela tabela acima, entre as 22:43 e as 22:55 UTC.
 
-Estado final, verificado na metro-prod a 02/12: os 4 serviços em `d477bf2`, todos na cor green. O `/config.json` da Web App aponta o Keycloak para `/auth`. O login continua indisponível enquanto não houver HTTPS, porque o `keycloak-js` só funciona em contexto seguro (7.6; `services/web/README.md`, "Login").
+Estado final, verificado na metro-prod a 02/12: os 4 serviços em `d477bf2`, todos na cor green. O `/config.json` da Web App aponta o Keycloak para `/auth`. A 02/12 o login ainda estava indisponível, porque o `keycloak-js` só funciona em contexto seguro; desde 05/12 há HTTPS na produção (7.6.1), a 443, com a 80 a redirecionar, e o Core e a Web App foram promovidos nesse dia para `47237e2` (7.6.1).
 
 ## 6.5 Builds e deploys falhados: bloqueio e rollback
 
@@ -179,7 +179,7 @@ Diferenças entre os dois rollbacks:
 
 ## 6.6 Números das execuções
 
-Recolha a 02/12 com `gh run list --all -L 500 --json workflowName,conclusion,headBranch,createdAt,event,databaseId`, agrupada com `jq` por workflow, branch e resultado. São 203 execuções, entre 04/11 e 02/12. A recolha é anterior à ativação do blue-green. Os 8 runs de produção dessa noite (1 arranque, 6 promoções, das quais 1 falha provocada, e 1 rollback manual) estão na 6.4 e não entram na tabela.
+Recolha a 02/12 (os números desta secção são desse dia; os de 05/12, com mais 5 falhas reais, estão na 8.3) com `gh run list --all -L 500 --json workflowName,conclusion,headBranch,createdAt,event,databaseId`, agrupada com `jq` por workflow, branch e resultado. São 203 execuções, entre 04/11 e 02/12. A recolha é anterior à ativação do blue-green. Os 8 runs de produção dessa noite (1 arranque, 6 promoções, das quais 1 falha provocada, e 1 rollback manual) estão na 6.4 e não entram na tabela.
 
 | Workflow | Total | `main` | Outros branches | Sucesso | Falha |
 | --- | --- | --- | --- | --- | --- |

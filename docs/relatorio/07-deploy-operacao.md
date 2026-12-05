@@ -12,7 +12,7 @@ O sistema corre em dois ambientes separados, cada um numa VM do DEI com o seu ru
 | --- | --- | --- |
 | Onde | VM `metro-dev`, runner `[self-hosted, dev]`; ou o portátil | VM `metro-prod`, runner `[self-hosted, prod]` |
 | Contentores | 9 (4 serviços, 3 bases, RabbitMQ, Keycloak) e mais 2 no perfil `observabilidade` (Prometheus, Grafana) | 11 a correr (nginx da frente, 4 serviços, 4 bases incluindo a do Keycloak, RabbitMQ, Keycloak). Cada serviço tem duas cores, e só a ativa está a correr (7.2) |
-| Entrada | Cada serviço na sua porta (8000 a 8003); o nginx do contentor da Web App encaminha `/api/core/` e `/api/bilhetes/` | Só o nginx da frente, na porta 80; o resto só na rede interna `metro-interna` |
+| Entrada | Cada serviço na sua porta (8000 a 8003); o nginx do contentor da Web App encaminha `/api/core/` e `/api/bilhetes/` | Só o nginx da frente: HTTPS na 443 e a 80 a redirecionar para HTTPS (desde 05/12, 7.6.1); o resto só na rede interna `metro-interna` |
 | Portas só no `127.0.0.1` | AMQP 5672, Prometheus 9090, Grafana 3000 | — |
 | Keycloak | `start-dev`, arrancado à mão | `start`, com base própria (`keycloak-db`) |
 | Reinício | `restart: unless-stopped` | `restart: unless-stopped`: depois de um reboot da VM, tudo volta sem intervenção |
@@ -59,7 +59,7 @@ Fonte: `deploy/prod/BLUEGREEN.md`.
 | c: rollback manual | 257, 0 | 1724, 0 |
 | Outbox no caso a | 160/160 publicadas, 0 duplicados | 170/170, 0 duplicados |
 
-Fonte: PR #81, "Prova fora de produção". A prova com tráfego contínuo cobre só o Core; o mecanismo é o mesmo nos outros serviços (`BLUEGREEN.md`, "Limitação"). A ativação também foi provada fora de produção (`testar-ativacao.sh`, 5/5 no portátil e na metro-dev, partindo do estado de produção de então). Fonte: PR #84, "Prova da ativação".
+Fonte: PR #81, "Prova fora de produção". A prova com tráfego contínuo cobre só o Core; o mecanismo é o mesmo nos outros serviços (`BLUEGREEN.md`, "Limitação"). A ativação também foi provada fora de produção (`testar-ativacao.sh`, à data do PR #84 com 5 casos, a a e, 5/5 no portátil e na metro-dev, partindo do estado de produção de então; o caso f, do HTTPS, acrescentou-se na #106, e o valor final são 6 casos). Fonte: PR #84, "Prova da ativação".
 
 **Ativação em produção (02/12).** É o primeiro arranque depois do merge da ativação (PR #84): run 46987008457, "Arranque da produção", às 22:38 UTC, com sucesso, com os SHAs que estavam em produção (core, bilhetes e notificações `213bc02`, web `00b1b04`). Antes, foram feitas cópias manuais das 4 bases e criada a etiqueta `prod-antes-ativacao`, para a reversão (PR #84, "Como foi feito"). Resultado, verificado na metro-prod:
 
@@ -103,7 +103,7 @@ No fim, os 4 serviços estão em `d477bf2`, todos na cor green. Fonte: `historic
 
 **Uma base por serviço, cada uma com o seu volume.** Em produção: `core-db`, `bilhetes-db`, `notificacoes-db` e `keycloak-db`, e ainda o volume do RabbitMQ (`metroisjustabus-prod_*-dados`). Em dev, o mesmo sem o Keycloak, e mais o volume do Prometheus. Nenhum serviço lê a base de outro. Fonte: `volumes` dos dois `docker-compose.yml`; `CLAUDE.md`, "Arquitetura".
 
-**Migrações do esquema (#76).** Em dev, o `deploy.sh` corre o `deploy/dev/migrar.sh` antes de recriar o Core ou o Bilhetes:
+**Migrações do esquema (#76).** Em dev, o `deploy.sh` corre o `deploy/dev/migrar.sh` antes de recriar o Core, o Bilhetes ou as Notificações:
 
 - uma tabela de controlo `esquema_migracoes` por base, com o nome, o checksum SHA-256, a data e o modo (`aplicada` ou `linha de base`); um script registado nunca volta a correr;
 - cada script corre numa transação com o seu registo: se falhar, não fica nada dele e os seguintes não correm;
@@ -113,9 +113,9 @@ No fim, os 4 serviços estão em `d477bf2`, todos na cor green. Fonte: `historic
 
 Fonte: `deploy/dev/README.md`, "Migrações do esquema"; PR #80.
 
-Os testes (`deploy/dev/testes-migracoes/testar.sh`, também na pipeline do Core e do Bilhetes) passam 10/10. Com versões estragadas do `migrar.sh`, falham os casos certos (2 a 5, 9 e 7). Fonte: PR #80, "Testes".
+Os testes (`deploy/dev/testes-migracoes/testar.sh`, também na pipeline do Core, do Bilhetes e das Notificações) têm 12 casos e passam 12/12 (eram 10 na #76; as Notificações, #99, acrescentaram 2). Com versões estragadas do `migrar.sh`, falham os casos certos (2 a 5, 9 e 7). Fonte: PR #80, "Testes".
 
-**Em produção, as migrações são automáticas desde a ativação (02/12)**, com o mesmo `migrar.sh`: no arranque, depois de as bases ficarem saudáveis, e em cada promoção do Core e do Bilhetes, com o `migrar.sh` e os scripts **do SHA promovido** (o `preparar-migracoes.sh` extrai-os com `git archive`). Se uma migração falhar, a promoção para e a versão anterior continua a servir. As montagens do `initdb.d` saíram do compose de produção. Até à ativação, os scripts eram aplicados à mão, com o psql de dentro do contentor. Fonte: `deploy/prod/README.md`, "Migrações automáticas (#76)" e "Recurso manual".
+**Em produção, as migrações são automáticas desde a ativação (02/12)**, com o mesmo `migrar.sh`: no arranque, depois de as bases ficarem saudáveis, e em cada promoção do Core, do Bilhetes e das Notificações, com o `migrar.sh` e os scripts **do SHA promovido** (o `preparar-migracoes.sh` extrai-os com `git archive`). Se uma migração falhar, a promoção para e a versão anterior continua a servir. As montagens do `initdb.d` saíram do compose de produção. Até à ativação, os scripts eram aplicados à mão, com o psql de dentro do contentor. Fonte: `deploy/prod/README.md`, "Migrações automáticas (#76)" e "Recurso manual".
 
 **Primeira execução em produção** (o arranque de ativação, run 46987008457), pela `esquema_migracoes` de cada base:
 
@@ -204,4 +204,4 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 | Promoção do Core para `47237e2` | 47539738781 | 16:03:16 → 16:04:25 UTC, 1 min 9 s, sucesso |
 | Promoção da Web App para `47237e2` | 47539874201 | 16:04:42 → 16:05:54 UTC, 1 min 12 s, sucesso |
 
-As promoções foram verificadas com o `/version`, com 200 na pesquisa e com 401 no histórico de perturbações sem login. Fonte: os runs e o `historico-promocoes.jsonl` da metro-prod.
+As promoções foram verificadas com o `/version`, com 200 na pesquisa e com 401 no histórico de perturbações sem login. Entre o arranque e estas duas houve mais 4 promoções, todas com sucesso (10:51 a 10:56 UTC; runs 47511525765, 47511644382, 47511764508 e 47511877658). Com elas, o `historico-promocoes.jsonl` tem 16 registos: 3 de 29/11, 7 de 02/12 (o retrato da 6.4) e 6 de 05/12. Fonte: os runs e o `historico-promocoes.jsonl` da metro-prod.

@@ -8,10 +8,10 @@ O relatório é escrito aqui, em Markdown, ao longo das semanas, e convertido pa
 | 2. Design do sistema | [`02-design.md`](02-design.md) | Bernardo |
 | 3. Rastreabilidade | [`03-rastreabilidade.md`](03-rastreabilidade.md) | Bernardo |
 | 4. Processo com IA e agentes | [`04-processo-ia.md`](04-processo-ia.md) | Tomás |
-| 5. Testes e verificação | [`05-testes.md`](05-testes.md) | Tomás |
+| 5. Testes e verificação | [`05-testes.md`](05-testes.md) | Diogo |
 | 6. CI/CDE/CD | [`06-cicd.md`](06-cicd.md) | Diogo |
 | 7. Deploy e operação | [`07-deploy-operacao.md`](07-deploy-operacao.md) | Diogo |
-| 8. Métricas e análise crítica | [`08-analise-critica.md`](08-analise-critica.md) | Todos |
+| 8. Métricas e análise crítica | [`08-analise-critica.md`](08-analise-critica.md) | Diogo |
 | 9. Contribuições da equipa | [`09-contribuicoes.md`](09-contribuicoes.md) | Todos |
 
 ## Regras

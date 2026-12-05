@@ -1,8 +1,8 @@
 # 1. Análise do problema e requisitos
 
-> Responsável: Diogo. Rascunho feito a partir da especificação da M1 (`docs/requisitos/especificacao-requisitos-m1.pdf`). Rever e completar a secção 1.7 no fim do projeto.
+> Responsável: Diogo.
 
-O MetroIsJustABus foi especificado com 48 requisitos funcionais, 20 não-funcionais e 22 pressupostos para as ambiguidades do enunciado. Cada requisito está ligado ao excerto do enunciado (E-01 a E-18) ou ao pressuposto (A-xx) que o justifica, e todos os 18 excertos relevantes do enunciado estão cobertos por pelo menos um requisito.
+O MetroIsJustABus foi especificado com 48 requisitos funcionais, 20 não-funcionais e 34 pressupostos (22 da M1, para as ambiguidades do enunciado, e 12 novos, A-23 a A-34, acrescentados na implementação; 1.6). Cada requisito está ligado ao excerto do enunciado (E-01 a E-18) ou ao pressuposto (A-xx) que o justifica, e todos os 18 excertos relevantes do enunciado estão cobertos por pelo menos um requisito.
 
 ## 1.1 O problema
 
@@ -118,10 +118,14 @@ Os pressupostos da especificação que o código aplica (A-03, A-07, A-08, A-10,
 
 **Conflitos identificados.** O enunciado pede que só as validações aceites sejam registadas, mas o staff quer consultar a "atividade de validação". O pressuposto A-20 resolve-o: as recusas ficam num registo separado, só para métricas e auditoria, e não contam como validações.
 
-**Alterações depois da M1.**
+**Alterações depois da M1.** Só há alterações ao âmbito e aos valores dos requisitos; os pressupostos novos (A-23 a A-34) estão na tabela da 1.6, e a rastreabilidade final na parte 3 (3.3).
 
-| Data | Requisito ou pressuposto | Alteração | Porquê |
+| Requisito ou pressuposto | Alteração | Porquê | Origem |
 | --- | --- | --- | --- |
-| 2026-11-26 | A-01 | O serviço Bilhetes tem 3 dos 4 tipos de bilhete previstos (falta o passe mensal) | A acrescentar nas tarefas RF-21 a RF-26 |
-
-<!-- Registar aqui qualquer requisito que mude, seja adiado ou fique por implementar, com a razão. -->
+| A-01 | A 26/11 o serviço Bilhetes tinha 3 dos 4 tipos previstos (faltava o passe mensal). **Resolvido:** o passe mensal (40,00 €) entrou com os restantes na base de dados do Bilhetes, e os 4 tipos existem | Decisão do grupo no plano da #21 | #21, PR #30 (27/11) |
+| RF-43 (nível de lotação para o passageiro) | **Fora do âmbito**, não implementado ("Should"). Só ficam o RF-40 a RF-42 e o RF-44 | A #93 cobriu a capacidade, a ocupação e a consulta do staff; faltou tempo para a parte do passageiro | A-29; #93; 3.3 |
+| RF-55 (apagar a conta e os dados) | **Não implementado** ("Could", o único) | Prioridade mais baixa e falta de tempo; nenhuma issue foi aberta | 3.3 |
+| RF-19 (uma alteração não apaga o histórico) | **Parcial:** desativar não apaga, mas os PATCH de nome e horas e o PUT de exceções substituem o valor anterior, e não há consulta do histórico de alterações | O histórico de alterações não foi desenhado | 3.3 |
+| RNF-07 (p95 dos horários) | **Parcial:** no pior caso (50 utilizadores sem pausa) o p95 foi 519,3 ms, 19 ms acima do limite; com pausa de 1 s cumpre (87,5 ms) | Resultado da prova de carga, registado como tal | #117, PR #118; 5.4 |
+| RNF-07 e RNF-08 (limites) | Os limites (p95 de 500 ms com 50 utilizadores, e de 300 ms por validação) são **propostas** da especificação, não confirmadas pelo docente | Não vêm do enunciado (A-21) | A-21 (nota); #117 |
+| A-23 a A-34 | 12 pressupostos novos (perturbação de âmbito `periodo`, sequência de paragens, notificações, ocupação, validade dos bilhetes, janela das validações, revalidação, histórico e pesquisa) | Regras que a especificação não dizia e que a implementação teve de fixar | 1.6 |

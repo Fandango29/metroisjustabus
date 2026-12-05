@@ -1,6 +1,6 @@
 # 8. Evidência, métricas e análise crítica
 
-> Responsáveis: todos. O enunciado pede: esforço de desenvolvimento, autonomia dos agentes e intervenção humana, iterações e retrabalho, defeitos e falhas de validação, resultados dos testes e da CI/CD, tarefas representativas, e onde os agentes foram eficazes, onde falharam e que práticas e mecanismos de validação ajudaram a detetar ou prevenir problemas.
+> Responsável: Diogo. O enunciado pede: esforço de desenvolvimento, autonomia dos agentes e intervenção humana, iterações e retrabalho, defeitos e falhas de validação, resultados dos testes e da CI/CD, tarefas representativas, e onde os agentes foram eficazes, onde falharam e que práticas e mecanismos de validação ajudaram a detetar ou prevenir problemas.
 
 Os resultados dos testes estão na parte 5 e os números das execuções na 6.6; aqui analisa-se o processo.
 
@@ -73,9 +73,16 @@ Dados de `metricas/pipeline.md` (312 execuções, de 04/11 a 05/12/2026). Figura
 | Rollback da produção | 1 | 0 | 0,0% | 1,0 | 1,0 |
 | **Total** (inclui um teste do runner) | 312 | 12 | 3,8% | | |
 
-- **Falhas por semana** (semana de calendário): 2 em 10 execuções (02/11), 0 em 1 (16/11), 4 em 80 (23/11), 6 em 221 (30/11). A taxa desce de 20% para 2,7% à medida que o volume sobe.
+- **Falhas por semana** (semana de calendário, com a segunda-feira indicada): 2 em 10 execuções (semana de 02/11), 0 em 1 (16/11), 4 em 80 (23/11) e 6 em 221 (semana de 30/11 a 06/12). A taxa desce de 20% para 2,7% à medida que o volume sobe.
 - **Deploys em dev:** 144 execuções `CI/CD*` na `main` por `push`, 142 com sucesso e 2 com falha (falha em qualquer job, não só no deploy).
-- **Produção:** 13 promoções com sucesso e 3 com falha, 4 arranques e 1 rollback manual. As 3 falhas de promoção são de 29/11 (duas) e 02/12 (uma). As 3 falhas de promoção foram todas provas pedidas, nenhuma falha real: a 29/11 (run 46257175517) a demonstração do rollback com `simular_falha=true` (#37); a 29/11 (run 46257505243) a prova do gate de validação, com um SHA falso (`1111…`) recusado por não ter run verde da pipeline na `main`; e a 02/12 (run 46988695833) a demonstração do RNF-16 no blue-green (falha simulada e rollback automático). O `historico-promocoes.jsonl` da VM (desde a ativação do blue-green) tem 14 registos com resultado sucesso, 12 trocas, 2 rollbacks automáticos (um deles é, pelo menos, a demonstração do RNF-16; a causa do outro não está registada aqui) e 1 rollback manual (demonstração do `rollback-prod.yml`). **Em produção não houve nenhuma promoção falhada por erro real; todas as falhas foram demonstrações dos mecanismos de recuperação.**
+- **Falhas depois de 02/12 (id, data, workflow).** Os números da 6.6 são de 02/12 (203 execuções, 6 falhas, todas provocadas). Depois de 02/12 houve **5 falhas**, todas reais (nenhuma foi pedida): 47145164058 (03/12, CI/CD Core, ramo `feat/93-lotacao`); 47154345436 e 47155907362 (03/12, CI/CD Notificações, ramo `feat/96-envio-notificacoes`); 47357145410 (04/12, CI/CD Core, ramo `feat/94-web-bernardo`); 47366546133 (04/12, CI/CD Web App, **na `main`**, o `tar` da #89, corrigido no PR 108). Fonte: `metricas/dados/runs.json`.
+- **Provadas de propósito vs. reais.** Das 12 falhas, 7 foram provas pedidas (as 2 de 05/11, o smoke test simulado do Core a 27/11, o ramo `teste/34-cobertura-abaixo` a 28/11 e as 3 promoções de 29/11 e 02/12, abaixo) e 5 foram falhas reais, todas depois de 02/12 e todas apanhadas pela pipeline (quatro em ramos, antes do merge; a do `tar` já na `main`).
+- **Produção:** 13 promoções com sucesso e 3 com falha (16 runs `Promover para produção`), 4 arranques e 1 rollback manual. As 3 falhas de promoção são de 29/11 (duas) e 02/12 (uma) e foram todas provas pedidas, nenhuma falha real: a 29/11 (run 46257175517) a demonstração do rollback com `simular_falha=true` (#37); a 29/11 (run 46257505243) a prova do gate de validação, com um SHA falso (`1111…`) recusado por não ter run verde da pipeline na `main`; e a 02/12 (run 46988695833) a demonstração do RNF-16 no blue-green (falha simulada e rollback automático).
+- **O `historico-promocoes.jsonl` da VM** (retrato de 05/12) tem **16 registos**, e dois campos que se contam à parte e não se somam:
+  - `resultado`: 14 `sucesso` e 2 `rollback` (16 registos). Os 2 `rollback` são os rollbacks automáticos provocados de propósito, um a 29/11 (antes do blue-green) e outro a 02/12 (demonstração do RNF-16);
+  - `acao` (só nos registos depois da ativação do blue-green; os 3 de 29/11 não a têm): 12 `troca` e 1 `rollback_manual` (a demonstração do `rollback-prod.yml`, que tem `resultado` `sucesso`).
+
+  **Em produção não houve nenhuma promoção falhada por erro real; todas as falhas foram demonstrações dos mecanismos de recuperação.**
 - **Duração:** a incluir a espera por um runner. Os CI/CD dos serviços têm mediana de 3,2 a 3,6 min e p90 de 8,4 a 8,9 min (as execuções na `main` incluem os testes de sistema e o deploy).
 
 A taxa de falha de 3,8% é baixa, mas **não mede a qualidade do código do agente**: a maior parte das correções aconteceu antes de a pipeline correr (no plano, na revisão, na verificação local), e os testes de ponta a ponta e de sistema só correm na `main`, depois do merge (o caso da #89 mostra-o). Mais números na 6.6.
@@ -158,9 +165,9 @@ Contagem do pedido ao merge, com o que o `tarefas.csv` e esta parte registam. A 
 
 ## 8.9 Limitações conhecidas de infraestrutura e operação
 
-> [a rever pelo Diogo] Rascunho feito a partir do que está registado no repositório e nos PRs. As limitações que resultam de decisões de design (outbox, relay, `aud` do token) estão na secção 2.6.
+> As limitações que resultam de decisões de design (outbox, relay, `aud` do token) estão na secção 2.6.
 
-As limitações de infraestrutura e operação que estão na 7.6 não se repetem aqui: só HTTP, segredos de produção sem environment protegido, rotação manual das passwords, a promoção que recria o contentor (blue-green por ativar) e as alterações ao esquema em produção feitas à mão (as mitigações estão na 7.3).
+As limitações de infraestrutura e operação que estão na 7.6 não se repetem aqui: o HTTPS com certificado de uma autoridade própria (ativo desde 05/12), segredos de produção sem environment protegido, rotação manual das passwords e cópias de segurança sem mecanismo periódico. O blue-green e as migrações automáticas estão ativos em produção desde 02/12 (as mitigações estão na 7.3).
 
 | Limitação | Consequência | Fonte |
 | --- | --- | --- |
@@ -170,5 +177,5 @@ As limitações de infraestrutura e operação que estão na 7.6 não se repetem
 | IPs das VMs ainda não fixados pelo DEI | O IP da metro-dev já mudou uma vez (era `10.17.0.189`); o `KEYCLOAK_ISSUER` da metro-dev depende dele | `deploy/dev/README.md`; PR #50 |
 | Antes de promover um Core com variáveis novas, é preciso um arranque com os SHAs em produção | Sem isso, o relay não arranca e os eventos ficam no outbox, sem o smoke test o detetar | PR #50, PR #54; `deploy/prod/README.md`, "Variáveis novas de um serviço" |
 | O log de erros do nginx de produção regista o pedido completo, com a query string | Exceção conhecida à RNF-12; por isso as APIs nunca põem dados sensíveis na query string | `deploy/prod/README.md`, "Logs e diagnóstico" |
-| Imagens públicas no GHCR | [a confirmar pelo Diogo: não está registado no repositório] | — |
+| Imagens públicas no GHCR | Confirmado: as 4 imagens (core, bilhetes, notificacoes, web) são públicas no GHCR. Qualquer pessoa pode descarregá-las e ver o código dos serviços, apesar de o repositório ser privado. As imagens não contêm segredos: entram em runtime pelo `.env` e pelos GitHub Secrets (RNF-10). Melhoria futura: torná-las privadas (a metro-dev e a produção já fazem login no GHCR) | Estado do pacote no GHCR, confirmado pelo Diogo |
 | `%2F` nos IDs pelo nginx de produção | Registado na issue #58 (aberta). O que se verifica nos ficheiros: o `nginx.conf` da Web App usa o `$request_uri` para um ID com `%2F` continuar a ser um só segmento; o `rotas.conf` de produção usa `proxy_pass http://core/;` | `services/web/nginx.conf`; `deploy/prod/nginx/rotas.conf` |

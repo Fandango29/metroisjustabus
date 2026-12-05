@@ -1,6 +1,6 @@
 # Anexo da parte 4: tarefas delegadas ao agente, PR a PR
 
-> Anexo da secção 4.3. Uma linha por pull request fundido na `main` entre 26/11 e 01/12 (PR #1 a PR #71).
+> Anexo da secção 4.3. Uma linha por pull request fundido na `main` entre 26/11 e 01/12 (PR #1 a PR #71). **Cobre até 01/12**: os PRs seguintes (até 05/12) só entram na parte 8.
 
 Os dados vêm só do GitHub: o corpo de cada PR, os seus commits e as reviews. Nada é deduzido. Quando o PR não diz uma coisa, a célula diz "não registado no PR".
 
