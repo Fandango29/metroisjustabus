@@ -24,6 +24,30 @@ test('linhas', async ({ page }) => {
   await verificarPagina(page, { titulo: 'Linhas' })
 })
 
+test('RF-07: pesquisa de linhas e de paragens por parte do nome, em minúsculas', async ({
+  page,
+}) => {
+  for (const [caminho, rotulo] of [
+    ['/linhas', 'Pesquisar linhas por nome'],
+    ['/paragens', 'Pesquisar paragens por nome'],
+  ]) {
+    await page.goto(caminho)
+    const primeira = page.locator('main ul a').first()
+    await expect(primeira, `Nada na lista de ${caminho}`).toBeVisible()
+    const href = await primeira.getAttribute('href')
+    // Uma palavra do nome (sem o ID da linha), em minúsculas: a pesquisa ignora maiúsculas
+    const palavras = (await primeira.textContent()).split(/\s+/).filter((p) => p.length >= 3)
+    const parte = palavras.at(-1).toLowerCase()
+
+    await page.getByLabel(rotulo).fill(parte)
+    await page.getByRole('button', { name: 'Pesquisar' }).click()
+
+    await expect(page).toHaveURL(/\?q=/)
+    await expect(page.locator(`main ul a[href="${href}"]`)).toBeVisible()
+    await verificarPagina(page)
+  }
+})
+
 test('uma linha, com as paragens e os horários', async ({ page }) => {
   await abrirPrimeiraLinha(page)
   await expect(page.getByRole('heading', { name: 'Paragens' })).toBeVisible()

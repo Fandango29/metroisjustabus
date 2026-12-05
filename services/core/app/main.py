@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app import lotacao, metricas, perturbacoes, rede, relay, repositorio
+from app import lotacao, metricas, perturbacoes, pesquisa, rede, relay, repositorio
 from app.autenticacao import Utilizador, exigir_papel
 from app.metricas import MiddlewareMetricas
 from app.observabilidade import MiddlewareCorrelacao, configurar_logs
@@ -96,10 +96,32 @@ def version():
     return {"servico": "core", "commit": os.getenv("APP_COMMIT_SHA", "desconhecido")}
 
 
+def _ler_pesquisa(q: str | None) -> str | None:
+    """RF-07: o texto da pesquisa; vazio ou com mais de 60 caracteres dá 422 sem o repetir."""
+    if q is None:
+        return None
+    texto = pesquisa.ler_q(q)
+    if texto is None:
+        raise repositorio.DadosInvalidos(pesquisa.MENSAGEM_INVALIDA)
+    return texto
+
+
 @app.get("/linhas")
-def listar_linhas():
-    """RF-01: lista as linhas da rede."""
-    return repositorio.obter_linhas()
+def listar_linhas(q: str | None = None):
+    """RF-01: lista as linhas da rede. RF-07: com `q`, só as que têm `q` no nome.
+
+    A pesquisa não distingue maiúsculas nem acentos e procura parte do nome; % e _ contam como
+    texto. Sem resultados dá uma lista vazia; `q` vazio ou com mais de 60 caracteres, 422.
+    """
+    return repositorio.obter_linhas(_ler_pesquisa(q))
+
+
+@app.get("/paragens")
+def listar_paragens_publicas(q: str | None = None):
+    """RF-07: lista as paragens ativas da rede ({id, nome}, pelo ID), com a pesquisa `q`
+    opcional, com as mesmas regras do GET /linhas. Consulta pública, sem conta (A-22).
+    """
+    return repositorio.obter_paragens_publicas(_ler_pesquisa(q))
 
 
 @app.get("/linhas/{linha_id}/paragens")
@@ -643,6 +665,58 @@ async def gestao_paragens(utilizador: Staff):
     Só com o papel staff (RNF-09): sem token 401, sem o papel 403. Pelo ID.
     """
     return await run_in_threadpool(repositorio.listar_paragens_gestao)
+
+
+_FORMATO_INTEIRO = re.compile(r"[1-9]\d{0,5}", re.ASCII)
+HISTORICO_LIMITE_OMISSAO = 50
+HISTORICO_LIMITE_MAXIMO = 100
+
+
+def _ler_inteiro(texto: str | None, omissao: int, maximo: int, mensagem: str) -> int:
+    """Inteiro positivo da query string até ao máximo; fora disso 422 sem repetir o valor."""
+    if texto is None:
+        return omissao
+    if _FORMATO_INTEIRO.fullmatch(texto) and int(texto) <= maximo:
+        return int(texto)
+    raise repositorio.DadosInvalidos(mensagem)
+
+
+@app.get("/gestao/perturbacoes/historico")
+async def historico_perturbacoes(
+    utilizador: Staff,
+    linha_id: str | None = None,
+    limite: str | None = None,
+    pagina: str | None = None,
+):
+    """RF-14: o staff consulta as perturbações passadas, das mais recentes para as mais antigas.
+
+    Só com o papel staff (RNF-09). Passadas = encerradas ou, sem encerramento, com o fim
+    previsto já passado (o complemento do RF-12). Ordem: fim efetivo e depois ID, do mais
+    recente. `linha_id` opcional, com a regra do filtro do RF-12 (a linha, as suas paragens e
+    viagens e as de toda a rede); `limite` de 1 a 100 (50 por omissão) e `pagina` a partir de
+    1; `tem_seguinte` diz se há mais. Valores fora do formato dão 422.
+    """
+    linha = None if linha_id is None else _ler_id_filtro(linha_id, "linha")
+    maximo = _ler_inteiro(
+        limite,
+        HISTORICO_LIMITE_OMISSAO,
+        HISTORICO_LIMITE_MAXIMO,
+        f"limite inválido: usar um inteiro de 1 a {HISTORICO_LIMITE_MAXIMO}",
+    )
+    numero = _ler_inteiro(pagina, 1, 999999, "pagina inválida: usar um inteiro a partir de 1")
+    lidas, tem_seguinte = await run_in_threadpool(
+        repositorio.listar_historico_perturbacoes, _agora(), linha, maximo, numero
+    )
+    logger.info(
+        "histórico de perturbações consultado",
+        extra={"dados": {"sub": utilizador.sub, "linha_id": linha, "perturbacoes": len(lidas)}},
+    )
+    return {
+        "itens": [perturbacoes.representacao_historico(p) for p in lidas],
+        "pagina": numero,
+        "limite": maximo,
+        "tem_seguinte": tem_seguinte,
+    }
 
 
 @app.get("/gestao/tipos-dia")

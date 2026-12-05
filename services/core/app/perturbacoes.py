@@ -198,6 +198,14 @@ def representacao_publica(perturbacao, estado: str) -> dict:
     }
 
 
+def representacao_historico(perturbacao) -> dict:
+    """RF-14: uma perturbação passada para o staff: os campos públicos, sem o estado, e o
+    encerramento (null se terminou pelo fim previsto sem ser encerrada)."""
+    campos = representacao_publica(perturbacao, "")
+    del campos["estado"]
+    return {**campos, "encerrada_em": _instante(perturbacao["encerrada_em"])}
+
+
 def representacao(perturbacao) -> dict:
     """RF-10, RF-11: a perturbação como a API a devolve (instantes em hora de Lisboa)."""
     return {

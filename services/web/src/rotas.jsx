@@ -7,6 +7,7 @@ import AtividadeValidacao from './paginas/AtividadeValidacao.jsx'
 import Bilhete from './paginas/Bilhete.jsx'
 import Comprar from './paginas/Comprar.jsx'
 import GestaoRede from './paginas/GestaoRede.jsx'
+import HistoricoPerturbacoes from './paginas/HistoricoPerturbacoes.jsx'
 import Inicio from './paginas/Inicio.jsx'
 import Linha from './paginas/Linha.jsx'
 import Linhas from './paginas/Linhas.jsx'
@@ -14,6 +15,7 @@ import MeusBilhetes from './paginas/MeusBilhetes.jsx'
 import Notificacoes from './paginas/Notificacoes.jsx'
 import NaoEncontrada from './paginas/NaoEncontrada.jsx'
 import Paragem from './paginas/Paragem.jsx'
+import Paragens from './paginas/Paragens.jsx'
 import Perturbacoes from './paginas/Perturbacoes.jsx'
 import Subscricoes from './paginas/Subscricoes.jsx'
 import TiposBilhete from './paginas/TiposBilhete.jsx'
@@ -27,6 +29,7 @@ export default function RotasApp() {
         {/* Consultas públicas, sem conta (A-22) */}
         <Route path="linhas" element={<Linhas />} />
         <Route path="linhas/:linhaId" element={<Linha />} />
+        <Route path="paragens" element={<Paragens />} />
         <Route path="paragens/:paragemId" element={<Paragem />} />
         <Route path="viagens/:viagemId" element={<Viagem />} />
         <Route path="perturbacoes" element={<Perturbacoes />} />
@@ -43,6 +46,7 @@ export default function RotasApp() {
         <Route element={<RotaProtegida papel="staff" />}>
           <Route path="gestao/validacoes" element={<AtividadeValidacao />} />
           <Route path="gestao/rede" element={<GestaoRede />} />
+          <Route path="gestao/perturbacoes/historico" element={<HistoricoPerturbacoes />} />
         </Route>
         <Route path="*" element={<NaoEncontrada />} />
       </Route>

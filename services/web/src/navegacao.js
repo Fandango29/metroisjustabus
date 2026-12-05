@@ -18,6 +18,7 @@ export const NAVEGACAO = Object.freeze([
     entradas: [
       { para: caminhos.inicio(), texto: 'Início' },
       { para: caminhos.linhas(), texto: 'Linhas, paragens e horários' },
+      { para: caminhos.paragens(), texto: 'Pesquisar paragens' },
       { para: caminhos.perturbacoes(), texto: 'Perturbações' },
     ],
   },
@@ -36,6 +37,11 @@ export const NAVEGACAO = Object.freeze([
     entradas: [
       { para: caminhos.gestaoRede(), texto: 'Gestão da rede', papel: 'staff' },
       { para: caminhos.atividadeValidacao(), texto: 'Atividade de validação', papel: 'staff' },
+      {
+        para: caminhos.historicoPerturbacoes(),
+        texto: 'Histórico de perturbações',
+        papel: 'staff',
+      },
     ],
   },
   {

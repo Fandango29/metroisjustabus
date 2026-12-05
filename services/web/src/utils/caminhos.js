@@ -15,6 +15,7 @@ export const caminhos = {
   inicio: () => '/',
   linhas: () => '/linhas',
   linha: (linhaId, data) => comQuery(`/linhas/${segmento(linhaId)}`, { data }),
+  paragens: () => '/paragens',
   paragem: (paragemId) => `/paragens/${segmento(paragemId)}`,
   viagem: (viagemId, data) => comQuery(`/viagens/${segmento(viagemId)}`, { data }),
   perturbacoes: ({ linha, paragem } = {}) => comQuery('/perturbacoes', { linha, paragem }),
@@ -30,4 +31,6 @@ export const caminhos = {
   atividadeValidacao: () => '/gestao/validacoes',
   // #94, sessão 2 (só staff)
   gestaoRede: () => '/gestao/rede',
+  // #113 (só staff)
+  historicoPerturbacoes: () => '/gestao/perturbacoes/historico',
 }

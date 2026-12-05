@@ -60,6 +60,31 @@ describe('RF-01: lista de linhas', () => {
     expect(within(alerta).getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
   })
 
+  it('RF-07: pesquisar linhas por nome usa ?q= no URL e no pedido', async () => {
+    const api = simularApi({
+      '/api/core/linhas': ok(LINHAS),
+      '/api/core/linhas?q=hospital': ok([LINHAS[0]]),
+    })
+    const { utilizador } = renderNaRota('/linhas')
+    await screen.findByRole('link', { name: 'L2 Estação - Universidade' })
+
+    await utilizador.type(screen.getByLabelText('Pesquisar linhas por nome'), 'hospital')
+    await utilizador.click(screen.getByRole('button', { name: 'Pesquisar' }))
+
+    expect(await screen.findByRole('button', { name: 'Limpar' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'L2 Estação - Universidade' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'L1 Hospital - Universidade' })).toBeVisible()
+    expect(api.urls()).toEqual(['/api/core/linhas', '/api/core/linhas?q=hospital'])
+  })
+
+  it('RF-07: pesquisa sem resultados mostra uma mensagem, não um erro', async () => {
+    simularApi({ '/api/core/linhas?q=zzz': ok([]) })
+    renderNaRota('/linhas?q=zzz')
+
+    expect(await screen.findByText('Nenhuma linha com este nome.')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('o pedido leva o X-Correlation-ID', async () => {
     api = simularApi({ '/api/core/linhas': ok(LINHAS) })
     renderNaRota('/linhas')

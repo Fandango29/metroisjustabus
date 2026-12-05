@@ -10,7 +10,8 @@ const sessao = (estado, papeis = []) => ({ estado, temPapel: (papel) => papeis.i
 const resumo = (s) =>
   Object.fromEntries(gruposVisiveis(s).map(({ titulo, entradas }) => [titulo, entradas.map(({ texto }) => texto)]))
 
-const VIAJAR = ['Início', 'Linhas, paragens e horários', 'Perturbações']
+const VIAJAR = ['Início', 'Linhas, paragens e horários', 'Pesquisar paragens','Perturbações']
+const GESTAO = ['Gestão da rede', 'Atividade de validação', 'Histórico de perturbações']
 
 describe('#70: grupos e entradas do menu por sessão', () => {
   it('visitante: Viajar, Bilhetes sem "Os meus bilhetes", e Conta com Entrar e Criar conta', () => {
@@ -33,7 +34,7 @@ describe('#70: grupos e entradas do menu por sessão', () => {
     expect(resumo(sessao('autenticado', ['staff']))).toEqual({
       Viajar: VIAJAR,
       Bilhetes: ['Bilhetes e preços'],
-      Gestão: ['Gestão da rede', 'Atividade de validação'],
+      Gestão: GESTAO,
       Conta: ['Sair'],
     })
   })
@@ -42,7 +43,7 @@ describe('#70: grupos e entradas do menu por sessão', () => {
     expect(resumo(sessao('autenticado', ['passageiro', 'staff']))).toEqual({
       Viajar: VIAJAR,
       Bilhetes: ['Bilhetes e preços', 'Os meus bilhetes'],
-      Gestão: ['Gestão da rede', 'Atividade de validação'],
+      Gestão: GESTAO,
       Conta: ['As minhas subscrições', 'Notificações', 'Sair'],
     })
   })

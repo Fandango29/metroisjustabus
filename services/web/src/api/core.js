@@ -6,9 +6,14 @@ const BASE = '/api/core'
 // Quantas próximas passagens se pedem numa paragem (o Core aceita de 1 a 20)
 export const LIMITE_PROXIMAS_PASSAGENS = 10
 
-/** RF-01: [{id, nome}] */
-export function obterLinhas({ sinal } = {}) {
-  return pedirJson(`${BASE}/linhas`, { sinal })
+/** RF-01: [{id, nome}]; RF-07: com q, só as que têm q no nome */
+export function obterLinhas({ sinal, q } = {}) {
+  return pedirJson(`${BASE}/linhas`, { parametros: { q }, sinal })
+}
+
+/** RF-07: as paragens ativas [{id, nome}]; com q, só as que têm q no nome */
+export function obterParagens({ sinal, q } = {}) {
+  return pedirJson(`${BASE}/paragens`, { parametros: { q }, sinal })
 }
 
 /** RF-02: [{id, nome, ordem}] pela ordem do percurso */
@@ -45,6 +50,14 @@ export function obterProximasPassagens(paragemId, { sinal } = {}) {
 /** RF-12: perturbações ativas e planeadas, com filtros opcionais */
 export function obterPerturbacoes({ linha, paragem } = {}, { sinal } = {}) {
   return pedirJson(`${BASE}/perturbacoes`, { parametros: { linha, paragem }, sinal })
+}
+
+/** RF-14 (só staff): {itens, pagina, limite, tem_seguinte}, das mais recentes */
+export function obterHistoricoPerturbacoes({ linha_id, limite, pagina } = {}, { sinal } = {}) {
+  return pedirJson(`${BASE}/gestao/perturbacoes/historico`, {
+    parametros: { linha_id, limite, pagina },
+    sinal,
+  })
 }
 
 /** RF-42 (só staff): {viagem_id, data, capacidade, ocupacao, disponivel, percentagem} */
