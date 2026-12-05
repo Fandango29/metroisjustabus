@@ -400,7 +400,7 @@ Com `url_publico` em `https://`, o `arrancar.sh` recusa, antes de mexer em nada,
 
 ### Ativar
 
-Depois do merge, correr o "Arranque da produção" com os SHAs em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)) e `url_publico=https://10.17.0.204` (a omissão). O nginx é recriado (portas e utilizador novos), o Keycloak também (muda o `KC_HOSTNAME`) e os três serviços Python (muda o `KEYCLOAK_ISSUER`). O `urls-cliente-web.sh` atualiza no lugar os URLs do cliente `web` (nunca `partialImport`). Confirmar que o `issuer` em `https://10.17.0.204/auth/realms/metroisjustabus/.well-known/openid-configuration` começa por `https://` e não tem porta.
+Depois do merge, correr o "Arranque da produção" com os SHAs em produção (ver [Que SHAs estão em produção](#que-shas-estão-em-produção)) e `url_publico=https://10.17.0.204` (a omissão). O nginx é recriado uma vez (portas, utilizador e volume dos certificados novos): durante alguns segundos (2 a 4 s na prova da ativação) o site não responde em nenhuma rota. As promoções e os rollbacks seguintes não o recriam (só `nginx -s reload`), nem os arranques seguintes com a mesma configuração. O Keycloak também é recriado (muda o `KC_HOSTNAME`) e os três serviços Python (muda o `KEYCLOAK_ISSUER`). O `urls-cliente-web.sh` atualiza no lugar os URLs do cliente `web` (nunca `partialImport`). Confirmar que o `issuer` em `https://10.17.0.204/auth/realms/metroisjustabus/.well-known/openid-configuration` começa por `https://` e não tem porta.
 
 ### Instalar e remover a autoridade nos computadores do grupo
 

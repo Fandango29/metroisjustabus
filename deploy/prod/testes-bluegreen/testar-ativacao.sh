@@ -20,7 +20,8 @@
 # nunca responde), bilhetes A e B (o mesmo código), notificações A e web A.
 #
 # Casos, todos com tráfego contínuo pelo nginx (/api/core/linhas, /api/bilhetes/tipos-bilhete,
-# /api/notificacoes/health e /), com pedidos, erros e a maior janela de erros por rota:
+# /api/notificacoes/health e /), com pedidos, erros, a maior janela de erros e os códigos por rota
+# (0 erros em todas as rotas, exceto durante o arranque dos casos a e d: ver ROTAS_SEM_BASE):
 #   (a) ativação (arrancar.sh novo);
 #   (b) troca do bilhetes A -> B como o workflow (preparar-migracoes.sh e bluegreen.sh);
 #   (c) arranque outra vez com os SHAs em produção;
@@ -67,9 +68,14 @@ REPO_GIT=${ATIVACAO_REPO:-$REPO}
 COMMIT_PARTIDA=56eae29
 COMMIT_76=d477bf2
 MINIMO_PEDIDOS=100
-# As duas primeiras dependem de uma base que a ativação recria (core-db e bilhetes-db): nos casos
-# a e d, a janela de erros delas é medida e mostrada; nas outras exige-se 0 erros
+# As duas primeiras dependem de uma base que a ativação recria (core-db e bilhetes-db). As outras
+# duas (ROTAS_SEM_BASE) só dependem do nginx, que a ativação também recria uma vez (#106: o compose
+# novo tem outras portas, o "user" e o volume dos certificados). Nos casos a e d, durante o
+# arranque, a janela de erros é medida e mostrada em todas as rotas, e nas rotas sem base não pode
+# passar de JANELA_MAXIMA_NGINX segundos; nos outros casos exige-se 0 erros em todas as rotas.
 ROTAS=(/api/core/linhas /api/bilhetes/tipos-bilhete /api/notificacoes/health /)
+ROTAS_SEM_BASE=(/api/notificacoes/health /)
+JANELA_MAXIMA_NGINX=10
 IMAGEM_POSTGRES=postgres:16.16
 
 for comando in docker git jq curl openssl awk timeout; do
@@ -345,37 +351,47 @@ terminar_trafego() {
     parar_trafego
 }
 
-# Resumo do tráfego por rota: "rota pedidos erros janela_s" (janela: a maior sequência de erros,
-# do primeiro erro ao pedido certo seguinte)
+# Resumo do tráfego por rota: "rota pedidos erros janela_s códigos" (janela: a maior sequência de
+# erros, do primeiro erro ao pedido certo seguinte; códigos: "<código>x<n>" dos erros, separados por
+# vírgulas, ou "-": um ligacao_7 é o nginx sem ninguém na porta, um 502 é o serviço atrás dele)
 resumo_trafego() {
     awk '
         { t = $1; r = $2; ok = ($3 ~ /^2[0-9][0-9]$/) }
         { pedidos[r]++ }
-        !ok { erros[r]++; if (!(r in inicio)) inicio[r] = t; ultimo[r] = t }
+        !ok { erros[r]++; codigos[r, $3]++; if (!(r in inicio)) inicio[r] = t; ultimo[r] = t }
         ok && (r in inicio) { j = t - inicio[r]; if (j > janela[r]) janela[r] = j; delete inicio[r] }
         END {
             for (r in inicio) { j = ultimo[r] - inicio[r]; if (j > janela[r]) janela[r] = j }
-            for (r in pedidos) printf "%s %d %d %.1f\n", r, pedidos[r], erros[r] + 0, janela[r] + 0
+            for (k in codigos) {
+                split(k, p, SUBSEP)
+                lista[p[1]] = lista[p[1]] (lista[p[1]] == "" ? "" : ",") p[2] "x" codigos[k]
+            }
+            for (r in pedidos)
+                printf "%s %d %d %.1f %s\n", r, pedidos[r], erros[r] + 0, janela[r] + 0, (r in lista ? lista[r] : "-")
         }' "$TMP/trafego" | sort
 }
 
-# Verifica o tráfego: pelo menos MINIMO_PEDIDOS por rota; 0 erros nas rotas de $@ (todas se vazio).
-# Escreve o texto em $TRAFEGO.
+# Verifica o tráfego: pelo menos MINIMO_PEDIDOS por rota e 0 erros em todas as rotas. Com
+# "ativacao" em $1 (casos a e d, durante o arranque), a janela de erros é medida e mostrada em vez
+# de se exigir 0: nas rotas sem base (a recriação do nginx) não pode passar de JANELA_MAXIMA_NGINX
+# segundos; nas rotas com base (a recriação das bases) não tem máximo. Escreve o texto em $TRAFEGO.
 verificar_trafego() {
-    local -a sem_erros=("$@")
-    local rota pedidos erros janela texto=""
-    [[ ${#sem_erros[@]} -gt 0 ]] || sem_erros=("${ROTAS[@]}")
+    local modo=${1:-}
+    local rota pedidos erros janela codigos texto=""
     for rota in "${ROTAS[@]}"; do
-        read -r _ pedidos erros janela < <(resumo_trafego | awk -v r="$rota" '$1 == r' || true)
+        read -r _ pedidos erros janela codigos < <(resumo_trafego | awk -v r="$rota" '$1 == r' || true)
         pedidos=${pedidos:-0}
         erros=${erros:-0}
         janela=${janela:-0.0}
         texto+="${texto:+; }${rota} ${pedidos} pedidos, ${erros} erros"
-        [[ "$erros" == 0 ]] || texto+=" (janela ${janela} s)"
+        [[ "$erros" == 0 ]] || texto+=" (janela ${janela} s: ${codigos})"
         [[ "$pedidos" -ge "$MINIMO_PEDIDOS" ]] ||
             falhar "${rota}: só ${pedidos} pedidos (mínimo ${MINIMO_PEDIDOS}): o '0 erros' não teria significado"
-        if printf '%s\n' "${sem_erros[@]}" | grep -qxF -- "$rota"; then
+        if [[ "$modo" != ativacao ]]; then
             igual "erros em ${rota}" "0" "$erros"
+        elif printf '%s\n' "${ROTAS_SEM_BASE[@]}" | grep -qxF -- "$rota"; then
+            awk -v j="$janela" -v m="$JANELA_MAXIMA_NGINX" 'BEGIN { exit !(j <= m) }' ||
+                falhar "${rota}: janela de erros de ${janela} s (máximo ${JANELA_MAXIMA_NGINX} s, a recriação do nginx)"
         fi
     done
     TRAFEGO="$texto"
@@ -451,7 +467,7 @@ caso_a() {
     local copias n dump base saida linhas fonte copias_norm
     arrancar_com_trafego --core "${SHA[core_a]}" --bilhetes "${SHA[bilhetes_a]}" \
         --notificacoes "${SHA[notificacoes_a]}" --web "${SHA[web_a]}"
-    verificar_trafego /api/notificacoes/health /
+    verificar_trafego ativacao
     igual "código de saída" "0" "$RC"
 
     # Migrações
@@ -693,7 +709,7 @@ caso_d() {
     local depois_falha
     arrancar_com_trafego --core "${SHA[core_c]}" --bilhetes "${SHA[bilhetes_a]}" \
         --notificacoes "${SHA[notificacoes_a]}" --web "${SHA[web_a]}"
-    verificar_trafego /api/notificacoes/health /
+    verificar_trafego ativacao
     depois_falha="$TRAFEGO"
     [[ "$RC" -ne 0 ]] || falhar "o arrancar.sh não falhou com o core C"
     grep -q 'Há cores que não ficaram saudáveis' "$TMP/saida" || falhar "não parou no passo das cores"
