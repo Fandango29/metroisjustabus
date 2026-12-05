@@ -1,0 +1,112 @@
+# Ambiente descartável dos testes de falha (#109). Só usado pelo testar.sh desta pasta, sempre
+# com um -p próprio e um --env-file falso (gerado pelo testar.sh). Não reutiliza o compose de
+# dev: esse publica as portas 8000-8003, 5672 e 15672 e chocava com o dev na metro-dev.
+#
+# Sem portas publicadas e sem "restart" (é o testar.sh que decide quando cada um arranca e
+# para). Bases em tmpfs. O RabbitMQ tem um volume com nome e o hostname fixo, para as filas
+# duráveis e as mensagens persistentes sobreviverem a um "stop". Os nomes dos serviços são os do
+# compose de dev (o migrar.sh usa os das bases).
+#
+# Keycloak fictício: os testes não chamam nenhuma rota protegida (os eventos são escritos
+# diretamente no outbox), por isso as variáveis só têm de existir.
+
+x-keycloak: &keycloak
+  KEYCLOAK_ISSUER: http://keycloak.invalid/realms/metroisjustabus
+  KEYCLOAK_JWKS_URL: http://keycloak.invalid/realms/metroisjustabus/protocol/openid-connect/certs
+  KEYCLOAK_CLIENTE: web
+
+x-servico: &servico
+  labels:
+    - ${FALHA_LABEL:?falta FALHA_LABEL}
+  healthcheck:
+    # A imagem python:3.13-slim não tem curl
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+    start_period: 5s
+
+x-base: &base
+  # Etiqueta exata, igual à de deploy/dev/docker-compose.yml
+  image: postgres:16.16
+  labels:
+    - ${FALHA_LABEL:?falta FALHA_LABEL}
+  environment:
+    POSTGRES_USER: ${FALHA_DB_USER:?falta FALHA_DB_USER}
+    POSTGRES_PASSWORD: ${FALHA_DB_PASSWORD:?falta FALHA_DB_PASSWORD}
+    POSTGRES_DB: ${FALHA_DB_NAME:?falta FALHA_DB_NAME}
+  tmpfs:
+    - /var/lib/postgresql/data
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 1s
+    timeout: 3s
+    retries: 30
+
+services:
+  core:
+    <<: *servico
+    image: ${FALHA_REGISTO:?falta FALHA_REGISTO}-core:${FALHA_TAG:?falta FALHA_TAG}
+    environment:
+      <<: *keycloak
+      DATABASE_URL: postgresql://${FALHA_DB_USER}:${FALHA_DB_PASSWORD}@core-db:5432/${FALHA_DB_NAME}
+      RABBITMQ_URL: amqp://falha:${FALHA_RABBITMQ_PASSWORD:?falta FALHA_RABBITMQ_PASSWORD}@rabbitmq:5672/
+    depends_on:
+      core-db:
+        condition: service_healthy
+
+  bilhetes:
+    <<: *servico
+    image: ${FALHA_REGISTO}-bilhetes:${FALHA_TAG}
+    environment:
+      <<: *keycloak
+      DATABASE_URL: postgresql://${FALHA_DB_USER}:${FALHA_DB_PASSWORD}@bilhetes-db:5432/${FALHA_DB_NAME}
+      RABBITMQ_URL: amqp://falha:${FALHA_RABBITMQ_PASSWORD}@rabbitmq:5672/
+    depends_on:
+      bilhetes-db:
+        condition: service_healthy
+
+  notificacoes:
+    <<: *servico
+    image: ${FALHA_REGISTO}-notificacoes:${FALHA_TAG}
+    environment:
+      <<: *keycloak
+      DATABASE_URL: postgresql://${FALHA_DB_USER}:${FALHA_DB_PASSWORD}@notificacoes-db:5432/${FALHA_DB_NAME}
+      RABBITMQ_URL: amqp://falha:${FALHA_RABBITMQ_PASSWORD}@rabbitmq:5672/
+      CORE_URL: http://core:8000
+    depends_on:
+      notificacoes-db:
+        condition: service_healthy
+
+  core-db: *base
+  bilhetes-db: *base
+  notificacoes-db: *base
+
+  rabbitmq:
+    # Etiqueta exata, igual à de deploy/dev/docker-compose.yml
+    image: rabbitmq:4.1.8-management
+    # O RabbitMQ guarda os dados por nome do nó (rabbit@<hostname>): fixo, para o volume servir
+    hostname: rabbitmq
+    labels:
+      - ${FALHA_LABEL}
+    environment:
+      RABBITMQ_DEFAULT_USER: falha
+      RABBITMQ_DEFAULT_PASS: ${FALHA_RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq-dados:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  rabbitmq-dados:
+    labels:
+      - ${FALHA_LABEL}
+
+networks:
+  default:
+    labels:
+      - ${FALHA_LABEL}
