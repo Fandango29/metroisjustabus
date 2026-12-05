@@ -2,7 +2,7 @@
 // p95 < 300 ms). Corre com o k6, só em dev (ver testar.sh). Nunca imprime o segredo, o token nem
 // os códigos dos bilhetes.
 import http from 'k6/http';
-import { check, fail } from 'k6';
+import { check, fail, sleep } from 'k6';
 import exec from 'k6/execution';
 import { SharedArray } from 'k6/data';
 import { Counter } from 'k6/metrics';
@@ -21,6 +21,7 @@ const KEYCLOAK = __ENV.CARGA_KEYCLOAK_URL;
 const VUS = Number(__ENV.CARGA_VUS || 50);
 const DURACAO = Number(__ENV.CARGA_DURACAO || 60);
 const RITMO = Number(__ENV.CARGA_RITMO || 20);
+const PAUSA = Number(__ENV.CARGA_PAUSA || 0);
 const SEGREDO = __ENV.VALIDADOR_CLIENT_SECRET;
 const SO_ESTE = __ENV.CARGA_SO_CENARIO || '';
 
@@ -116,6 +117,7 @@ export function horarios(dados) {
   const data = dados.datas[Math.floor(Math.random() * dados.datas.length)];
   const r = http.get(`${CORE}/linhas/${linha}/horario?data=${data}`, { tags: { name: 'horario' } });
   check(r, { 'horário 200': (x) => x.status === 200 });
+  if (PAUSA > 0) sleep(PAUSA);
 }
 
 let token = null; // por VU

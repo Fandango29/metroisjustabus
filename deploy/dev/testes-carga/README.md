@@ -46,6 +46,11 @@ Os códigos dos bilhetes lêem-se da base do Bilhetes de dev (consulta só de le
 
 É gerado pelo Keycloak (Admin Console → cliente `validador` → Credentials) e nunca vai para o repositório, para o ecrã nem para um ficheiro. Lê-se com `read -rs` (sem eco), como acima; vai para o contentor com `-e VALIDADOR_CLIENT_SECRET` (sem valor na linha de comandos). Se o token vier de um emissor diferente do esperado pelos serviços (`KEYCLOAK_ISSUER`, `http://localhost:8080/realms/metroisjustabus` em dev), as validações dão 401 e o `testar.sh` diz-o; usa então `CARGA_KEYCLOAK_URL` igual ao issuer.
 
+## Opções
+
+- `CARGA_CENARIOS=horarios|validacoes|todos` (omissão `todos`). Com `horarios` não é preciso o segredo do validador e não se semeiam nem leem códigos (`CARGA_SEMEAR` e `CARGA_CODIGOS` são recusados); o RNF-08 sai "não medido". Com `validacoes`, o RNF-07 sai "não medido".
+- `CARGA_PAUSA=<segundos>` (omissão `0`, como até aqui): pausa de cada utilizador entre pedidos no cenário dos horários. A linha `Resumo:` mostra `pausa=Xs` nos horários. **Uma medição com pausa é um cenário à parte** (utilizadores com um ritmo mais realista) e **nunca substitui o pior caso** (50 utilizadores sem pausa), que é o que prova o RNF-07.
+
 ## Porque só em dev
 
 - O script recusa qualquer URL cujo host não seja `localhost`, `127.0.0.1` ou um IP da própria VM.
@@ -55,4 +60,4 @@ Os códigos dos bilhetes lêem-se da base do Bilhetes de dev (consulta só de le
 
 ## Variáveis
 
-`CARGA_VUS` (50), `CARGA_DURACAO` (60), `CARGA_RITMO` (20), `CARGA_CORE_URL`, `CARGA_BILHETES_URL`, `CARGA_KEYCLOAK_URL`, `CARGA_CODIGOS`, `CARGA_SEMEAR`, `CARGA_IMAGEM_K6`, `CARGA_ETIQUETA` (`carga`, label `metro.testes=carga`).
+`CARGA_VUS` (50), `CARGA_DURACAO` (60), `CARGA_RITMO` (20), `CARGA_PAUSA` (0), `CARGA_CENARIOS` (`todos`), `CARGA_CORE_URL`, `CARGA_BILHETES_URL`, `CARGA_KEYCLOAK_URL`, `CARGA_CODIGOS`, `CARGA_SEMEAR`, `CARGA_IMAGEM_K6`, `CARGA_ETIQUETA` (`carga`, label `metro.testes=carga`).

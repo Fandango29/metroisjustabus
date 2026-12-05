@@ -14,6 +14,10 @@
 #   CARGA_KEYCLOAK_URL       omissão http://localhost:8080 (o issuer que os serviços esperam é
 #                            http://localhost:8080/realms/metroisjustabus, ver docker-compose.yml)
 #   CARGA_VUS (50), CARGA_DURACAO (60, segundos), CARGA_RITMO (20 validações/s)
+#   CARGA_PAUSA=<segundos>   pausa entre pedidos de cada utilizador no cenário dos horários
+#                            (omissão 0 = sem pausa, o pior caso); é uma medição à parte
+#   CARGA_CENARIOS           horarios | validacoes | todos (omissão). Com "horarios" não é preciso
+#                            o segredo e não se semeiam nem leem códigos
 #   CARGA_CODIGOS            ficheiro com um código por linha; sem ele, lê-os (só leitura) da base
 #                            do Bilhetes de dev
 #   CARGA_SEMEAR=<N>         insere N bilhetes simples válidos na base do Bilhetes do DEV (passageiro
@@ -39,6 +43,18 @@ KEYCLOAK_URL=${CARGA_KEYCLOAK_URL:-http://localhost:8080}
 VUS=${CARGA_VUS:-50}
 DURACAO=${CARGA_DURACAO:-60}
 RITMO=${CARGA_RITMO:-20}
+PAUSA=${CARGA_PAUSA:-0}
+[[ "$PAUSA" =~ ^[0-9]{1,3}(\.[0-9]{1,3})?$ ]] || { echo "CARGA_PAUSA inválida: $PAUSA" >&2; exit 1; }
+CENARIOS=${CARGA_CENARIOS:-todos}
+case "$CENARIOS" in
+    horarios | validacoes) SO_CENARIO=$CENARIOS ;;
+    todos) SO_CENARIO= ;;
+    *) echo "CARGA_CENARIOS inválido (horarios, validacoes ou todos): $CENARIOS" >&2; exit 1 ;;
+esac
+if [[ "$CENARIOS" == horarios ]]; then
+    [[ -z "${CARGA_SEMEAR:-}${CARGA_CODIGOS:-}" ]] ||
+        { echo "CARGA_SEMEAR e CARGA_CODIGOS não se usam com CARGA_CENARIOS=horarios." >&2; exit 1; }
+fi
 for numero in "$VUS" "$DURACAO" "$RITMO"; do
     [[ "$numero" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "Valor numérico inválido: $numero" >&2; exit 1; }
 done
@@ -63,7 +79,7 @@ verificar_url CARGA_CORE_URL "$CORE_URL"
 verificar_url CARGA_BILHETES_URL "$BILHETES_URL"
 verificar_url CARGA_KEYCLOAK_URL "$KEYCLOAK_URL"
 
-[[ -n "${VALIDADOR_CLIENT_SECRET:-}" ]] ||
+[[ "$CENARIOS" == horarios || -n "${VALIDADOR_CLIENT_SECRET:-}" ]] ||
     { echo "Falta a variável de ambiente VALIDADOR_CLIENT_SECRET (ver README.md)." >&2; exit 1; }
 
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -83,7 +99,9 @@ docker ps -aq --filter "label=$LABEL" | xargs -r docker rm -fv >/dev/null
 # --- Códigos dos bilhetes (nunca impressos) ---
 CODIGOS="$TMP/dados/codigos.txt"
 (umask 077; : >"$CODIGOS")
-if [[ -n "${CARGA_SEMEAR:-}" ]]; then
+if [[ "$CENARIOS" == horarios ]]; then
+    : # sem validações: não há códigos nem segredo
+elif [[ -n "${CARGA_SEMEAR:-}" ]]; then
     # Semeadura explícita (só dev): imita a compra (bilhetes.gerar_codigo: secrets.token_urlsafe(16),
     # 22 caracteres [A-Za-z0-9_-]; colunas do repositorio._SQL_EMITIR) numa só transação
     [[ "$CARGA_SEMEAR" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "CARGA_SEMEAR inválido: $CARGA_SEMEAR" >&2; exit 1; }
@@ -143,18 +161,26 @@ SQL
     rm -f "$TMP/consulta.saida"
 fi
 QUANTOS=$(wc -l <"$CODIGOS" | tr -d ' ')
-if (( QUANTOS < 20 )); then
+if [[ "$CENARIOS" == horarios ]]; then
+    :
+elif (( QUANTOS < 20 )); then
     echo "Só há ${QUANTOS} códigos de bilhetes válidos (mínimo 20). Compra bilhetes em dev (Web App), usa CARGA_CODIGOS ou CARGA_SEMEAR=<N>." >&2
     exit 1
 fi
-echo "Códigos de bilhetes carregados: ${QUANTOS} (não são mostrados)."
-if (( QUANTOS < RITMO * DURACAO )); then
+if [[ "$CENARIOS" != horarios ]]; then
+    echo "Códigos de bilhetes carregados: ${QUANTOS} (não são mostrados)."
+fi
+if [[ "$CENARIOS" != horarios ]] && (( QUANTOS < RITMO * DURACAO )); then
     echo "AVISO: há ${QUANTOS} códigos para ${RITMO} x ${DURACAO} = $((RITMO * DURACAO)) validações: alguns códigos repetem-se (revalidação, 200) e deixam de medir só primeiras validações aceites. Usa CARGA_SEMEAR>=$((RITMO * DURACAO))." >&2
 fi
 
 # --- Carga ---
 echo "Imagem do k6: ${IMAGEM}"
-echo "A correr: ${VUS} VUs x ${DURACAO}s nos horários, depois ${RITMO} validações/s x ${DURACAO}s."
+case "$CENARIOS" in
+    horarios) echo "A correr: ${VUS} VUs x ${DURACAO}s nos horários (pausa ${PAUSA}s)." ;;
+    validacoes) echo "A correr: ${RITMO} validações/s x ${DURACAO}s." ;;
+    *) echo "A correr: ${VUS} VUs x ${DURACAO}s nos horários (pausa ${PAUSA}s), depois ${RITMO} validações/s x ${DURACAO}s." ;;
+esac
 
 set +e
 docker run --rm --label "$LABEL" --network host --read-only --cap-drop ALL \
@@ -162,7 +188,7 @@ docker run --rm --label "$LABEL" --network host --read-only --cap-drop ALL \
     -v "$DIR/carga.js:/carga.js:ro" -v "$TMP/dados:/dados:ro" -v "$TMP/saida:/saida" \
     -e CARGA_CORE_URL="$CORE_URL" -e CARGA_BILHETES_URL="$BILHETES_URL" \
     -e CARGA_KEYCLOAK_URL="$KEYCLOAK_URL" -e CARGA_VUS="$VUS" -e CARGA_DURACAO="$DURACAO" \
-    -e CARGA_RITMO="$RITMO" -e VALIDADOR_CLIENT_SECRET \
+    -e CARGA_RITMO="$RITMO" -e CARGA_PAUSA="$PAUSA" -e CARGA_SO_CENARIO="$SO_CENARIO"     -e VALIDADOR_CLIENT_SECRET \
     "$IMAGEM" run --quiet --no-color /carga.js >"$TMP/k6.log" 2>&1
 RC=$?
 set -e
@@ -182,6 +208,14 @@ H_P95=$(valor horarios_p95); H_P99=$(valor horarios_p99); H_N=$(valor horarios_p
 V_P95=$(valor validacoes_p95); V_P99=$(valor validacoes_p99); V_N=$(valor validacoes_pedidos)
 V_201=$(valor validacoes_201); V_200=$(valor validacoes_200); V_ERRO=$(valor validacoes_erro); V_401=$(valor validacoes_401)
 
+if [[ "$CENARIOS" != horarios ]]; then
+    # um contador que nunca foi incrementado não aparece no resumo do k6: é 0
+    [[ -n "$V_201" && "$V_201" != NA ]] || V_201=0
+    [[ -n "$V_200" && "$V_200" != NA ]] || V_200=0
+    [[ -n "$V_ERRO" && "$V_ERRO" != NA ]] || V_ERRO=0
+    [[ -n "$V_401" && "$V_401" != NA ]] || V_401=0
+fi
+
 if [[ "${V_401:-0}" != "0" && "${V_401:-NA}" != "NA" ]]; then
     echo "Validações com 401: token com emissor diferente do esperado (o issuer dos serviços tem de ser igual ao do token; ver CARGA_KEYCLOAK_URL)." >&2
 fi
@@ -199,9 +233,17 @@ V_ERRO_MAU=0
 R7=FALHA; R8=FALHA
 verificar 500 "${H_P95:-NA}" "$H_ERRO_MAU" && R7=OK
 verificar 300 "${V_P95:-NA}" "$V_ERRO_MAU" && R8=OK
+[[ "$CENARIOS" == validacoes ]] && R7="não medido"
+[[ "$CENARIOS" == horarios ]] && R8="não medido"
 
-echo "Resumo: horarios p95=$(ms "${H_P95:-NA}")ms p99=$(ms "${H_P99:-NA}")ms pedidos/s=$(rps "${H_N:-NA}") erros=$(taxa "${H_E:-NA}") | validacoes p95=$(ms "${V_P95:-NA}")ms p99=$(ms "${V_P99:-NA}")ms pedidos/s=$(rps "${V_N:-NA}") erros=${V_ERRO:-NA} (aceites 201=${V_201:-NA}, 200 revalidação/recusada=${V_200:-NA})"
+PARTE_H="horarios pausa=${PAUSA}s p95=$(ms "${H_P95:-NA}")ms p99=$(ms "${H_P99:-NA}")ms pedidos/s=$(rps "${H_N:-NA}") erros=$(taxa "${H_E:-NA}")"
+PARTE_V="validacoes p95=$(ms "${V_P95:-NA}")ms p99=$(ms "${V_P99:-NA}")ms pedidos/s=$(rps "${V_N:-NA}") erros=${V_ERRO:-NA} (aceites 201=${V_201:-NA}, 200 revalidação/recusada=${V_200:-NA})"
+case "$CENARIOS" in
+    horarios) echo "Resumo: ${PARTE_H}" ;;
+    validacoes) echo "Resumo: ${PARTE_V}" ;;
+    *) echo "Resumo: ${PARTE_H} | ${PARTE_V}" ;;
+esac
 echo "RNF-07 (p95 < 500 ms, erros < 1%): ${R7}"
 echo "RNF-08 (p95 < 300 ms, sem erros): ${R8}"
 
-[[ "$R7" == OK && "$R8" == OK ]] || exit 1
+if [[ "$R7" == FALHA || "$R8" == FALHA ]]; then exit 1; fi
