@@ -59,4 +59,9 @@ tarefa,semana,descricao,requisitos,responsavel,agente,pr,iteracoes,autonomia,def
 129,S4,Revisão de coerência do relatório,relatório,Bernardo,Claude Code,130,1,alta,0,0,0
 131,S4,Relatório parte 2 atualizada ao estado final,relatório,Bernardo,Claude Code,132,1,media,0,1,0
 133,S4,Relatório parte 4 sem marcadores,relatório,Diogo,Claude Code,134,1,alta,0,0,0
-135,S4,Métricas finais,métricas,Diogo,Claude Code,,0,—,,0,0
+135,S4,Métricas finais,métricas,Diogo,Claude Code,136,1,alta,0,0,0
+137,S4,Prompts das sessões do Claude Code,evidência,Diogo,Claude Code,138,1,alta,0,0,0
+139,S4,"Monitorização em produção, Prometheus e Grafana",monitorização,Bernardo,Claude Code,140,1,alta,0,0,0
+141,S4,Figuras no relatório e evidência da monitorização,relatório,Diogo,Claude Code,142,1,media,0,1,0
+143,S4,Esforço estimado na parte 9,relatório,Diogo,Claude Code,144,1,alta,0,0,0
+145,S4,Métricas finais (até 07/12),métricas,Diogo,Claude Code,,0,—,,0,0
