@@ -5,7 +5,7 @@ Produção do MetroIsJustABus na VM `metro-prod` (IP privado `10.17.0.204`, runn
 - Os serviços usam as imagens já publicadas no GHCR, pela etiqueta do SHA do commit. Nunca são construídas na VM.
 - O nginx é a única porta exposta. Os serviços, as bases de dados, o RabbitMQ e o Keycloak só existem na rede interna do Docker (`metro-interna`).
 - Cada serviço tem duas cores (blue-green, RNF-16): a ativa recebe o tráfego, e a outra fica parada com a versão anterior, para o rollback. Ver [`BLUEGREEN.md`](BLUEGREEN.md).
-- O esquema do Core e do Bilhetes é aplicado pelo `deploy/dev/migrar.sh` (#76), no arranque e em cada promoção.
+- O esquema do Core, do Bilhetes e das Notificações é aplicado pelo `deploy/dev/migrar.sh` (#76), no arranque e em cada promoção.
 - HTTPS na porta 443 com um certificado de uma autoridade própria (mkcert, #106), enquanto o DEI não entrega o IP público, o DNS `metroisjustabus.dei.uc.pt` e um certificado público. **Só os computadores com o `rootCA.pem` da autoridade instalado confiam no site** (ver [Ativar o HTTPS](#ativar-o-https)). A porta 80 só responde ao `/health` e redireciona para HTTPS.
 
 ```
@@ -117,7 +117,7 @@ Ninguém escreve passwords à mão: são geradas e enviadas diretamente para o G
    gh run watch
    ```
 
-   O runner da metro-prod copia a configuração para `~/metroisjustabus-prod`, escreve o `.env` (`600`) e descarrega as imagens. Depois sobe a infraestrutura, aplica as migrações do Core e do Bilhetes (`migrar.sh`) e sobe as cores ativas, sempre à espera dos healthchecks. No fim verifica pelo nginx:
+   O runner da metro-prod copia a configuração para `~/metroisjustabus-prod`, escreve o `.env` (`600`) e descarrega as imagens. Depois sobe a infraestrutura, aplica as migrações do Core, do Bilhetes e das Notificações (`migrar.sh`) e sobe as cores ativas, sempre à espera dos healthchecks. No fim verifica pelo nginx:
    - que os serviços respondem e estão nos SHAs pedidos;
    - que o Keycloak anuncia `https://10.17.0.204/auth/realms/metroisjustabus`, sem `:8080`;
    - que o `X-Correlation-ID` passa.
@@ -210,9 +210,9 @@ O `docker compose ps` é a fonte certa: mostra as cores que estão a correr (a a
 
 ### Migrações automáticas (#76)
 
-O esquema do Core e do Bilhetes é aplicado pelo `deploy/dev/migrar.sh` (ver `deploy/dev/README.md`, "Migrações do esquema"), como em dev:
+O esquema do Core, do Bilhetes e das Notificações é aplicado pelo `deploy/dev/migrar.sh` (ver `deploy/dev/README.md`, "Migrações do esquema"), como em dev:
 
-- **Arranque:** o `arrancar.sh` corre `migrar.sh --servico core --pasta <pasta fixa>/init-db -- <argumentos do compose da pasta fixa>` (e o mesmo para o Bilhetes, com `init-db-bilhetes`) depois de as bases ficarem saudáveis e antes de subir as cores.
+- **Arranque:** o `arrancar.sh` corre `migrar.sh --servico core --pasta <pasta fixa>/init-db -- <argumentos do compose da pasta fixa>` (e o mesmo para o Bilhetes, com `init-db-bilhetes`, e para as Notificações, com `init-db-notificacoes`) depois de as bases ficarem saudáveis e antes de subir as cores.
 - **Promoção:** o `bluegreen.sh` corre-o antes de subir a cor nova, com o `migrar.sh` e os scripts **do SHA promovido** (o `preparar-migracoes.sh` extrai-os com `git archive` para uma pasta temporária), porque a promoção não copia configuração. Se a migração falhar, a promoção para e a versão anterior continua a servir.
 - **Sem `initdb.d`:** as montagens `init-db` e `init-db-bilhetes` saíram do compose de produção, como em dev. As Notificações mantêm a sua.
 - **Primeira execução (a ativação, 02/12):** as bases de produção não tinham tabela de controlo. A linha de base regista o que já existe sem o correr e aplica o resto, cada script na sua transação:

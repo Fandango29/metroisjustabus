@@ -2,7 +2,7 @@
 
 O `docker-compose.yml` desta pasta serve para duas coisas:
 
-- **No portátil:** `docker compose up -d --build` com um `.env` copiado do `.env.example`, e depois `bash migrar.sh --servico core` e `bash migrar.sh --servico bilhetes` para criar os esquemas (ver ["Migrações do esquema"](#migrações-do-esquema)).
+- **No portátil:** `docker compose up -d --build` com um `.env` copiado do `.env.example`, e depois `bash migrar.sh --servico core` e `bash migrar.sh --servico bilhetes` para criar os esquemas (ver ["Migrações do esquema"](#migrações-do-esquema)). Quando o `.env.example` ganha variáveis novas, é preciso acrescentá-las ao `.env` local; senão as bases de dados não arrancam pela primeira vez.
 - **Na metro-dev** (`10.17.0.206`, só pela VPN): a pipeline (`.github/workflows/servico.yml`, job "Deploy em desenvolvimento") corre o `deploy.sh` no checkout do runner `[self-hosted, dev]`.
 
 O IP da metro-dev já mudou uma vez (era `10.17.0.189`) e pode voltar a mudar até o DEI o fixar.
