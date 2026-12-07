@@ -1,0 +1,54 @@
+name: Monitorização da produção
+
+# Prometheus e Grafana na metro-prod (RNF-12, issue #139), num projeto próprio
+# (metro-observabilidade), sem tocar nos serviços em execução. Ver deploy/prod/README.md,
+# "Monitorização". Só corre à mão, por um dos três membros do grupo (autorizar-prod.yml).
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "Ligar (arranca ou atualiza a configuração) ou desligar (o histórico fica)"
+        type: choice
+        options: [ligar, desligar]
+        required: true
+
+permissions:
+  contents: read
+
+# O mesmo grupo dos outros workflows de produção: nunca ao mesmo tempo que um arranque, uma
+# promoção ou um rollback
+concurrency:
+  group: producao
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  autorizar:
+    uses: ./.github/workflows/autorizar-prod.yml
+
+  observabilidade:
+    name: Monitorização (${{ inputs.acao }}) na metro-prod
+    needs: autorizar
+    runs-on: [self-hosted, prod]
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      # O segredo só neste passo; o script nunca o mostra
+      - name: Ligar (deploy/prod/observabilidade.sh ligar)
+        if: inputs.acao == 'ligar'
+        env:
+          GRAFANA_ADMIN_PASSWORD: ${{ secrets.PROD_GRAFANA_ADMIN_PASSWORD }}
+        run: bash deploy/prod/observabilidade.sh ligar
+
+      # A cor ativa de cada serviço a 1 no Prometheus; os alvos e a cor vão para o resumo do job
+      - name: Verificar (deploy/prod/observabilidade.sh verificar)
+        if: inputs.acao == 'ligar'
+        run: bash deploy/prod/observabilidade.sh verificar
+
+      - name: Desligar (deploy/prod/observabilidade.sh desligar)
+        if: inputs.acao == 'desligar'
+        run: bash deploy/prod/observabilidade.sh desligar
