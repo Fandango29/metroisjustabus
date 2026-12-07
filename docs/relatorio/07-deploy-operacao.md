@@ -156,6 +156,16 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 
 **Em produção (#139).** Os mesmos Prometheus e Grafana, com as mesmas regras e o mesmo painel, num projeto compose próprio (`metro-observabilidade`) que não toca nos serviços em execução. O Prometheus entra na rede interna da produção e descobre as cores do blue-green pelo DNS do Docker: só as cores a correr resolvem, por isso uma troca não deixa alvos em baixo nem pede reconfiguração. Portas só em `127.0.0.1` (túnel SSH). Liga-se e desliga-se pelo workflow `observabilidade-prod.yml` (só os membros do grupo), que verifica a cor ativa de cada serviço no Prometheus. Prova fora de produção: `deploy/prod/testes-observabilidade/testar.sh`. Fonte: `deploy/prod/README.md`, "Monitorização".
 
+Evidência: ligada a 07/12/2026 pelo workflow `observabilidade-prod.yml`, nos runs 47815544241 (11:59 UTC) e 47816786172 (12:07 UTC, novo `ligar` com a password definida pela equipa), ambos com sucesso. O acesso foi só por túnel SSH.
+
+![Figura 7.1 — Alvos do Prometheus em produção](figuras/producao-prometheus-alvos.png)
+
+*Figura 7.1 — Alvos do Prometheus em produção, todos UP: `core-green`, `bilhetes-blue`, `notificacoes-blue`, `rabbitmq` e `rabbitmq-filas`.*
+
+![Figura 7.2 — Painel do Grafana em produção](figuras/producao-grafana-painel.png)
+
+*Figura 7.2 — Painel do Grafana em produção: pedidos/s por serviço, 0 erros, p95 do Core ~22 ms e das Notificações ~10 ms, filas vazias.*
+
 **Diagnóstico de falhas.**
 
 | Sintoma | Onde ver | Fonte |
