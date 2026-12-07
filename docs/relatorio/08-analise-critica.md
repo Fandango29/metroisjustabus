@@ -10,7 +10,7 @@ Há duas fontes, em `metricas/`: `tarefas.csv` (uma linha por tarefa) e `pipelin
 
 **Falha de processo, dita com franqueza:** o registo contínuo das tarefas falhou. Não se foi escrevendo no dia em que cada tarefa fechava. O `tarefas.csv` foi **reconstruído a 05/12/2026** a partir do plano de tarefas e do GitHub (issues, PRs e execuções). Consequências:
 
-- Não há horas de início e de fim nem número de prompts por tarefa no `tarefas.csv`. Não se mede a duração das tarefas nem o esforço em horas; o esforço vê-se pelas iterações (PRs por tarefa) e pelo retrabalho, e o esforço de cada pessoa é descrito por ela na parte 9.
+- Não há horas de início e de fim nem número de prompts por tarefa no `tarefas.csv`. Não se mede a duração das tarefas nem o esforço em horas; o esforço vê-se pelas iterações (PRs por tarefa) e pelo retrabalho, e o esforço de cada pessoa é descrito por ela na parte 9, com uma estimativa em horas feita por cada membro no fim do projeto.
 - O registo dos prompts também não foi contínuo (parou na issue #2). No fim, os prompts de todas as sessões do Claude Code foram recuperados dos registos locais e estão em `prompts/prompts-m3.md`, por sessão, com a data e a hora (4.2.4). Mesmo assim, não se mediu o tempo que o agente poupou nem a duração e o esforço de cada tarefa, e os prompts não foram contados por tarefa.
 - O retrabalho conta-se pelos PRs de correção que referem a issue (`Closes/Refs #N`). Pode haver retrabalho por contar, quando o PR de correção não referia a issue.
 - Os defeitos apanhados por humanos (`defeitos_revisao`) vêm da memória de quem supervisionou, não de um registo da altura. A 8.5 lista-os um a um, para o leitor poder avaliar a contagem.
