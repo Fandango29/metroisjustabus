@@ -39,7 +39,9 @@ Das 55 tarefas com PR: **37 de autonomia alta, 17 média e 1 baixa**.
 | Bernardo Esperança | 12 | 5 | 1 | 18 |
 | Tomás Neto | 7 | 2 | 0 | 9 |
 
-Figura `tarefas-autonomia-por-semana.png`.
+![Figura 8.1 — Autonomia do agente por semana](figuras/tarefas-autonomia-por-semana.png)
+
+*Figura 8.1 — Autonomia do agente por semana: tarefas com PR de autonomia alta, média e baixa, de S1 a S4.*
 
 Leitura, com cuidado: a S3 tem mais tarefas médias porque concentra o trabalho de maior risco (migrações, blue-green, HTTPS, notificações, validação). A diferença entre membros reflete também o tipo de tarefa: o Diogo ficou com a infraestrutura, onde o agente mais precisou de correção (16 dos 21 defeitos de revisão estão em tarefas dele; ver a tabela da 8.5). Com tão poucas tarefas por pessoa, não se tiram conclusões sobre as pessoas.
 
@@ -51,7 +53,9 @@ Leitura, com cuidado: a S3 tem mais tarefas médias porque concentra o trabalho 
 | Bernardo Esperança | 3 | 5 |
 | Tomás Neto | 2 | 0 |
 
-Figura `tarefas-defeitos-por-pessoa.png`.
+![Figura 8.2 — Defeitos da pipeline e da revisão por responsável](figuras/tarefas-defeitos-por-pessoa.png)
+
+*Figura 8.2 — Defeitos apanhados pela pipeline e na revisão humana, por responsável da tarefa.*
 
 O padrão que se vê é que **a pipeline e os humanos apanham coisas diferentes**. Os defeitos humanos (16 no Diogo) são sobretudo de **plano e de condições dadas**, anteriores a qualquer teste: um plano que contraria uma restrição, um IP antigo, uma afirmação sem prova. Os da pipeline (5 no Bernardo) são de **mecânica de teste**: listas fixas desatualizadas, uma corrida na contagem do RabbitMQ, um input em falta num workflow. Uma pipeline não apanha um plano errado, e uma revisão humana não apanha uma corrida intermitente.
 
@@ -59,7 +63,19 @@ O padrão que se vê é que **a pipeline e os humanos apanham coisas diferentes*
 
 ## 8.3 Pipeline
 
-Dados de `metricas/pipeline.md` (312 execuções, de 04/11 a 05/12/2026; o histórico de execuções, `runs.json`, foi descarregado a 07/12; não há execuções depois de 05/12 porque os PRs desde então só mudaram documentação, em `docs/` e `metricas/`, e os workflows só correm quando muda um serviço). Figuras: `pipeline-execucoes-por-semana.png`, `pipeline-duracao-por-workflow.png` e `pipeline-promocoes-producao.png`.
+Dados de `metricas/pipeline.md` (312 execuções, de 04/11 a 05/12/2026; o histórico de execuções, `runs.json`, foi descarregado a 07/12; não há execuções depois de 05/12 porque os PRs desde então só mudaram documentação, em `docs/` e `metricas/`, e os workflows só correm quando muda um serviço).
+
+![Figura 8.3 — Execuções da pipeline por semana](figuras/pipeline-execucoes-por-semana.png)
+
+*Figura 8.3 — Execuções da pipeline por semana, com sucesso e com falha.*
+
+![Figura 8.4 — Duração das execuções por workflow](figuras/pipeline-duracao-por-workflow.png)
+
+*Figura 8.4 — Duração das execuções por workflow, em minutos.*
+
+![Figura 8.5 — Workflows de produção por semana](figuras/pipeline-promocoes-producao.png)
+
+*Figura 8.5 — Workflows de produção por semana: promoções, arranques e rollbacks com sucesso, e falhas.*
 
 | Workflow | Execuções | Falhas | Taxa de falha | Mediana (min) | p90 (min) |
 | --- | --- | --- | --- | --- | --- |

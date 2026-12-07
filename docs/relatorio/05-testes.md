@@ -199,3 +199,4 @@ Provas de operação:
 - **Sem testes de mutação.** Não se fizeram; não há prova sistemática de que os testes falham quando o comportamento é removido (ver 5.3).
 - **Validação pelo Keycloak real.** A autenticação nos testes Python usa tokens gerados nos testes; o Keycloak real só entra nos ponta a ponta com sessão e nas verificações manuais.
 - **Cobertura da Web App.** A cobertura de ramos (88,29%) é a mais baixa; acima do limite, mas com caminhos de erro não exercitados.
+- Sem testes de segurança automáticos (por exemplo, análise de dependências com pip-audit/npm audit ou das imagens); fica como melhoria futura.
