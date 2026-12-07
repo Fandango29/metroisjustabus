@@ -20,35 +20,35 @@ Há duas fontes, em `metricas/`: `tarefas.csv` (uma linha por tarefa) e `pipelin
 
 **Atribuição das falhas:** uma falha num ramo conta à tarefa do PR desse ramo. Uma falha na `main` conta à tarefa do último PR integrado nos 30 minutos anteriores (critério mecânico, que pode atribuir mal). Sem PR nesse intervalo fica por atribuir (a falha de `Promover para produção` de 02/12 e as de 05/11). O ramo `teste/34-cobertura-abaixo` falhou de propósito, para provar o limite de cobertura, e não conta.
 
-**Limites:** 54 linhas, das quais 48 têm PR (as outras são trabalho manual nas VMs, criação de issues, a #60 fechada sem PR e a #121, em curso). "Responsável" é o autor do PR, que supervisionou o agente. O agente é sempre o Claude Code, por isso **não há comparação entre agentes nem entre modelos**. A coluna `iteracoes` conta PRs, não rondas de conversa.
+**Limites:** 61 linhas (issues e PRs até 07/12/2026), das quais 55 têm PR (as outras são trabalho manual nas VMs, criação de issues, a #60 fechada sem PR e a #135, em curso). "Responsável" é o autor do PR, que supervisionou o agente. O agente é sempre o Claude Code, por isso **não há comparação entre agentes nem entre modelos**. A coluna `iteracoes` conta PRs, não rondas de conversa.
 
 ## 8.2 Autonomia e intervenção humana
 
-Das 48 tarefas com PR: **31 de autonomia alta, 16 média e 1 baixa**.
+Das 55 tarefas com PR: **37 de autonomia alta, 17 média e 1 baixa**.
 
 | Semana | Alta | Média | Baixa | Total |
 | --- | --- | --- | --- | --- |
 | S1 | 8 | 1 | 0 | 9 |
 | S2 | 13 | 3 | 0 | 16 |
 | S3 | 8 | 10 | 1 | 19 |
-| S4 | 2 | 2 | 0 | 4 |
+| S4 | 8 | 3 | 0 | 11 |
 
 | Membro | Alta | Média | Baixa | Total |
 | --- | --- | --- | --- | --- |
-| Diogo Santos | 14 | 10 | 0 | 24 |
-| Bernardo Esperança | 10 | 4 | 1 | 15 |
+| Diogo Santos | 18 | 10 | 0 | 28 |
+| Bernardo Esperança | 12 | 5 | 1 | 18 |
 | Tomás Neto | 7 | 2 | 0 | 9 |
 
 Figura `tarefas-autonomia-por-semana.png`.
 
-Leitura, com cuidado: a S3 tem mais tarefas médias porque concentra o trabalho de maior risco (migrações, blue-green, HTTPS, notificações, validação). A diferença entre membros reflete também o tipo de tarefa: o Diogo ficou com a infraestrutura, onde o agente mais precisou de correção (16 dos 20 defeitos de revisão estão em tarefas dele; ver a tabela da 8.5). Com tão poucas tarefas por pessoa, não se tiram conclusões sobre as pessoas.
+Leitura, com cuidado: a S3 tem mais tarefas médias porque concentra o trabalho de maior risco (migrações, blue-green, HTTPS, notificações, validação). A diferença entre membros reflete também o tipo de tarefa: o Diogo ficou com a infraestrutura, onde o agente mais precisou de correção (16 dos 21 defeitos de revisão estão em tarefas dele; ver a tabela da 8.5). Com tão poucas tarefas por pessoa, não se tiram conclusões sobre as pessoas.
 
-**Defeitos de revisão vs. defeitos de pipeline.** O total é de **20 defeitos de revisão** (apanhados por humanos, em 12 tarefas) e **8 defeitos de pipeline** (execuções falhadas no ramo antes do merge, ou na `main` atribuídas à tarefa, em 6 tarefas).
+**Defeitos de revisão vs. defeitos de pipeline.** O total é de **21 defeitos de revisão** (apanhados por humanos, em 13 tarefas) e **8 defeitos de pipeline** (execuções falhadas no ramo antes do merge, ou na `main` atribuídas à tarefa, em 6 tarefas).
 
 | Membro | Defeitos de revisão | Defeitos de pipeline |
 | --- | --- | --- |
 | Diogo Santos | 16 | 3 |
-| Bernardo Esperança | 2 | 5 |
+| Bernardo Esperança | 3 | 5 |
 | Tomás Neto | 2 | 0 |
 
 Figura `tarefas-defeitos-por-pessoa.png`.
@@ -59,7 +59,7 @@ O padrão que se vê é que **a pipeline e os humanos apanham coisas diferentes*
 
 ## 8.3 Pipeline
 
-Dados de `metricas/pipeline.md` (312 execuções, de 04/11 a 05/12/2026). Figuras: `pipeline-execucoes-por-semana.png`, `pipeline-duracao-por-workflow.png` e `pipeline-promocoes-producao.png`.
+Dados de `metricas/pipeline.md` (312 execuções, de 04/11 a 05/12/2026; o histórico de execuções, `runs.json`, foi descarregado a 07/12; não há execuções depois de 05/12 porque os PRs desde então só mudaram documentação, em `docs/` e `metricas/`, e os workflows só correm quando muda um serviço). Figuras: `pipeline-execucoes-por-semana.png`, `pipeline-duracao-por-workflow.png` e `pipeline-promocoes-producao.png`.
 
 | Workflow | Execuções | Falhas | Taxa de falha | Mediana (min) | p90 (min) |
 | --- | --- | --- | --- | --- | --- |
@@ -93,21 +93,21 @@ A taxa de falha de 3,8% é baixa, mas **não mede a qualidade do código do agen
 - **#115 (testes do RF-63 e do RF-64):** o agente **parou sozinho** ao detetar que o RF-19 estava só parcial, em vez de escrever testes que passassem por cima da lacuna. É o comportamento que o `CLAUDE.md` pede ("testes honestos") e que mais custa a obter de um agente.
 - **#2 (RabbitMQ e Keycloak no compose):** confirmou as versões das imagens antes de as usar, evitou imprimir segredos e avisou que o Keycloak em `start-dev` não guarda dados.
 - **Provas reprodutíveis na metro-dev** (migrações, blue-green, falhas, carga): o agente escreveu os scripts de prova (`testar.sh`, `testar-ativacao.sh`, `testes-falha`, k6) que qualquer membro pode voltar a correr. Em tarefas de código em série (as 5 issues do Core nos PRs 45 a 49, as 4 do Bilhetes nos PRs 64 a 67) a autonomia foi alta.
-- No conjunto, **31 de 48** tarefas com PR ficaram em autonomia alta. O tempo poupado não foi medido (ver 8.1).
+- No conjunto, **37 de 55** tarefas com PR ficaram em autonomia alta. O tempo poupado não foi medido (ver 8.1).
 
 ## 8.5 Onde falhou ou precisou de intervenção
 
 Os mesmos tipos de falha repetem-se:
 
 1. **Planos que contrariavam condições dadas.** O 1.º plano da #76 voltava a correr scripts "idempotentes" sobre dados de dev (mudou para linha de base por deteção do efeito no esquema). O plano da #77 alterava o `promover.sh` contra a condição dada. O da #70 não dizia que o agente não pode arrancar o ambiente do utilizador. O da #72 omitiu um ajuste pedido.
-2. **Afirmações sem prova.** Na #82 o texto afirmava um erro 500 em produção sem prova (removido). Na #95 afirmava que a pipeline bloqueia o merge sem verificar (corrigido depois de consultar o ruleset).
+2. **Afirmações sem prova.** Na #82 o texto afirmava um erro 500 em produção sem prova (removido). Na #95 afirmava que a pipeline bloqueia o merge sem verificar (corrigido depois de consultar o ruleset). Na #131 os códigos de erro das rotas novas vinham do `CLAUDE.md` e não do código (corrigido no mesmo PR).
 3. **Testes e dados fixos que envelheceram.** Na #96 falharam listas e JSON fixos desatualizados nos testes, além de um input em falta no workflow das Notificações; a #94 e a #96 tiveram uma corrida na contagem do RabbitMQ.
 4. **Referências desatualizadas.** Na #106 o plano usava o IP antigo da metro-prod (`.186`), a prova apontava a portas antigas, faltava o `NGINX_USER` e o `kcadm` devolvia atributos vazios.
 5. **Forma errada de um dado.** Na #117 o `carga.js` tinha a forma da resposta errada, apanhado na verificação pedida; deu 0 bilhetes em dev e o ficheiro tinha as permissões erradas no contentor.
 6. **Ferramenta não pedida.** Na #119 o agente tentou usar uma ferramenta MCP de artifacts sem motivo; a edição foi recusada.
 7. **Retrabalho.** Na #89 falhou o `tar` no CI depois do merge, corrigido no PR 108.
 
-Defeitos de revisão por tarefa (as 12 tarefas com `defeitos_revisao` > 0; os números somam 20):
+Defeitos de revisão por tarefa (as 13 tarefas com `defeitos_revisao` > 0; os números somam 21):
 
 | Tarefa | Defeitos | Quais foram |
 | --- | --- | --- |
@@ -123,6 +123,7 @@ Defeitos de revisão por tarefa (as 12 tarefas com `defeitos_revisao` > 0; os n�
 | #106 HTTPS | 4 | `NGINX_USER` em falta; `kcadm` com atributos vazios; prova a apontar a portas antigas; plano com o IP antigo `.186` |
 | #117 Carga | 3 | `carga.js` com a forma da resposta errada; 0 bilhetes em dev; permissões do ficheiro no contentor |
 | #119 Relatório | 1 | Ferramenta MCP de artifacts sem motivo (recusada) |
+| #131 Relatório parte 2 final | 1 | Códigos de erro das rotas novas tirados do `CLAUDE.md` e não do código; apanhado na revisão e corrigido no mesmo PR |
 
 O RNF-07 falhou por 19 ms na prova da #117: é um resultado da prova, não um defeito, e não conta.
 
@@ -155,7 +156,7 @@ Contagem do pedido ao merge, com o que o `tarefas.csv` e esta parte registam. A 
 
 ## 8.8 Conclusões e o que faríamos diferente
 
-- O agente foi **muito eficaz em código com critério de aceitação verificável** (31 de 48 tarefas em autonomia alta) e **menos fiável onde depende de factos do ambiente** (IPs, portas, condições dadas) **e de afirmações sobre o estado do mundo** (relatório). Nesses casos a revisão do plano pelo humano foi o controlo mais barato e mais útil.
+- O agente foi **muito eficaz em código com critério de aceitação verificável** (37 de 55 tarefas em autonomia alta) e **menos fiável onde depende de factos do ambiente** (IPs, portas, condições dadas) **e de afirmações sobre o estado do mundo** (relatório). Nesses casos a revisão do plano pelo humano foi o controlo mais barato e mais útil.
 - A pipeline apanhou a mecânica (listas fixas, inputs, corridas), não a intenção. Os gates mais pesados (ponta a ponta, sistema) correm só na `main`, e o único retrabalho veio daí.
 - **Registar o `tarefas.csv` no fecho de cada PR**, automaticamente (um passo do workflow ou um modelo de PR que o preenche a partir do ramo, das execuções e do corpo do PR), em vez de reconstruir no fim. Foi a nossa maior falha de processo.
 - **Medir o esforço:** a duração, o número de prompts por tarefa e o tempo poupado não foram medidos (o registo contínuo falhou). Faríamos diferente: registar horas de início e de fim e o número de prompts por tarefa desde o primeiro dia. Sem isso, não podemos dizer quanto tempo o agente poupou, só que a maior parte das tarefas correu sem retrabalho.
