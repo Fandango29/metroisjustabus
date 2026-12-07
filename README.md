@@ -10,8 +10,8 @@ Projeto da unidade curricular **Engenharia de Software Automatizada** (2026/2027
 | Marco | Data | Estado | Onde está |
 | --- | --- | --- | --- |
 | Milestone 1 — Requisitos | 27/10/2026 | Entregue | `docs/requisitos/`, `prompts/prompts.md` |
-| Milestone 2 — Pipeline CI/CDE/CD | 17/11/2026 | Implementada | `.github/workflows/`, `services/`, `deploy/`, `prompts/prompts-m2.md` |
-| Entrega final | 11/12/2026 | Por iniciar | — |
+| Milestone 2 — Pipeline CI/CDE/CD | 17/11/2026 | Implementada | `.github/workflows/`, `services/`, `deploy/`; prompts no histórico do Git, commit `778284c` (`git show 778284c:prompts/prompts-m2.md`) |
+| Entrega final | 11/12/2026 | Por iniciar | `prompts/prompts-m3.md` (prompts das sessões do Claude Code da entrega final) |
 
 ## Estrutura do repositório
 
@@ -34,7 +34,7 @@ Projeto da unidade curricular **Engenharia de Software Automatizada** (2026/2027
 │   └── requisitos/                    especificação de requisitos (Milestone 1)
 ├── prompts/
 │   ├── prompts.md                     prompts usados na Milestone 1
-│   └── prompts-m2.md                  prompts usados na Milestone 2, com erros e correções
+│   └── prompts-m3.md                  prompts das sessões do Claude Code da entrega final
 └── services/
     ├── core/                          serviço Core: rede, linhas e paragens
     └── bilhetes/                      serviço Bilhetes e Validação: tipos de bilhete
@@ -185,7 +185,7 @@ A execução de cada pipeline, incluindo as provas do bloqueio de código partid
 
 ## Regras do grupo
 
-- **Todos os prompts usados no projeto ficam em `prompts/`**, um ficheiro por milestone.
+- **Os prompts usados no projeto ficam em `prompts/`**: `prompts.md` (Milestone 1) e `prompts-m3.md` (sessões do Claude Code da entrega final). Os da Milestone 2 e os do planeamento da entrega final no claude.ai estão no histórico do Git, nos commits `778284c` (`git show 778284c:prompts/prompts-m2.md`) e `24d4f6c` (`git show 24d4f6c:prompts/prompts-m3.md`).
 - **Nenhum segredo** (passwords, chaves, tokens) é colocado no repositório (RNF-10).
 - Fazer sempre `git pull` antes de começar a trabalhar.
 - Cada alteração relevante é feita num commit próprio, com uma mensagem clara.
