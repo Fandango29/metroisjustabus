@@ -507,7 +507,7 @@ sequenceDiagram
     participant R as Relay (thread do Core)
     participant MQ as RabbitMQ
     S->>C: POST/PATCH /perturbacoes
-    C->>DB: BEGIN; escreve a perturbação
+    C->>DB: BEGIN, escreve a perturbação
     C->>DB: INSERT INTO outbox (mesma transação)
     C->>DB: COMMIT
     C-->>S: 201 / 200
