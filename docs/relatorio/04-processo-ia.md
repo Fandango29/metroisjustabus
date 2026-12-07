@@ -9,15 +9,15 @@ Na M1, na M2 e no planeamento da entrega final, a equipa usou o Claude Opus 5.5 
 | Fase | Ferramenta e modelo | Para quê | Fonte |
 | --- | --- | --- | --- |
 | M1 (outubro) | Claude Opus 5.5, claude.ai | Tradução e explicação do enunciado, requisitos e ambiguidades em falta, divisão do enunciado, proposta de arquitetura | `prompts/prompts.md`, P-01 a P-07 |
-| M2 (04 e 05/11) | Claude Opus 5.5, claude.ai, numa só conversa | Plano da M2, serviços Core e Bilhetes, testes, Dockerfile, compose, workflows, script de deploy | `prompts/prompts-m2.md`, cabeçalho |
+| M2 (04 e 05/11) | Claude Opus 5.5, claude.ai, numa só conversa | Plano da M2, serviços Core e Bilhetes, testes, Dockerfile, compose, workflows, script de deploy | `git show 778284c:prompts/prompts-m2.md`, cabeçalho |
 | Planeamento da entrega final (17, 19 e 26/11) | Claude Opus 5.5, claude.ai, na mesma conversa | Plano da entrega final, tarefas por pessoa, pedido das VMs, `CLAUDE.md`, modelos de issue e de PR, registo de métricas | `git show 24d4f6c:prompts/prompts-m3.md`, cabeçalho |
 | Entrega final, a partir de 26/11 | Claude Code 2.1.332, Opus 5.5, conta Claude Pro | Implementação das issues, no repositório, em plan mode e depois com aprovação manual | `git show 24d4f6c:prompts/prompts-m3.md`, sessão 4; `prompts/prompts-m3.md` (prompts de todas as sessões); corpo dos PRs (anexo) |
 
 A escolha do Claude Code foi uma decisão do grupo, tomada quando o assistente do claude.ai perguntou que agente usar antes de planear a entrega final ("Agente: Claude Code", `git show 24d4f6c:prompts/prompts-m3.md`, P-03).
 
-O registo do planeamento no claude.ai (17, 19 e 26/11, P-01 a P-27) saiu do `prompts/prompts-m3.md` na tarefa #137 e fica no histórico do Git, no commit `24d4f6c` (`git show 24d4f6c:prompts/prompts-m3.md`). O ficheiro atual tem os prompts das sessões do Claude Code, por sessão e por data.
+O registo do planeamento no claude.ai (17, 19 e 26/11, P-01 a P-27) saiu do `prompts/prompts-m3.md` na tarefa #137 e fica no histórico do Git, no commit `24d4f6c` (`git show 24d4f6c:prompts/prompts-m3.md`). O ficheiro atual tem os prompts das sessões do Claude Code, por sessão e por data. Na mesma tarefa, o registo da M2 (`prompts/prompts-m2.md`) saiu do repositório e fica no commit `778284c` (`git show 778284c:prompts/prompts-m2.md`).
 
-A diferença entre as duas ferramentas está no acesso ao repositório. No claude.ai, o contexto era copiado à mão para a conversa: "repositório do projeto (zip), enunciado, especificação da M1, resumos das aulas teóricas, e o output do terminal e da pipeline" (`prompts/prompts-m2.md`, cabeçalho). O Claude Code trabalha dentro do repositório: lê os ficheiros, propõe um plano, edita e corre comandos, e cada edição e cada comando precisam de aprovação.
+A diferença entre as duas ferramentas está no acesso ao repositório. No claude.ai, o contexto era copiado à mão para a conversa: "repositório do projeto (zip), enunciado, especificação da M1, resumos das aulas teóricas, e o output do terminal e da pipeline" (`git show 778284c:prompts/prompts-m2.md`, cabeçalho). O Claude Code trabalha dentro do repositório: lê os ficheiros, propõe um plano, edita e corre comandos, e cada edição e cada comando precisam de aprovação.
 
 **Modo de permissões.** A primeira tarefa com o Claude Code (issue #2) foi feita "em plan mode e depois com aprovação manual de cada alteração" (`git show 24d4f6c:prompts/prompts-m3.md`, sessão 4). Os PRs que descrevem como foram feitos dizem o mesmo: "Plan mode com aprovação manual de cada edição e comando" (PR #18, PR #20) ou "Plan mode com aprovação manual" (PR #30, PR #31, PR #33, PR #38, PR #39). Há uma exceção registada: no PR #20, "o auto mode ficou ligado por engano no início da sessão: só correram comandos de leitura, e foi desligado antes de qualquer edição" (4.6). A configuração das permissões do Claude Code (o que é permitido sem perguntar e o que é recusado) não está no repositório.
 
@@ -143,7 +143,7 @@ O agente trabalhou com acesso ao repositório, aos contentores locais e ao termi
 5. "Nunca apagar ou desativar testes para fazer a pipeline passar."
 6. "Não acrescentar funcionalidades que a tarefa não pede."
 
-As regras 3 e 4 também são impostas pelo GitHub: desde a M2, a `main` tem as regras "Restrict deletions" e "Block force pushes" (`prompts/prompts-m2.md`, P-56 e P-57), e na entrega final passou a exigir pull requests com uma aprovação (`git show 24d4f6c:prompts/prompts-m3.md`, P-07).
+As regras 3 e 4 também são impostas pelo GitHub: desde a M2, a `main` tem as regras "Restrict deletions" e "Block force pushes" (`git show 778284c:prompts/prompts-m2.md`, P-56 e P-57), e na entrega final passou a exigir pull requests com uma aprovação (`git show 24d4f6c:prompts/prompts-m3.md`, P-07).
 
 Outras regras vieram das correções durante o trabalho (memórias do Claude Code e 4.6):
 
@@ -178,7 +178,7 @@ Os incidentes abaixo são só os que têm evidência no repositório (commits, P
 
 O n.º 9 é do mesmo tipo do n.º 8: o agente associar um requisito a uma coisa que ele não cobre. Nos dois, a correção foi voltar à especificação.
 
-Antes do Claude Code, o registo da M2 já tinha 12 erros e problemas, 7 com origem no assistente do claude.ai (por exemplo, "Versões de ações do GitHub descontinuadas", "`git add` com um ficheiro já removido; commit sem o código"). Estão em `prompts/prompts-m2.md`, "Resumo".
+Antes do Claude Code, o registo da M2 já tinha 12 erros e problemas, 7 com origem no assistente do claude.ai (por exemplo, "Versões de ações do GitHub descontinuadas", "`git add` com um ficheiro já removido; commit sem o código"). Estão no "Resumo" desse registo, no commit `778284c` (`git show 778284c:prompts/prompts-m2.md`).
 
 ## 4.7 Evolução do uso dos agentes ao longo do projeto
 
@@ -187,7 +187,7 @@ O uso da IA passou de uma conversa, com o contexto copiado à mão, para um agen
 | Período | Como a IA foi usada | Evidência |
 | --- | --- | --- |
 | M1 (outubro) | Conversa no claude.ai, com o PDF do enunciado em anexo: tradução, explicação, requisitos e ambiguidades em falta, arquitetura | `prompts/prompts.md` |
-| M2 (04 e 05/11) | A mesma conversa, com o repositório em zip e o output do terminal colado. A equipa corria os comandos e copiava o código. 58 prompts e 12 erros registados | `prompts/prompts-m2.md`, "Resumo" |
+| M2 (04 e 05/11) | A mesma conversa, com o repositório em zip e o output do terminal colado. A equipa corria os comandos e copiava o código. 58 prompts e 12 erros registados | `git show 778284c:prompts/prompts-m2.md`, "Resumo" |
 | 17 e 19/11 | Planeamento da entrega final no claude.ai; preparação do trabalho com agentes: `CLAUDE.md`, modelos de issue e de PR, registo de métricas | `git show 24d4f6c:prompts/prompts-m3.md`; `354d1aa` |
 | 26/11 | Primeira tarefa com o Claude Code (issue #2), em plan mode e com aprovação manual | `prompts/prompts-m3.md`, sessão 1; PR #3 |
 | 27/11 a 01/12 | Uma issue por tarefa, por branch e por PR, nos três membros. 15 regras guardadas na memória e 23 alterações ao `CLAUDE.md`, dentro dos PRs | Memórias do Claude Code; 4.2.1 |
