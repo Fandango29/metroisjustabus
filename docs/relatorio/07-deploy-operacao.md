@@ -150,11 +150,11 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 
 **Métricas (#74).** Cada serviço Python serve o `/metrics` na porta interna 9000, nunca publicada nem encaminhada pelo nginx; na porta da API dá 404. Há 3 famílias: `metro_http_pedidos_total`, `metro_http_erros_total` (`4xx` e `5xx`) e o histograma `metro_http_duracao_segundos`, por serviço, método, rota e código. A rota é o modelo (`/bilhetes/{bilhete_id}`), nunca o caminho real: as etiquetas não levam IDs, códigos de bilhete nem tokens. O RabbitMQ exporta as suas métricas, com as mensagens por fila. Fonte: `deploy/dev/README.md`, "Prometheus e Grafana"; PR #78.
 
-**Prometheus e Grafana, só em dev.** No perfil `observabilidade` do compose, com as portas só em `127.0.0.1` (acesso por túnel SSH). O Grafana não tem acesso anónimo e recusa arrancar sem password. A configuração, a fonte de dados e o painel (pedidos/s, erros/s, p95 por serviço e mensagens por fila) estão em código. Fonte: `deploy/dev/README.md`, "Prometheus e Grafana"; PR #78.
+**Prometheus e Grafana em dev.** No perfil `observabilidade` do compose, com as portas só em `127.0.0.1` (acesso por túnel SSH). O Grafana não tem acesso anónimo e recusa arrancar sem password. A configuração, a fonte de dados e o painel (pedidos/s, erros/s, p95 por serviço e mensagens por fila) estão em código. Fonte: `deploy/dev/README.md`, "Prometheus e Grafana"; PR #78.
 
 **Alerta `TaxaDeErros5xxAlta`.** Dispara quando mais de 5% das respostas de um serviço são 5xx durante 5 minutos seguidos, só com pelo menos 1 pedido por minuto. Os testes do `promtool` provam 4 casos: dispara com 10%; não dispara com 1%, com um pico de 3 minutos nem com tráfego quase nulo. Correm na pipeline (6.2, gate 2). Não há Alertmanager: o alerta vê-se no Prometheus e no Grafana. Fonte: `deploy/dev/README.md`, "Alerta `TaxaDeErros5xxAlta`".
 
-**Em produção.** O Prometheus e o Grafana ficaram só em dev, com o alerta `TaxaDeErros5xxAlta`. Em produção, a observação faz-se pelos `/metrics` e pelos logs em JSON. Pô-los em produção fica como melhoria futura.
+**Em produção (#139).** Os mesmos Prometheus e Grafana, com as mesmas regras e o mesmo painel, num projeto compose próprio (`metro-observabilidade`) que não toca nos serviços em execução. O Prometheus entra na rede interna da produção e descobre as cores do blue-green pelo DNS do Docker: só as cores a correr resolvem, por isso uma troca não deixa alvos em baixo nem pede reconfiguração. Portas só em `127.0.0.1` (túnel SSH). Liga-se e desliga-se pelo workflow `observabilidade-prod.yml` (só os membros do grupo), que verifica a cor ativa de cada serviço no Prometheus. Prova fora de produção: `deploy/prod/testes-observabilidade/testar.sh`. Fonte: `deploy/prod/README.md`, "Monitorização".
 
 **Diagnóstico de falhas.**
 
@@ -174,7 +174,7 @@ Fonte: `CLAUDE.md`, "Logs e ID de correlação"; `deploy/prod/README.md`, "Logs 
 | A prova do blue-green com tráfego contínuo cobre só o Core. Em produção, os 4 serviços já fizeram a troca, mas sem essa medição | `deploy/prod/BLUEGREEN.md`, "Limitação"; 7.2 |
 | Cópias de segurança: sem mecanismo periódico; só as cópias automáticas da ativação e os pg_dump manuais | 7.4 |
 | Issue #58 (aberta): no nginx de produção, um `%2F` num ID passa a separar segmentos | `gh issue view 58` |
-| Observabilidade (Prometheus, Grafana, alerta) só em dev | `CLAUDE.md`, "Métricas" |
+| Observabilidade em produção (#139) só por túnel SSH e ligada à mão (`observabilidade-prod.yml`); o RabbitMQ de produção é só informativo | `deploy/prod/README.md`, "Monitorização" |
 | Sem Alertmanager: o alerta não notifica ninguém | `deploy/dev/README.md`, "Alerta `TaxaDeErros5xxAlta`" |
 | Testes de sistema sem login e só de leitura: os fluxos com sessão continuam em testes manuais | `tests-sistema/README.md`, "Limitações" |
 | O rollback de dev não repete o smoke test com a versão anterior | `deploy/dev/deploy.sh` l.269–279 |
