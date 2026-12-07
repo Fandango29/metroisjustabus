@@ -11,7 +11,7 @@ Projeto da unidade curricular **Engenharia de Software Automatizada** (2026/2027
 | --- | --- | --- | --- |
 | Milestone 1 — Requisitos | 27/10/2026 | Entregue | `docs/requisitos/`, `prompts/prompts.md` |
 | Milestone 2 — Pipeline CI/CDE/CD | 17/11/2026 | Implementada | `.github/workflows/`, `services/`, `deploy/`, `prompts/prompts-m2.md` |
-| Entrega final | 11/12/2026 | Por iniciar | — |
+| Entrega final | 11/12/2026 | Por iniciar | `prompts/prompts-m3.md` (prompts das sessões do Claude Code da entrega final) |
 
 ## Estrutura do repositório
 
@@ -34,7 +34,8 @@ Projeto da unidade curricular **Engenharia de Software Automatizada** (2026/2027
 │   └── requisitos/                    especificação de requisitos (Milestone 1)
 ├── prompts/
 │   ├── prompts.md                     prompts usados na Milestone 1
-│   └── prompts-m2.md                  prompts usados na Milestone 2, com erros e correções
+│   ├── prompts-m2.md                  prompts usados na Milestone 2, com erros e correções
+│   └── prompts-m3.md                  prompts das sessões do Claude Code da entrega final
 └── services/
     ├── core/                          serviço Core: rede, linhas e paragens
     └── bilhetes/                      serviço Bilhetes e Validação: tipos de bilhete

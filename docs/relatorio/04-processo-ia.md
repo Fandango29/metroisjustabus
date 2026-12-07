@@ -2,7 +2,7 @@
 
 > Responsável: Tomás. **Esta parte e o anexo cobrem até 01/12** (PR #1 a #71); os números e as datas que se seguem são "à data de 01/12". A parte 8 cobre até 05/12. O enunciado pede: ferramentas e modelos usados, como os agentes foram configurados e que contexto receberam, que tipos de tarefas lhes foram delegadas, e como o uso dos agentes evoluiu ao longo do projeto.
 
-Na M1, na M2 e no planeamento da entrega final, a equipa usou o Claude Opus 5.5 numa conversa no claude.ai. Na entrega final, a partir de 26/11, o código, os testes, a infraestrutura e a documentação foram feitos com o Claude Code, uma tarefa por issue, por branch e por pull request. O agente recebeu o contexto por três vias: o `CLAUDE.md`, que passou, à data de 01/12, de 83 para 219 linhas em 24 commits; as issues, escritas com um modelo próprio; e regras guardadas na memória do Claude Code depois de cada correção. Os PRs registam quatro pontos de controlo humano: o plano do agente, revisto e corrigido antes de ser executado; a aprovação manual de cada edição e de cada comando; os testes manuais, feitos fora da sessão do agente quando precisavam de credenciais; e a aprovação de cada pull request por outro membro. 158 dos 162 commits dos 35 pull requests fundidos têm o trailer `Co-Authored-By: Claude Opus 5.5`. Há duas falhas de registo: o registo verbatim dos prompts e o `metricas/tarefas.csv` param na issue #2, e as revisões dos PRs não deixaram comentários escritos.
+Na M1, na M2 e no planeamento da entrega final, a equipa usou o Claude Opus 5.5 numa conversa no claude.ai. Na entrega final, a partir de 26/11, o código, os testes, a infraestrutura e a documentação foram feitos com o Claude Code, uma tarefa por issue, por branch e por pull request. O agente recebeu o contexto por três vias: o `CLAUDE.md`, que passou, à data de 01/12, de 83 para 219 linhas em 24 commits; as issues, escritas com um modelo próprio; e regras guardadas na memória do Claude Code depois de cada correção. Os PRs registam quatro pontos de controlo humano: o plano do agente, revisto e corrigido antes de ser executado; a aprovação manual de cada edição e de cada comando; os testes manuais, feitos fora da sessão do agente quando precisavam de credenciais; e a aprovação de cada pull request por outro membro. 158 dos 162 commits dos 35 pull requests fundidos têm o trailer `Co-Authored-By: Claude Opus 5.5`. Há duas falhas de registo: o registo manual dos prompts e o `metricas/tarefas.csv` pararam na issue #2 (os prompts de todas as sessões do Claude Code foram recuperados no fim, dos registos locais, para o `prompts/prompts-m3.md`), e as revisões dos PRs não deixaram comentários escritos.
 
 ## 4.1 Ferramentas e modelos
 
@@ -10,14 +10,16 @@ Na M1, na M2 e no planeamento da entrega final, a equipa usou o Claude Opus 5.5 
 | --- | --- | --- | --- |
 | M1 (outubro) | Claude Opus 5.5, claude.ai | Tradução e explicação do enunciado, requisitos e ambiguidades em falta, divisão do enunciado, proposta de arquitetura | `prompts/prompts.md`, P-01 a P-07 |
 | M2 (04 e 05/11) | Claude Opus 5.5, claude.ai, numa só conversa | Plano da M2, serviços Core e Bilhetes, testes, Dockerfile, compose, workflows, script de deploy | `prompts/prompts-m2.md`, cabeçalho |
-| Planeamento da entrega final (17, 19 e 26/11) | Claude Opus 5.5, claude.ai, na mesma conversa | Plano da entrega final, tarefas por pessoa, pedido das VMs, `CLAUDE.md`, modelos de issue e de PR, registo de métricas | `prompts/prompts-m3.md`, cabeçalho |
-| Entrega final, a partir de 26/11 | Claude Code 2.1.332, Opus 5.5, conta Claude Pro | Implementação das issues, no repositório, em plan mode e depois com aprovação manual | `prompts/prompts-m3.md:240`; corpo dos PRs (anexo) |
+| Planeamento da entrega final (17, 19 e 26/11) | Claude Opus 5.5, claude.ai, na mesma conversa | Plano da entrega final, tarefas por pessoa, pedido das VMs, `CLAUDE.md`, modelos de issue e de PR, registo de métricas | `git show 24d4f6c:prompts/prompts-m3.md`, cabeçalho |
+| Entrega final, a partir de 26/11 | Claude Code 2.1.332, Opus 5.5, conta Claude Pro | Implementação das issues, no repositório, em plan mode e depois com aprovação manual | `git show 24d4f6c:prompts/prompts-m3.md`, sessão 4; `prompts/prompts-m3.md` (prompts de todas as sessões); corpo dos PRs (anexo) |
 
-A escolha do Claude Code foi uma decisão do grupo, tomada quando o assistente do claude.ai perguntou que agente usar antes de planear a entrega final ("Agente: Claude Code", `prompts/prompts-m3.md`, P-03).
+A escolha do Claude Code foi uma decisão do grupo, tomada quando o assistente do claude.ai perguntou que agente usar antes de planear a entrega final ("Agente: Claude Code", `git show 24d4f6c:prompts/prompts-m3.md`, P-03).
+
+O registo do planeamento no claude.ai (17, 19 e 26/11, P-01 a P-27) saiu do `prompts/prompts-m3.md` na tarefa #137 e fica no histórico do Git, no commit `24d4f6c` (`git show 24d4f6c:prompts/prompts-m3.md`). O ficheiro atual tem os prompts das sessões do Claude Code, por sessão e por data.
 
 A diferença entre as duas ferramentas está no acesso ao repositório. No claude.ai, o contexto era copiado à mão para a conversa: "repositório do projeto (zip), enunciado, especificação da M1, resumos das aulas teóricas, e o output do terminal e da pipeline" (`prompts/prompts-m2.md`, cabeçalho). O Claude Code trabalha dentro do repositório: lê os ficheiros, propõe um plano, edita e corre comandos, e cada edição e cada comando precisam de aprovação.
 
-**Modo de permissões.** A primeira tarefa com o Claude Code (issue #2) foi feita "em plan mode e depois com aprovação manual de cada alteração" (`prompts/prompts-m3.md:240`). Os PRs que descrevem como foram feitos dizem o mesmo: "Plan mode com aprovação manual de cada edição e comando" (PR #18, PR #20) ou "Plan mode com aprovação manual" (PR #30, PR #31, PR #33, PR #38, PR #39). Há uma exceção registada: no PR #20, "o auto mode ficou ligado por engano no início da sessão: só correram comandos de leitura, e foi desligado antes de qualquer edição" (4.6). A configuração das permissões do Claude Code (o que é permitido sem perguntar e o que é recusado) não está no repositório.
+**Modo de permissões.** A primeira tarefa com o Claude Code (issue #2) foi feita "em plan mode e depois com aprovação manual de cada alteração" (`git show 24d4f6c:prompts/prompts-m3.md`, sessão 4). Os PRs que descrevem como foram feitos dizem o mesmo: "Plan mode com aprovação manual de cada edição e comando" (PR #18, PR #20) ou "Plan mode com aprovação manual" (PR #30, PR #31, PR #33, PR #38, PR #39). Há uma exceção registada: no PR #20, "o auto mode ficou ligado por engano no início da sessão: só correram comandos de leitura, e foi desligado antes de qualquer edição" (4.6). A configuração das permissões do Claude Code (o que é permitido sem perguntar e o que é recusado) não está no repositório.
 
 **Versão e modelo.** O registo só tem a versão da sessão da issue #2 (Claude Code 2.1.332). O agente correu no portátil. O modelo de cada commit vê-se no trailer `Co-Authored-By` (`git log --all`): Opus 5.5 de 27/11 a 01/12 e, a partir de 03/12, Sonnet 5.5 a implementar, com o Opus em plan mode nas tarefas de maior risco (por exemplo, #76, #77, #106 e #109). Os planos ficam em `.planos/NN.md`, localmente (excluído pelo `.git/info/exclude`), e a sessão é limpa com `/clear` entre tarefas.
 
@@ -31,7 +33,7 @@ A diferença entre as duas ferramentas está no acesso ao repositório. No claud
 
 ### 4.2.1 O `CLAUDE.md`
 
-O `CLAUDE.md`, na raiz do repositório, é lido pelo Claude Code no início de cada sessão. A primeira versão foi feita na conversa de planeamento no claude.ai (`prompts/prompts-m3.md`, cabeçalho: "Artefactos produzidos com apoio da IA: … `CLAUDE.md`") e entrou no repositório no commit `354d1aa` (19/11), com os modelos de issue e de PR e o registo de métricas. Tinha 83 linhas e 7 secções: O projeto, Arquitetura, Stack, Comandos, Convenções, Regras que o agente nunca pode quebrar e Quando uma tarefa está feita.
+O `CLAUDE.md`, na raiz do repositório, é lido pelo Claude Code no início de cada sessão. A primeira versão foi feita na conversa de planeamento no claude.ai (`git show 24d4f6c:prompts/prompts-m3.md`, cabeçalho: "Artefactos produzidos com apoio da IA: … `CLAUDE.md`") e entrou no repositório no commit `354d1aa` (19/11), com os modelos de issue e de PR e o registo de métricas. Tinha 83 linhas e 7 secções: O projeto, Arquitetura, Stack, Comandos, Convenções, Regras que o agente nunca pode quebrar e Quando uma tarefa está feita.
 
 A última secção obriga a manter o ficheiro: uma tarefa só está feita se, "se uma decisão de arquitetura mudou, este ficheiro foi atualizado" (`CLAUDE.md`, "Quando uma tarefa está feita"). Por isso, o ficheiro mudou dentro dos próprios PRs de cada funcionalidade: das 24 alterações na `main`, 23 entraram por um PR, junto com o código que descrevem.
 
@@ -70,13 +72,13 @@ As memórias não dizem quem estava na sessão.
 
 ### 4.2.4 Prompts
 
-O único prompt do Claude Code no registo do repositório é o da primeira tarefa (issue #2), citado aqui tal como está no registo:
+O prompt da primeira tarefa (issue #2, 26/11), no início:
 
-> Lê o CLAUDE.md. Tarefa: issue #2 — acrescentar o RabbitMQ e o Keycloak ao ambiente de dev em deploy/dev/docker-compose.yml. *[seguido dos requisitos, restrições e verificação, conforme a issue #2]*
+> Lê o CLAUDE.md. Tarefa: issue #2 — acrescentar o RabbitMQ e o Keycloak ao ambiente de dev em deploy/dev/docker-compose.yml. *[seguido dos requisitos, das restrições e da verificação, conforme a issue #2]*
 
-(`prompts/prompts-m3.md`, P-27.) O padrão é o de uma tarefa delegada com contexto: ler o `CLAUDE.md` e seguir a issue, com os requisitos, as restrições e a verificação.
+(`prompts/prompts-m3.md`, sessão 1, 26/11; também no registo manual, `git show 24d4f6c:prompts/prompts-m3.md`, P-27.) O padrão é o de uma tarefa delegada com contexto: ler o `CLAUDE.md` e seguir a issue, com os requisitos, as restrições e a verificação.
 
-**O registo parou aqui.** O registo verbatim dos prompts (`prompts/prompts-m3.md`) e o `metricas/tarefas.csv` (uma só linha, a da tarefa 2) não têm nada depois da issue #2. Nos PRs que usam o modelo, a caixa "Prompts registados em `prompts/`" ficou por marcar em todos, exceto o PR #1 e o PR #3. A caixa "Linha registada em `metricas/tarefas.csv`" está marcada no PR #3 e no PR #5, mas a única linha do ficheiro é a da tarefa 2. Faltam, por isso, os prompts, as iterações e o tempo de cada tarefa. O que se sabe sobre a interação com o agente vem do corpo dos PRs, das mensagens dos commits e das memórias (4.2.3).
+**O registo manual parou aqui.** O registo dos prompts feito durante o trabalho e o `metricas/tarefas.csv` (uma só linha, a da tarefa 2) não tiveram nada depois da issue #2. Nos PRs que usam o modelo, a caixa "Prompts registados em `prompts/`" ficou por marcar em todos, exceto o PR #1 e o PR #3. A caixa "Linha registada em `metricas/tarefas.csv`" está marcada no PR #3 e no PR #5, mas a única linha do ficheiro era a da tarefa 2. No fim (tarefa #137), os prompts de todas as sessões do Claude Code, a partir de 26/11, foram recuperados dos registos locais do Claude Code, sem segredos e revistos à mão, e estão no `prompts/prompts-m3.md`, por sessão e com a data e a hora. O `tarefas.csv` foi reconstruído a 05/12 (8.1). A duração e o esforço de cada tarefa continuam sem medição. O resto do que se sabe sobre a interação com o agente vem do corpo dos PRs, das mensagens dos commits e das memórias (4.2.3).
 
 Os prompts seguintes foram preparados numa conversa no claude.ai (um assistente sem acesso ao repositório, que também reviu os planos e os resumos do Claude Code e guiou os passos manuais, como a VPN, a metro-dev e a produção). Cada prompt termina com um bloco "Poupança" (o que ler, que testes correr, sem Docker no ambiente do utilizador, cobertura ≥70%, resumo em N linhas, commit local com #NN), porque as primeiras tarefas gastavam muitos tokens. A 8.8 trata o registo que falhou.
 
@@ -126,7 +128,7 @@ Nenhum resultado do agente foi aceite só porque o agente o dava como certo. A e
 - **Medir antes de confiar num número.** No PR #38, "o agente mediu a cobertura antes de mudar nada e descobriu que, por omissão, o Vitest só conta os ficheiros importados pelos testes: a Web App aparecia com 100% mas tinha 50%". A medição passou a incluir todo o `src/`, "sem baixar o limite nem excluir ficheiros". A prova foi feita na pipeline, num ramo descartável que falhou a 50%.
 - **Testes manuais pelos humanos.** Os passos com credenciais e com o browser foram feitos pelos membros, fora da sessão do agente: o Keycloak com `kcadm` e o registo pelo browser (PR #31); o login com o Keycloak real, o PKCE, o storage e o RF-51 com tokens reais (PR #68); a compra, a repetição com a mesma chave, o QR e os 360 px (PR #69).
 - **Verificação automática do que o `CLAUDE.md` pede.** As cópias partilhadas entre serviços são comparadas pela pipeline (`scripts/verificar-copias.sh`, PR #62), em vez de se confiar que o agente as altera todas.
-- **Aprovação cruzada.** Desde o planeamento da entrega final, cada PR precisa de 1 aprovação ("Pull requests com 1 aprovação, ao contrário da M2", `prompts/prompts-m3.md`, P-07). Os 35 PRs do anexo têm a aprovação de outro membro. Nenhum tem comentários de revisão nem texto na aprovação (`gh pr view <n> --json comments,reviews`; `gh api repos/…/pulls/<n>/comments`). Por isso, não há registo do que cada revisor viu ou pediu para mudar.
+- **Aprovação cruzada.** Desde o planeamento da entrega final, cada PR precisa de 1 aprovação ("Pull requests com 1 aprovação, ao contrário da M2", `git show 24d4f6c:prompts/prompts-m3.md`, P-07). Os 35 PRs do anexo têm a aprovação de outro membro. Nenhum tem comentários de revisão nem texto na aprovação (`gh pr view <n> --json comments,reviews`; `gh api repos/…/pulls/<n>/comments`). Por isso, não há registo do que cada revisor viu ou pediu para mudar.
 
 A 8.8 conclui que a revisão do colega funcionou mais como confirmação do que como deteção de defeitos.
 
@@ -141,7 +143,7 @@ O agente trabalhou com acesso ao repositório, aos contentores locais e ao termi
 5. "Nunca apagar ou desativar testes para fazer a pipeline passar."
 6. "Não acrescentar funcionalidades que a tarefa não pede."
 
-As regras 3 e 4 também são impostas pelo GitHub: desde a M2, a `main` tem as regras "Restrict deletions" e "Block force pushes" (`prompts/prompts-m2.md`, P-56 e P-57), e na entrega final passou a exigir pull requests com uma aprovação (P-07).
+As regras 3 e 4 também são impostas pelo GitHub: desde a M2, a `main` tem as regras "Restrict deletions" e "Block force pushes" (`prompts/prompts-m2.md`, P-56 e P-57), e na entrega final passou a exigir pull requests com uma aprovação (`git show 24d4f6c:prompts/prompts-m3.md`, P-07).
 
 Outras regras vieram das correções durante o trabalho (memórias do Claude Code e 4.6):
 
@@ -186,8 +188,8 @@ O uso da IA passou de uma conversa, com o contexto copiado à mão, para um agen
 | --- | --- | --- |
 | M1 (outubro) | Conversa no claude.ai, com o PDF do enunciado em anexo: tradução, explicação, requisitos e ambiguidades em falta, arquitetura | `prompts/prompts.md` |
 | M2 (04 e 05/11) | A mesma conversa, com o repositório em zip e o output do terminal colado. A equipa corria os comandos e copiava o código. 58 prompts e 12 erros registados | `prompts/prompts-m2.md`, "Resumo" |
-| 17 e 19/11 | Planeamento da entrega final no claude.ai; preparação do trabalho com agentes: `CLAUDE.md`, modelos de issue e de PR, registo de métricas | `prompts/prompts-m3.md`; `354d1aa` |
-| 26/11 | Primeira tarefa com o Claude Code (issue #2), em plan mode e com aprovação manual | `prompts/prompts-m3.md`, P-27; PR #3 |
+| 17 e 19/11 | Planeamento da entrega final no claude.ai; preparação do trabalho com agentes: `CLAUDE.md`, modelos de issue e de PR, registo de métricas | `git show 24d4f6c:prompts/prompts-m3.md`; `354d1aa` |
+| 26/11 | Primeira tarefa com o Claude Code (issue #2), em plan mode e com aprovação manual | `prompts/prompts-m3.md`, sessão 1; PR #3 |
 | 27/11 a 01/12 | Uma issue por tarefa, por branch e por PR, nos três membros. 15 regras guardadas na memória e 23 alterações ao `CLAUDE.md`, dentro dos PRs | Memórias do Claude Code; 4.2.1 |
 | 30/11 e 01/12 | Tarefas que atravessam serviços: a validação dos tokens copiada para o Bilhetes e as Notificações, com a verificação das cópias na pipeline (#24); o outbox e o relay partilhados pelo Core e pelo Bilhetes, com o Core a manter os seus 19 testes do relay (#59) | PR #62; PR #67 |
 
@@ -195,7 +197,7 @@ O uso da IA passou de uma conversa, com o contexto copiado à mão, para um agen
 
 **Prova de falha.** A "prova de que os testes não passam sempre", com o código da aplicação partido de propósito e reposto no fim, aparece pela primeira vez no PR #53 (issue #52, 30/11) e repete-se nos PR #63 a PR #67. Antes, o PR #18 regista um teste recusado porque "passava quando devia falhar", e o PR #38 prova o limite de cobertura num ramo descartável.
 
-**Menos registo do processo.** Ao mesmo tempo, o registo do processo diminuiu. A primeira tarefa tem o prompt registado e uma linha no `tarefas.csv`; as seguintes não têm. Os 11 primeiros PRs dizem como o agente foi usado; os 24 seguintes não (4.2.2 e 4.2.4).
+**Menos registo do processo.** Ao mesmo tempo, o registo do processo diminuiu. A primeira tarefa teve o prompt registado à mão e uma linha no `tarefas.csv`; as seguintes não tiveram (os prompts foram recuperados no fim, 4.2.4). Os 11 primeiros PRs dizem como o agente foi usado; os 24 seguintes não (4.2.2 e 4.2.4).
 
 **Volume.** Na semana de 23 a 29/11, os três membros fizeram 59 commits com o trailer; na semana de 30/11 a 06/12 (contada até 01/12), 99 (4.3.3).
 
@@ -207,6 +209,6 @@ O uso da IA passou de uma conversa, com o contexto copiado à mão, para um agen
 
 **O que correu bem.** O agente foi muito eficaz em código com critério de aceitação verificável (31 de 48 tarefas em autonomia alta, 8.8). O controlo mais barato e mais útil foi a revisão do plano pelo humano, antes de o agente mexer em ficheiros, com a aprovação de cada edição, a prova de falha dos testes (4.4) e as provas pesadas corridas pelo humano na metro-dev. A tarefa #109 (testes de falha) passou à primeira, com critério de aceitação verificável.
 
-**O que correu mal.** O agente foi menos fiável onde depende de factos do ambiente (IPs, portas, condições dadas), como na #106, a tarefa com mais defeitos de revisão (4 defeitos), e nas afirmações sobre o estado do mundo (8.8). Do lado do processo, a maior falha foi o registo: os prompts e o `tarefas.csv` pararam na #2 (4.2.4) e as revisões dos PRs não deixaram comentários (4.4). Os incidentes com o agente estão na 4.6 (por exemplo, o `docker compose` no ambiente de dev local, n.º 7, e os números dos requisitos, n.º 8 e 9).
+**O que correu mal.** O agente foi menos fiável onde depende de factos do ambiente (IPs, portas, condições dadas), como na #106, a tarefa com mais defeitos de revisão (4 defeitos), e nas afirmações sobre o estado do mundo (8.8). Do lado do processo, a maior falha foi o registo: o registo manual dos prompts e o `tarefas.csv` pararam na #2, e os prompts só foram recuperados no fim, dos registos locais (4.2.4) e as revisões dos PRs não deixaram comentários (4.4). Os incidentes com o agente estão na 4.6 (por exemplo, o `docker compose` no ambiente de dev local, n.º 7, e os números dos requisitos, n.º 8 e 9).
 
 **O que fariam diferente.** Registar o `tarefas.csv` no fecho de cada PR, automaticamente, e medir a duração e o número de prompts por tarefa desde o primeiro dia; escrever no plano as condições dadas (IPs, o que não se pode alterar) como lista de verificação; e dar à revisão do colega uma lista de verificação ou fazê-la mais cedo, no plano (8.8).
