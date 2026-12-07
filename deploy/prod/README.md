@@ -78,6 +78,7 @@ O esquema das bases vem de `deploy/dev/init-db*/` e o realm de `deploy/dev/keycl
 | `PROD_KEYCLOAK_DB_PASSWORD` | Base `keycloak-db` (utilizador `keycloak`) |
 | `PROD_RABBITMQ_PASSWORD` | RabbitMQ (utilizador `metro`) |
 | `PROD_KEYCLOAK_ADMIN_PASSWORD` | Administrador inicial do Keycloak (utilizador `admin`) |
+| `PROD_GRAFANA_ADMIN_PASSWORD` | Administrador do Grafana (utilizador `admin`), só letras e números; usado só pelo `observabilidade-prod.yml` e escrito em `~/metroisjustabus-observabilidade/.env` (600). Ver [Monitorização](#monitorização) |
 
 Os nomes de utilizador não são segredos: estão fixos no `arrancar.sh`. O acesso ao GHCR usa o `GITHUB_TOKEN` do workflow.
 
@@ -419,6 +420,26 @@ O certificado do mkcert dura cerca de 2 anos e 3 meses; a autoridade, 10 anos. S
 ### Limitação
 
 Só os computadores com o `rootCA.pem` instalado confiam no site. Nos outros, o browser mostra um aviso e o login não deve ser feito (não se ensina a aceitar o aviso). Sem HSTS enquanto o certificado for o do mkcert: um HSTS de um ano prendia os browsers do grupo a este certificado quando o DEI entregasse o nome. Quando o DEI entregar o nome e um certificado público: trocar os ficheiros em `certs/`, correr o arranque com `url_publico=https://metroisjustabus.dei.uc.pt`, repor o `Strict-Transport-Security` no `metro_https.conf` e remover a autoridade dos computadores.
+
+## Monitorização
+
+Prometheus e Grafana (RNF-12, #139), os mesmos do dev (`deploy/dev/README.md`, "Prometheus e Grafana"), num projeto compose próprio (`metro-observabilidade`) que não toca nos serviços em execução: nem no `docker-compose.yml`, nem no `docker-compose.cores.yml`, nem no `arrancar.sh` ou no `bluegreen.sh`.
+
+- **Ficheiros:** `docker-compose.observabilidade.yml` e `prometheus/prometheus.yml` (de produção); as regras (`deploy/dev/prometheus/regras`), o provisioning e o painel do Grafana (`deploy/dev/grafana`) são os do dev, sem cópia no repositório. O `observabilidade.sh ligar` copia-os para a pasta fixa `~/metroisjustabus-observabilidade/` e escreve lá o `.env` (600) só com a password do Grafana.
+- **Alvos:** o Prometheus entra na rede `metroisjustabus-prod_metro-interna` e descobre as cores pelo DNS do Docker (`core-blue`, `core-green`, …, porta interna 9000). Só resolvem as cores a correr: a ativa, e as duas durante uma troca. A cor parada não aparece, por isso uma troca não deixa alvos DOWN nem pede reconfiguração. Cada série tem `instance` = nome da cor e `cor` = `blue`/`green`; a regra `TaxaDeErros5xxAlta` e o painel agregam por `servico`.
+- **RabbitMQ:** lido na `rabbitmq:15692`, só informativo. Se o plugin `rabbitmq_prometheus` não estiver ativo na imagem de produção, o `verificar` só o diz: não se ativa nesta tarefa.
+- **Portas:** 9090 e 3000 só em `127.0.0.1` da VM. O Grafana fica só na rede própria (lê o Prometheus, nunca os serviços), sem acesso anónimo e sem registo, e recusa arrancar sem password. O histórico do Prometheus fica 15 dias no volume `prometheus-dados`.
+
+Ligar, atualizar a configuração ou desligar: workflow `observabilidade-prod.yml` (Actions → Monitorização da produção → Run workflow), só por um dos três membros do grupo, no grupo de concurrency `producao`. O `ligar` precisa do segredo `PROD_GRAFANA_ADMIN_PASSWORD` e da rede da produção (arrancada antes); arranca, recarrega o Prometheus com SIGHUP se a configuração mudou e corre o `verificar` (a cor ativa de cada serviço, lida do `nginx/cores/ativas.conf`, a 1 no Prometheus, até 90 s; o Grafana saudável). Os alvos e as cores ficam no resumo do job. O `desligar` faz `compose down` sem `-v`: o histórico fica.
+
+Ver os painéis, a partir de um computador do grupo na VPN:
+
+```bash
+ssh -L 9090:127.0.0.1:9090 -L 3000:127.0.0.1:3000 <utilizador>@<vm-prod>
+# depois: http://localhost:3000 (Grafana, admin) e http://localhost:9090 (Prometheus)
+```
+
+Prova fora de produção (na metro-dev, sem portas e com label própria): `bash deploy/prod/testes-observabilidade/testar.sh`.
 
 ## Blue-green (RNF-16)
 

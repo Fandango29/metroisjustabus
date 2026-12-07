@@ -77,6 +77,12 @@ jobs:
           promtool check config /etc/prometheus/prometheus.yml
           promtool check rules /etc/prometheus/regras/alertas.yml
           promtool test rules /etc/prometheus/testes/alertas-teste.yml
+          # Produção (#139): o prometheus.yml de deploy/prod com as regras do dev, no mesmo
+          # layout da pasta fixa que o observabilidade.sh monta
+          docker run --rm --label "$LABEL" \
+            -v "$GITHUB_WORKSPACE/deploy/prod/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$GITHUB_WORKSPACE/deploy/dev/prometheus/regras:/etc/prometheus/regras:ro" \
+            --entrypoint promtool "$IMAGEM_PROMETHEUS" check config /etc/prometheus/prometheus.yml
 
       # Migrações do esquema (#76): o migrar.sh que o deploy.sh corre, testado contra bases
       # descartáveis (projeto compose próprio, tmpfs, sem portas, removidas no fim). Só no Core

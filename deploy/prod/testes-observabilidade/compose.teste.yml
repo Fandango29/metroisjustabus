@@ -1,0 +1,22 @@
+# Sobreposição do docker-compose.observabilidade.yml para a prova (testar.sh, issue #139):
+# sem portas publicadas (não colide com o 9090/3000 do dev na mesma VM) e tudo com a label
+# metro.testes=<OBS_ETIQUETA>, para a limpeza por label.
+services:
+  prometheus:
+    ports: !reset []
+    labels:
+      metro.testes: ${OBS_ETIQUETA:?Falta OBS_ETIQUETA}
+  grafana:
+    ports: !reset []
+    labels:
+      metro.testes: ${OBS_ETIQUETA:?Falta OBS_ETIQUETA}
+
+networks:
+  default:
+    labels:
+      metro.testes: ${OBS_ETIQUETA:?Falta OBS_ETIQUETA}
+
+volumes:
+  prometheus-dados:
+    labels:
+      metro.testes: ${OBS_ETIQUETA:?Falta OBS_ETIQUETA}
