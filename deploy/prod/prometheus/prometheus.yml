@@ -1,0 +1,60 @@
+# Prometheus da produção (RNF-12, issue #139). Ver deploy/prod/README.md, "Monitorização".
+#
+# O observabilidade.sh copia este ficheiro para ~/metroisjustabus-observabilidade/prometheus/,
+# ao lado das regras do dev (deploy/dev/prometheus/regras, as mesmas, sem cópia no repositório).
+# Validado na pipeline (servico.yml) com promtool check config, com o mesmo layout.
+#
+# O Prometheus entra na rede interna da produção (metroisjustabus-prod_metro-interna) e lê:
+# - os três serviços, na porta interna 9000 (METRICAS_PORTA), nunca publicada nem encaminhada;
+# - o RabbitMQ, na 15692 (plugin rabbitmq_prometheus da imagem; só informativo).
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# Caminho relativo a este ficheiro: serve no contentor (/etc/prometheus) e no promtool
+rule_files:
+  - regras/*.yml
+
+scrape_configs:
+  # Alvos pelo DNS do Docker, com os nomes das duas cores do blue-green (docker-compose.cores.yml).
+  # Só resolvem as cores a correr: a ativa sempre, as duas durante uma troca, nunca a parada
+  # (o bluegreen.sh para a cor antiga, não a remove). Assim não há alvos DOWN falsos e a
+  # configuração não muda a cada troca.
+  - job_name: servicos
+    dns_sd_configs:
+      - names:
+          - core-blue
+          - core-green
+          - bilhetes-blue
+          - bilhetes-green
+          - notificacoes-blue
+          - notificacoes-green
+        type: A
+        port: 9000
+        refresh_interval: 15s
+    relabel_configs:
+      # instance = nome da cor (p. ex. core-blue), em vez do IP, que muda a cada arranque
+      - source_labels: [__meta_dns_name]
+        target_label: instance
+      # cor = blue|green. A etiqueta servico já vem nas métricas: não se acrescenta outra.
+      - source_labels: [__meta_dns_name]
+        regex: '[a-z]+-(blue|green)'
+        target_label: cor
+        replacement: '$1'
+
+  # Métricas agregadas do broker (ligações, canais, mensagens no total)
+  - job_name: rabbitmq
+    static_configs:
+      - targets:
+          - rabbitmq:15692
+
+  # Mensagens por fila: rabbitmq_detailed_queue_messages{queue, vhost}
+  - job_name: rabbitmq-filas
+    metrics_path: /metrics/detailed
+    params:
+      family:
+        - queue_coarse_metrics
+    static_configs:
+      - targets:
+          - rabbitmq:15692

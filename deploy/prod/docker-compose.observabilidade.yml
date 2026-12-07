@@ -1,0 +1,75 @@
+# Monitorização da produção (RNF-12, issue #139): Prometheus e Grafana, num projeto próprio.
+# Ver deploy/prod/README.md, "Monitorização".
+#
+# Não se usa a partir do checkout: o observabilidade.sh copia-o para a pasta fixa
+# ~/metroisjustabus-observabilidade/ (como docker-compose.yml), com o prometheus.yml de
+# deploy/prod/prometheus, as regras de deploy/dev/prometheus/regras e o provisioning e os painéis
+# de deploy/dev/grafana. As montagens abaixo são relativas a essa pasta.
+#
+# Não toca nos serviços da produção: projeto separado, e o Prometheus só entra na rede interna
+# da produção (external) para ler as métricas. Portas só no loopback da VM (túnel SSH).
+name: metro-observabilidade
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    networks: [default, producao]
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      # Configuração e regras da pasta fixa; o observabilidade.sh recarrega-as com SIGHUP
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-dados:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    # Falha fechada: sem password, o Grafana usaria admin/admin. Recusa arrancar.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'if [ -z "$${GF_SECURITY_ADMIN_PASSWORD}" ]; then echo "Falta GRAFANA_ADMIN_PASSWORD: o Grafana não arranca sem password de administrador." >&2; exit 1; fi; exec /run.sh'
+    # Só a rede própria: lê o Prometheus, nunca os serviços da produção
+    networks: [default]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Só no .env da pasta fixa (600), escrito pelo observabilidade.sh a partir do segredo
+      # PROD_GRAFANA_ADMIN_PASSWORD. Sem volume: é aplicada sempre que o contentor é recriado.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/paineis:/etc/grafana/paineis:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+networks:
+  # A rede interna da produção (projeto metroisjustabus-prod, rede metro-interna). Nunca é
+  # criada nem removida por este projeto. O observabilidade.sh muda-a só nos testes (--rede).
+  producao:
+    external: true
+    name: ${REDE_PRODUCAO:-metroisjustabus-prod_metro-interna}
+
+volumes:
+  # O histórico fica no "desligar" (compose down sem -v)
+  prometheus-dados:
