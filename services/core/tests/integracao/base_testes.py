@@ -13,6 +13,9 @@ import pytest
 VARIAVEL_URL = "TESTES_DATABASE_URL"
 VARIAVEL_INIT_DB = "TESTES_INIT_DB"
 BASE_TESTES = "metro_testes"
+# Dados de demonstração (#153): fora da base comum, que se compara com app/dados.py.
+# Testados à parte em test_integracao_dados_demo.py.
+SCRIPT_DEMO = "06-dados-demo.sql"
 
 PASTA = Path(__file__).resolve().parent
 
@@ -36,6 +39,14 @@ def scripts_init_db() -> list[Path]:
     return scripts
 
 
+def script_demo() -> Path:
+    """O script dos dados de demonstração; falha o teste se não existir."""
+    for script in scripts_init_db():
+        if script.name == SCRIPT_DEMO:
+            return script
+    pytest.fail(f"Não há {SCRIPT_DEMO} em {_pasta_init_db()}", pytrace=False)
+
+
 def confirmar_base_de_testes(ligacao) -> None:
     """Falha o teste, sem apagar nada, se a ligação não for à base metro_testes."""
     nome = ligacao.execute("SELECT current_database()").fetchone()[0]
@@ -53,8 +64,8 @@ def correr_script(ligacao, script: Path) -> None:
 
 
 def preparar_esquema(url: str) -> None:
-    """Confirma a base, apaga o esquema public e corre os scripts por ordem."""
-    scripts = scripts_init_db()
+    """Confirma a base, apaga o esquema public e corre os scripts por ordem (sem o demo)."""
+    scripts = [s for s in scripts_init_db() if s.name != SCRIPT_DEMO]
     with psycopg.connect(url, autocommit=True) as ligacao:
         confirmar_base_de_testes(ligacao)
         ligacao.execute("DROP SCHEMA public CASCADE")
