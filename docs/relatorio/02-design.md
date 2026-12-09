@@ -2,7 +2,7 @@
 
 > Responsável: Bernardo. O enunciado pede: modelos de domínio e de dados, arquitetura, responsabilidades dos componentes, interfaces, mecanismos de comunicação, e as decisões de arquitetura com os seus compromissos.
 
-O sistema tem três serviços Python (Core, Bilhetes, Notificações) e uma Web App React, cada serviço com a sua base PostgreSQL. A Web App só chama as APIs por HTTP, através de um nginx que é a única porta exposta em produção. Entre serviços, os eventos passam pelo RabbitMQ, publicados pelo padrão outbox. A identidade e os papéis são do Keycloak. No estado final (05/12), os três serviços estão completos nas suas responsabilidades: o Core tem a consulta e a gestão da rede, dos horários e das perturbações e a lotação das viagens (RF-01 a RF-18, RF-40 a RF-42 e RF-44); o Bilhetes tem os tipos, a compra, a consulta e a validação dos bilhetes (RF-20 a RF-26 e RF-30 a RF-35); as Notificações têm as subscrições, as preferências e o envio (RF-52 a RF-54 e RF-60 a RF-62). A rastreabilidade completa está na parte 3.
+O sistema tem três serviços Python (Core, Bilhetes, Notificações) e uma Web App React, cada serviço com a sua base PostgreSQL. A Web App só chama as APIs, através de um nginx que é a única porta exposta em produção. Entre serviços, os eventos passam pelo RabbitMQ, publicados pelo padrão outbox. A identidade e os papéis são do Keycloak. No estado final (05/12), os três serviços estão completos nas suas responsabilidades (2.3.1; rastreabilidade na parte 3).
 
 ## 2.1 Modelo de domínio
 
@@ -37,22 +37,21 @@ classDiagram
     }
 ```
 
-- **Linha e paragem.** Uma linha tem um percurso com as paragens por ordem; uma paragem pode ser servida por várias linhas. As linhas desativam-se, nunca se apagam (A-15).
-- **Viagem planeada** (A-02, A-05): uma partida de uma linha num tipo de dia, com a hora prevista em cada paragem do percurso (a passagem).
-- **Tipo de dia e calendário** (A-07): o horário de uma data é o do seu tipo de dia (dia útil, sábado, domingo ou feriado), dado pelo dia da semana ou por uma exceção do calendário.
-- **Dia de serviço** (A-17): as viagens depois da meia-noite pertencem ao dia de serviço anterior (a viagem das 24:30 de sexta parte no sábado às 00:30).
-- **Perturbação** (RF-08, RF-10): tem um tipo, que define o efeito nas viagens (atrasada, cancelada, desviada), e um âmbito, que define as viagens afetadas. Um desvio pode deixar paragens por servir (A-08).
-- **Tipo de bilhete, bilhete e validação** (A-01, A-03): do serviço Bilhetes (2.2.2). Uma validação regista um bilhete numa viagem e num dia de serviço; um bilhete só gasta uma viagem por viagem (a revalidação é aceite sem gastar).
-- **Lotação** (RF-40 a RF-44): a capacidade é da viagem; a ocupação de uma viagem num dia de serviço é uma estimativa, contada pelas validações (A-29). O passageiro vê só um nível (baixa, média ou alta), calculado a partir da mesma leitura que o staff usa no RF-42 (A-35).
-- **Subscrição, preferências e notificação** (RF-52 a RF-54, RF-60 a RF-62): do serviço Notificações (2.2.3). Um passageiro subscreve uma linha, uma paragem ou uma viagem, escolhe os canais e os tipos de evento, e recebe no máximo uma notificação por evento e canal.
+- **Viagem planeada** (A-02, A-05): uma partida de uma linha num tipo de dia, com a hora prevista em cada paragem (a passagem).
+- **Tipo de dia e calendário** (A-07): dado pelo dia da semana ou por uma exceção (feriado).
+- **Dia de serviço** (A-17): a viagem das 24:30 de sexta parte no sábado às 00:30.
+- **Perturbação** (RF-08, RF-10): o tipo define o efeito nas viagens (atrasada, cancelada, desviada) e o âmbito as viagens afetadas; um desvio pode deixar paragens por servir (A-08).
+- **Bilhete e validação** (A-01, A-03; 2.2.2): um bilhete só gasta uma viagem por viagem (a revalidação é aceite sem gastar).
+- **Lotação** (RF-40 a RF-44): a ocupação num dia de serviço é uma estimativa a partir das validações (A-29); o passageiro vê só um nível (baixa, média ou alta), da mesma leitura do RF-42 (A-35).
+- **Notificação** (RF-52 a RF-54, RF-60 a RF-62; 2.2.3): no máximo uma por passageiro, evento e canal.
 
 ## 2.2 Modelo de dados (uma base de dados por serviço)
 
-Cada serviço tem a sua base PostgreSQL 16 (`core-db`, `bilhetes-db`, `notificacoes-db`, e `keycloak-db` em produção), e nenhum serviço lê a base de outro. O esquema está só em `deploy/dev/init-db*/`: a produção copia estes scripts no arranque (`deploy/prod/arrancar.sh`), e os testes de integração do Core recriam o esquema com eles antes de cada teste.
+Cada serviço tem a sua base PostgreSQL 16 (`core-db`, `bilhetes-db`, `notificacoes-db`, e `keycloak-db` em produção), e nenhum serviço lê a base de outro. O esquema está só em `deploy/dev/init-db*/`, usado também na produção e nos testes de integração.
 
 ### 2.2.1 Core
 
-O Core guarda a rede, os horários, as perturbações, o outbox dos eventos e a lotação. Scripts: `deploy/dev/init-db/01-rede.sql`, `02-horarios-perturbacoes.sql`, `03-linhas-ativas.sql`, `04-paragens-ativas.sql` e `05-lotacao.sql`.
+Scripts: `deploy/dev/init-db/01-rede.sql`, `02-horarios-perturbacoes.sql`, `03-linhas-ativas.sql`, `04-paragens-ativas.sql` e `05-lotacao.sql`.
 
 ```mermaid
 erDiagram
@@ -74,6 +73,7 @@ erDiagram
     paragens {
         varchar id PK
         varchar nome
+        boolean ativa
     }
     linha_paragens {
         varchar linha_id PK, FK
@@ -129,121 +129,32 @@ erDiagram
     }
 ```
 
-A `outbox` não tem relações: guarda uma cópia do evento, e não uma referência à perturbação.
+Os tipos completos das colunas estão nos scripts de `deploy/dev/init-db/`; aqui ficam as restrições que contam.
 
-**`linhas`** — as linhas da rede (RF-01).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `id` | `VARCHAR(10)` | PK | Ex.: `L1` |
-| `nome` | `VARCHAR(100)` | obrigatório | Ex.: "Estação Central - Hospital" |
-| `ativa` | `BOOLEAN` | obrigatório, `TRUE` por omissão | `FALSE` tira a linha das consultas sem a apagar (A-15). Acrescentada pelo `03-linhas-ativas.sql` (#9) |
-
-**`paragens`** — as paragens (RF-03).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `id` | `VARCHAR(10)` | PK | Ex.: `P02` |
-| `nome` | `VARCHAR(100)` | obrigatório | Ex.: "Praça da República" |
-
-**`linha_paragens`** — o percurso de cada linha, pela ordem (RF-02). Uma paragem pode estar em várias linhas (a `P02` está na L1 e na L2).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `linha_id` | `VARCHAR(10)` | PK, FK → `linhas` | Linha |
-| `ordem` | `INTEGER` | PK | Posição da paragem no percurso (1, 2, 3…) |
-| `paragem_id` | `VARCHAR(10)` | FK → `paragens` | Paragem nessa posição |
-
-**`tipos_dia`** — os tipos de dia dos horários (A-07): `util`, `sabado`, `domingo_feriado`.
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `id` | `VARCHAR(20)` | PK | Identificador do tipo |
-| `nome` | `VARCHAR(100)` | obrigatório | Ex.: "Dia útil" |
-
-**`calendario_excecoes`** — datas cujo tipo de dia não é o do dia da semana, como os feriados (A-07).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `data` | `DATE` | PK | A data |
-| `tipo_dia_id` | `VARCHAR(20)` | FK → `tipos_dia` | Tipo de dia nessa data |
-| `descricao` | `VARCHAR(200)` | obrigatório | Ex.: "Natal" |
-
-**`viagens`** — as viagens planeadas (A-02, A-05).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `id` | `VARCHAR(20)` | PK; `UNIQUE (id, linha_id)` | Ex.: `L1-U-0700` |
-| `linha_id` | `VARCHAR(10)` | FK → `linhas` | Linha da viagem |
-| `tipo_dia_id` | `VARCHAR(20)` | FK → `tipos_dia` | Tipo de dia em que circula |
-| `partida_min` | `INTEGER` | `>= 0` | Partida em minutos desde o início do dia de serviço (24:30 = 1470, A-17) |
-| `capacidade` | `INTEGER` | `> 0`, 80 por omissão | Lugares, para a lotação (RF-40; a ocupação é a de `ocupacao_viagens`, RF-41 a RF-44; o nível do RF-43 sai desta capacidade e da ocupação, A-35) |
-| `ativa` | `BOOLEAN` | `TRUE` por omissão | `FALSE` desativa a viagem sem a apagar (A-15) |
-
-**`viagem_horas`** — a hora prevista de cada viagem em cada paragem do percurso.
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `viagem_id` | `VARCHAR(20)` | PK; FK `(viagem_id, linha_id)` → `viagens` | Viagem |
-| `ordem` | `INTEGER` | PK; FK `(linha_id, ordem)` → `linha_paragens` | Posição no percurso |
-| `linha_id` | `VARCHAR(10)` | obrigatório | Repetida para as duas FKs compostas |
-| `minutos` | `INTEGER` | `>= 0` | Hora prevista, em minutos do dia de serviço (A-17) |
-
-As duas FKs compostas garantem que a viagem só tem horas nas paragens da sua própria linha.
-
-**`perturbacoes`** — as perturbações registadas pelo staff (RF-10, RF-11).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `id` | `INTEGER` | PK, identidade | Gerado pela base |
-| `tipo` | `VARCHAR(20)` | `atraso`, `cancelamento`, `desvio` ou `outro` | Efeito nas viagens (RF-08) |
-| `ambito` | `VARCHAR(20)` | `linha`, `paragem`, `viagem` ou `periodo` | O que é afetado |
-| `elemento_id` | `VARCHAR(20)` | vazio se e só se `ambito = 'periodo'` | ID da linha, paragem ou viagem. Sem FK, porque aponta para tabelas diferentes conforme o âmbito; a existência é validada pelo Core |
-| `descricao` | `TEXT` | obrigatório | Texto livre do staff |
-| `inicio` | `TIMESTAMPTZ` | obrigatório | Início da vigência |
-| `fim_previsto` | `TIMESTAMPTZ` | opcional, `>= inicio` | Fim previsto |
-| `encerrada_em` | `TIMESTAMPTZ` | opcional | Vazio enquanto não for encerrada (RF-11) |
-| `atraso_min` | `INTEGER` | `> 0`; presente se e só se `tipo = 'atraso'` | Minutos de atraso |
-| `criada_em`, `alterada_em` | `TIMESTAMPTZ` | `now()` por omissão | O `alterada_em` é o `ocorrido_em` do evento (2.5) |
-
-**`perturbacao_paragens_nao_servidas`** — as paragens que um desvio deixa de servir (A-08).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `perturbacao_id` | `INTEGER` | PK, FK → `perturbacoes` | O desvio |
-| `paragem_id` | `VARCHAR(10)` | PK, FK → `paragens` | A paragem não servida |
-
-**`outbox`** — os eventos por publicar e publicados (RF-13, RNF-04).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `evento_id` | `UUID` | PK | Igual ao `id_evento` do envelope |
-| `tipo` | `VARCHAR(50)` | obrigatório | Ex.: `PerturbacaoAlterada` |
-| `conteudo` | `JSONB` | obrigatório | O envelope completo (2.5) |
-| `criado_em` | `TIMESTAMPTZ` | `now()` por omissão | Ordem de publicação |
-| `publicado_em` | `TIMESTAMPTZ` | opcional | Vazio até o broker confirmar a publicação |
-
-O índice parcial `outbox_por_publicar` (sobre `criado_em`, só com `publicado_em IS NULL`) serve a consulta do relay.
-
-**`ocupacao_viagens`** — a ocupação estimada de cada viagem num dia de serviço (RF-41, RF-44; `05-lotacao.sql`).
-
-| Coluna | Tipo | Restrições | Significado |
-| --- | --- | --- | --- |
-| `viagem_id` | `VARCHAR(20)` | PK, FK → `viagens` | A viagem |
-| `data_servico` | `DATE` | PK | O dia de serviço (A-17) |
-| `ocupacao` | `INTEGER` | `>= 0`, 0 por omissão | Soma 1 por cada `BilheteValidado` novo |
-
-**`eventos_processados`** — os eventos já tratados pelo consumidor da lotação, para uma entrega repetida não contar duas vezes (RF-44): `id_evento` (`UUID`, PK) e `recebido_em` (`TIMESTAMPTZ`, `now()` por omissão).
+| Tabela | O que guarda | Restrições e notas |
+| --- | --- | --- |
+| `linhas` | As linhas (RF-01) | PK `id`; `nome` obrigatório; `ativa` obrigatório, `TRUE` por omissão: `FALSE` tira a linha das consultas sem a apagar (A-15; `03-linhas-ativas.sql`, #9) |
+| `paragens` | As paragens (RF-03) | PK `id`; `nome` obrigatório; `ativa` obrigatório, `TRUE` por omissão (A-15; `04-paragens-ativas.sql`, #91) |
+| `linha_paragens` | O percurso de cada linha, por ordem (RF-02) | PK `(linha_id, ordem)`; FKs → `linhas` e `paragens`. Uma paragem pode estar em várias linhas (a `P02` está na L1 e na L2) |
+| `tipos_dia` | `util`, `sabado`, `domingo_feriado` (A-07) | PK `id`; `nome` obrigatório |
+| `calendario_excecoes` | Datas com outro tipo de dia, como os feriados (A-07) | PK `data`; FK `tipo_dia_id` → `tipos_dia`; `descricao` obrigatório |
+| `viagens` | As viagens planeadas (A-02, A-05) | PK `id`; `UNIQUE (id, linha_id)`; FKs → `linhas` e `tipos_dia`; `partida_min >= 0`, em minutos do dia de serviço (24:30 = 1470, A-17); `capacidade > 0`, 80 por omissão (RF-40; a ocupação está em `ocupacao_viagens`, RF-41 a RF-44, e o nível do RF-43 sai das duas, A-35); `ativa` `TRUE` por omissão (A-15) |
+| `viagem_horas` | A hora prevista em cada paragem do percurso | PK `(viagem_id, ordem)`; FKs compostas `(viagem_id, linha_id)` → `viagens` e `(linha_id, ordem)` → `linha_paragens`, que só deixam ter horas nas paragens da própria linha; `minutos >= 0` (A-17) |
+| `perturbacoes` | As perturbações do staff (RF-10, RF-11) | PK `id` (identidade); `tipo` é `atraso`, `cancelamento`, `desvio` ou `outro` (RF-08); `ambito` é `linha`, `paragem`, `viagem` ou `periodo`; `elemento_id` vazio se e só se `ambito = 'periodo'`, sem FK (aponta para tabelas diferentes; o Core valida); `descricao` e `inicio` obrigatórios; `fim_previsto >= inicio`; `encerrada_em` vazio até encerrar (RF-11); `atraso_min > 0`, presente se e só se `tipo = 'atraso'`; `criada_em` e `alterada_em` `now()` por omissão (o `alterada_em` é o `ocorrido_em` do evento, 2.5) |
+| `perturbacao_paragens_nao_servidas` | As paragens que um desvio deixa de servir (A-08) | PK `(perturbacao_id, paragem_id)`, ambas FK |
+| `outbox` | Os eventos por publicar e publicados (RF-13, RNF-04) | PK `evento_id` (o `id_evento` do envelope); `tipo` e `conteudo` (envelope, 2.5) obrigatórios; `criado_em` `now()` por omissão, a ordem de publicação; `publicado_em` vazio até o broker confirmar; índice parcial `outbox_por_publicar` (`criado_em`, com `publicado_em IS NULL`). Sem relações: guarda uma cópia do evento |
+| `ocupacao_viagens` | A ocupação estimada por viagem e dia de serviço (RF-41, RF-44; `05-lotacao.sql`) | PK `(viagem_id, data_servico)`; FK → `viagens`; `ocupacao >= 0`, 0 por omissão; soma 1 por cada `BilheteValidado` novo |
+| `eventos_processados` | Deduplicação do consumidor da lotação (RF-44) | PK `id_evento`; `recebido_em` `now()` por omissão |
 
 **Regras do modelo**
 
-- **Nada se apaga.** As linhas e as viagens desativam-se (`ativa = FALSE`), e as perturbações encerram-se (`encerrada_em`), para não perder o histórico (A-15, RNF-13). Uma linha inativa deixa de aparecer nas consultas, e pedi-la diretamente dá 404.
-- **Horas do dia de serviço.** As horas dos horários guardam-se em minutos desde o início do dia de serviço, e não como `TIME`, para aceitar viagens depois da meia-noite no mesmo dia de serviço: 24:30 = 1470 (A-17, issue #8). As horas são horas de Lisboa.
-- **Restrições na base, e não só no código.** O tipo e o âmbito só aceitam os valores previstos. Os `CHECK` do `elemento_id` e do `atraso_min` estão escritos como igualdade de booleanos (`(tipo = 'atraso') = (atraso_min IS NOT NULL)`), porque um `CHECK` que dá `NULL` deixa passar a linha.
-- **Scripts idempotentes.** O `02` e o `03` usam `IF NOT EXISTS` e `ON CONFLICT DO NOTHING`. O PostgreSQL só corre os scripts ao criar o volume, por isso numa base que já existe aplicam-se à mão (`deploy/dev/README.md` e `deploy/prod/README.md`, "Alterações ao esquema numa base existente").
-- **Dados de exemplo.** Duas linhas (L1, L2), cinco paragens, doze viagens, quatro feriados e cinco perturbações (uma ativa de cada tipo e uma planeada), para as consultas e as demonstrações.
+- **Nada se apaga** (A-15, RNF-13): linhas e viagens desativam-se, e as perturbações encerram-se. Pedir diretamente uma linha inativa dá 404.
+- **Horas do dia de serviço** (A-17, issue #8): minutos desde o início do dia de serviço, em hora de Lisboa, e não `TIME`, para as viagens depois da meia-noite.
+- **Restrições na base.** Os `CHECK` do `elemento_id` e do `atraso_min` são igualdades de booleanos (`(tipo = 'atraso') = (atraso_min IS NOT NULL)`), porque um `CHECK` que dá `NULL` deixa passar a linha.
+- **Scripts idempotentes.** O `02` e o `03` usam `IF NOT EXISTS` e `ON CONFLICT DO NOTHING`. O PostgreSQL só os corre ao criar o volume; numa base existente aplicam-se à mão (READMEs de `deploy/`, "Alterações ao esquema numa base existente").
+- **Dados de exemplo.** Duas linhas (L1, L2), cinco paragens, doze viagens, quatro feriados e cinco perturbações (uma ativa de cada tipo e uma planeada).
 
-**Sem base de dados.** Sem `DATABASE_URL`, o Core usa os mesmos dados em memória (`services/core/app/dados.py`). É o modo dos testes unitários. Os testes de integração (#52) correm contra um PostgreSQL real, e a fixture `dois_modos` corre a mesma função nos dois modos para comparar os resultados (ver a parte 5).
+**Sem base de dados.** Sem `DATABASE_URL`, o Core usa os mesmos dados em memória (`services/core/app/dados.py`), o modo dos testes unitários; os de integração (#52) usam um PostgreSQL real, e a fixture `dois_modos` compara os dois (parte 5).
 
 ### 2.2.2 Bilhetes
 
@@ -272,7 +183,7 @@ Scripts em `deploy/dev/init-db-notificacoes/`: `01-notificacoes.sql` (só coment
 | `preferencias` | Os canais e os tipos de evento de cada passageiro (RF-54) | `passageiro_id` PK. `canais` só `app` e `email`; `tipos_evento` só `perturbacao`, `horario` e `rede`; nenhuma lista pode ficar vazia |
 | `notificacoes` | As notificações enviadas (RF-60 a RF-62) | `canal` `app` ou `email`; `estado` `entregue` (caixa de entrada) ou `simulado` (email, sem endereços); texto de 1 a 200 caracteres. `UNIQUE (passageiro_id, id_evento, canal)`: uma só notificação por passageiro, evento e canal (RF-62). Índice `notificacoes_caixa` para a caixa de entrada |
 
-Nas Notificações não há tabela de eventos processados: a deduplicação do consumidor é o `UNIQUE` de `notificacoes`, com `ON CONFLICT DO NOTHING` (2.5.4). O Core, que conta ocupação e por isso precisa de uma por evento, tem a `eventos_processados` (2.2.1).
+Nas Notificações não há tabela de eventos processados: a deduplicação é o `UNIQUE` de `notificacoes` (2.5.4); o Core precisa da `eventos_processados` porque soma uma por evento.
 
 ## 2.3 Arquitetura e responsabilidades dos componentes
 
@@ -317,12 +228,9 @@ flowchart LR
 
 Setas cheias: pedidos HTTP síncronos. Tracejadas: chaves do Keycloak e eventos.
 
-- **Síncrono (REST) quando quem chama precisa da resposta:** o browser para a Web App e para as APIs, sempre pelo mesmo endereço do site (sem CORS, 2.6.9), e cada serviço para o JWKS do Keycloak, para validar os tokens (2.4.2). As Notificações também pedem ao Core, por REST (`CORE_URL`), as linhas de uma paragem e as viagens de uma linha, para saberem quem é afetado por um evento.
-- **Assíncrono (eventos) nos restantes casos:** o Core e o Bilhetes escrevem o evento no outbox na mesma transação da alteração, e um relay de cada serviço publica-o no RabbitMQ (2.5). Quem publica não espera por quem consome, por isso as Notificações em baixo não bloqueiam o staff nem a compra de bilhetes.
-- **Nenhuma base partilhada.** Cada serviço só lê a sua base; o que outro serviço precisa chega por REST ou por evento.
-- **Falhas isoladas (RNF-01).** Os upstreams do nginx de produção usam `resolve`: o nginx arranca e responde mesmo com um serviço em baixo, e só as rotas desse serviço dão erro. O Core responde e aceita escritas com o RabbitMQ em baixo (os eventos ficam no outbox), e as rotas públicas não dependem do Keycloak.
-
-Eventos publicados: `PerturbacaoAlterada` (`core.perturbacao.alterada`), `HorarioAlterado` (`core.horario.alterado`) e `RedeAlterada` (`core.rede.alterada`) pelo Core; `BilheteEmitido` (`bilhetes.bilhete.emitido`) e `BilheteValidado` (`bilhetes.bilhete.validado`) pelo Bilhetes. Consumidores: o Core, na fila `core.lotacao` (só o `BilheteValidado`, para a lotação), e as Notificações, na fila `notificacoes.eventos` (os três do Core). Ninguém consome o `BilheteEmitido`. Detalhes na 2.5.
+- **Síncrono (REST) quando quem chama precisa da resposta:** o browser (sem CORS, 2.6.9), os serviços para o JWKS do Keycloak (2.4.2) e as Notificações para o Core (`CORE_URL`), para saberem quem é afetado por um evento.
+- **Assíncrono (eventos) nos restantes casos:** o evento entra no outbox na mesma transação da alteração e um relay publica-o (2.5). Quem publica não espera por quem consome. Ninguém consome o `BilheteEmitido`.
+- **Falhas isoladas (RNF-01).** Os upstreams do nginx de produção usam `resolve`: um serviço em baixo só dá erro nas suas rotas. Com o RabbitMQ em baixo, o Core aceita escritas, e as rotas públicas não dependem do Keycloak.
 
 ### 2.3.3 Ambientes
 
@@ -336,7 +244,7 @@ Resumo; o detalhe está na parte 7.
 | Segredos | Segredos da pipeline, escritos no `.env` pelo `deploy.sh` | Segredos `PROD_*`, escritos no `.env` pelo `arrancar.sh` |
 | Keycloak | `start-dev`, realm importado de `deploy/dev/keycloak/` | `start` com base própria; o mesmo realm, importado só no primeiro arranque |
 
-Os destinos dos serviços em produção estão só no `cores/ativas.conf`, incluído pelo `deploy/prod/nginx/destinos-bluegreen.conf` (o `destinos.conf` da pasta fixa) e gerado pelo `bluegreen.sh`: trocar de versão é gerar esse ficheiro e recarregar o nginx.
+Em produção, trocar de versão é o `bluegreen.sh` gerar o `cores/ativas.conf` e recarregar o nginx.
 
 ### 2.3.4 Pipeline de CI/CD
 
@@ -359,15 +267,13 @@ flowchart LR
     RB --> H
 ```
 
-- Cada serviço tem o seu workflow (`ci-cd-<serviço>.yml`), que usa o reutilizável `servico.yml`: cada componente é testado e implantado sozinho (RNF-15).
-- Os testes correm no contentor da etapa `teste` do Dockerfile. No Core e no Bilhetes incluem os de integração, com um PostgreSQL e um RabbitMQ descartáveis. Abaixo de 70% de cobertura, a pipeline falha (RNF-18).
-- A promoção para produção é manual (`workflow_dispatch`) e só para os três membros do grupo (`autorizar-prod.yml`). Promove um serviço de cada vez em blue-green (RNF-16): cada serviço tem duas cores, a nova é verificada pela rede interna antes de receber tráfego, a troca é um `nginx -t` seguido de reload, e uma falha na observação faz rollback automático para a cor anterior. O rollback também se pode pedir à mão (`rollback-prod.yml`). A estratégia e a configuração estão em 7.2 e 7.3.
+Cada serviço tem o seu workflow (`ci-cd-<serviço>.yml`, sobre o `servico.yml`; RNF-15). A promoção é manual, só para os três membros do grupo, um serviço de cada vez em blue-green (RNF-16), com rollback automático ou à mão (`rollback-prod.yml`). Ver 6, 7.2 e 7.3.
 
 ## 2.4 Interfaces (APIs REST e contratos OpenAPI)
 
-Em produção, cada API está em `/api/<serviço>/` e o nginx tira o prefixo: `/api/core/linhas` chega ao Core como `/linhas`. Os erros vêm em JSON (`{"detail": "..."}`), e um valor inválido recebido nunca é repetido na mensagem. Cada endpoint tem um docstring que começa pelo ID do requisito.
+Em produção, cada API está em `/api/<serviço>/` e o nginx tira o prefixo. Os erros vêm em JSON (`{"detail": "..."}`), sem repetir o valor inválido recebido.
 
-O FastAPI gera o contrato OpenAPI de cada serviço a partir do código. Até hoje, o contrato não está exportado nem versionado no repositório: obtém-se em `/openapi.json` de cada serviço. Exportá-lo e versioná-lo na pipeline fica como trabalho futuro (RNF-14).
+O FastAPI gera o contrato OpenAPI (`/openapi.json` de cada serviço). Não está exportado nem versionado no repositório: fica como trabalho futuro (RNF-14).
 
 ### 2.4.1 Endpoints do Core
 
@@ -408,20 +314,20 @@ Fonte: `services/core/app/main.py`.
 | GET | `/viagens/{id}/ocupacao?data=` | staff | RF-42 | 200, `capacidade`, `ocupacao`, `disponivel` e `percentagem` (estimativa, pode passar de 100) | 401, 403, 503; 404 viagem inexistente; 422 data inválida |
 | GET | `/viagens/{id}/lotacao?data=` | público | RF-43 | 200, `{viagem, data, nivel}` com `nivel` `baixa`, `media` ou `alta` (A-35); nunca a ocupação nem a capacidade | 404 viagem inexistente; 422 data inválida; 503 base indisponível |
 
-Os 401, 403 e 503 vêm da dependência do papel `staff` (2.4.2). Os 404, 409 e 422 são os das exceções que o `main.py` mapeia (`RecursoNaoEncontrado`, `Conflito` e `DadosInvalidos`) e que o repositório levanta em cada rota; um ID fora do formato no caminho também dá 404. Cada escrita que muda alguma coisa gera o evento da 2.5. Sem `data`, as consultas usam o dia de hoje em Lisboa (A-17). Os estados das viagens são `normal`, `atrasada`, `cancelada` e `desviada` (RF-08); as passagens trazem `servida: false` nas paragens não servidas de um desvio.
+Os 401, 403 e 503 vêm da dependência do papel `staff` (2.4.2); os 404, 409 e 422, das exceções do `main.py` (um ID fora do formato no caminho também dá 404). Cada escrita que muda alguma coisa gera o evento da 2.5. Sem `data`, as consultas usam o dia de hoje em Lisboa (A-17). Os estados das viagens são `normal`, `atrasada`, `cancelada` e `desviada` (RF-08); as paragens não servidas de um desvio trazem `servida: false`.
 
-O registo (RF-10) recusa com 422: tipo ou âmbito fora dos valores, elemento do âmbito inexistente (exceto `periodo`), fim previsto que não é depois do início, `atraso_minutos` fora de um atraso ou em falta num atraso, e paragens não servidas fora de um desvio ou fora do âmbito.
+O registo (RF-10) recusa com 422: tipo ou âmbito fora dos valores, elemento inexistente (exceto `periodo`), fim previsto que não é depois do início, `atraso_minutos` fora de um atraso ou em falta nele, e paragens não servidas fora de um desvio ou fora do âmbito.
 
 ### 2.4.2 Autenticação e autorização (RNF-09)
 
 Fonte: `services/core/app/autenticacao.py`.
 
-- **Token.** JWT emitido pelo Keycloak, no cabeçalho `Authorization: Bearer`. Cada rota protegida declara o papel numa dependência (`exigir_papel("staff")`). As rotas públicas não dependem do Keycloak.
-- **Assinatura.** Só RS256, com a chave do JWKS do realm escolhida pelo `kid`. `alg: none` e HS* são recusados antes de se irem buscar chaves. As chaves ficam em cache 10 minutos; um `kid` desconhecido renova o JWKS, no máximo uma vez a cada 30 s.
-- **Claims.** `exp`, `iat` e `nbf` (30 s de tolerância), `iss` (o URL público do realm), `typ: "Bearer"` (recusa ID tokens) e `azp` (o cliente `web`). Os papéis vêm de `realm_access.roles`. O `aud` não é validado (2.6.11).
-- **Respostas.** Sem token ou com token inválido: 401, sempre com a mesma mensagem, sem dizer o motivo. Sem o papel: 403. Sem configuração ou sem chaves: 503, ou seja, falha fechada.
-- **Registos.** Nunca se regista o token nem os cabeçalhos; uma recusa regista só a classe do erro. Cada escrita do staff deixa uma linha de auditoria com o `sub`, a ação e o ID da perturbação (com o `correlation_id` do pedido).
-- **Configuração.** `KEYCLOAK_ISSUER` (URL público do realm), `KEYCLOAK_JWKS_URL` (URL interno das chaves) e `KEYCLOAK_CLIENTE` (`web` por omissão). Só URLs e nomes, nenhum segredo.
+- **Token.** JWT do Keycloak em `Authorization: Bearer`; cada rota protegida declara o papel (`exigir_papel("staff")`).
+- **Assinatura.** Só RS256, com a chave do JWKS escolhida pelo `kid`; `alg: none` e HS* são recusados antes de ir buscar chaves. Cache de 10 minutos; um `kid` desconhecido renova o JWKS no máximo uma vez a cada 30 s.
+- **Claims.** `exp`, `iat` e `nbf` (30 s de tolerância), `iss` (o URL público do realm), `typ: "Bearer"` (recusa ID tokens) e `azp` (o cliente `web` ou o cliente `validador`). Os papéis vêm de `realm_access.roles`, e cada cliente só traz os seus: no `validador` só conta o papel `validador`; no `web` conta tudo menos esse. O `aud` não é validado (2.6.11).
+- **Respostas.** Sem token ou com token inválido, 401 sempre com a mesma mensagem; sem o papel, 403; sem configuração ou sem chaves, 503 (falha fechada).
+- **Registos.** Nunca o token nem os cabeçalhos; uma recusa regista só a classe do erro. Cada escrita do staff deixa uma auditoria com `sub`, ação, ID da perturbação e `correlation_id`.
+- **Configuração.** `KEYCLOAK_ISSUER` (URL público do realm), `KEYCLOAK_JWKS_URL` (URL interno das chaves) `KEYCLOAK_CLIENTE` (`web` por omissão) e `KEYCLOAK_CLIENTE_VALIDADOR` (`validador` por omissão). Só URLs e nomes, nenhum segredo.
 
 ### 2.4.3 Bilhetes e Notificações
 
@@ -451,7 +357,7 @@ O bilhete e as subscrições são sempre os do `sub` do token: o bilhete de outr
 
 ## 2.5 Comunicação por eventos (RabbitMQ, outbox, idempotência)
 
-Todos os eventos seguem `docs/convencao-eventos.md`, acordada pelo grupo (#42). Há cinco eventos publicados, todos com o mesmo mecanismo: no Core, o `PerturbacaoAlterada` (RF-13, #16), o `HorarioAlterado` e o `RedeAlterada` (RF-15 a RF-18, #91); no Bilhetes, o `BilheteEmitido` (RF-22, #59) e o `BilheteValidado` (RF-34, #86). Há dois consumidores (2.5.4). Não existe nenhum evento `ViagemCancelada`: o cancelamento de uma viagem é uma perturbação do tipo `cancelamento`, e chega no `PerturbacaoAlterada`.
+Todos os eventos seguem `docs/convencao-eventos.md` (#42). Há cinco, com o mesmo mecanismo: no Core, o `PerturbacaoAlterada` (RF-13, #16), o `HorarioAlterado` e o `RedeAlterada` (RF-15 a RF-18, #91); no Bilhetes, o `BilheteEmitido` (RF-22, #59) e o `BilheteValidado` (RF-34, #86). Não existe evento `ViagemCancelada`: o cancelamento é uma perturbação do tipo `cancelamento`.
 
 ### 2.5.1 O evento `PerturbacaoAlterada`
 
@@ -476,14 +382,14 @@ Envelope (igual em todos os eventos; fonte: `app/envelope.py`, igual no Core e n
 
 **Versões.** Acrescentar campos não muda a versão; remover um campo ou mudar o seu significado aumenta a `versao`.
 
-**Os outros dois eventos do Core** têm o mesmo envelope (`origem` `core`, fonte `services/core/app/eventos.py`) e são escritos no outbox na transação de cada escrita do staff que muda alguma coisa:
+**Os outros dois eventos do Core** têm o mesmo envelope e entram no outbox na transação de cada escrita do staff que muda alguma coisa:
 
 | Evento | Routing key | `dados` (lista fixa) | Quando |
 | --- | --- | --- | --- |
 | `HorarioAlterado` | `core.horario.alterado` | `acao`, `viagem_id`, `linha_id`, `tipo_dia_id`, `data`, `campos` (os que não se aplicam à ação vão a `null`) | Ações `viagem_criada`, `viagem_alterada`, `viagem_desativada`, `tipo_dia_criado`, `tipo_dia_alterado` e `excecao_definida` |
 | `RedeAlterada` | `core.rede.alterada` | `acao`, `paragem_id`, `linha_id`, `campos` | Ações `paragem_criada`, `paragem_alterada`, `paragem_desativada`, `linha_criada`, `linha_alterada`, `linha_desativada` e `sequencia_alterada` |
 
-As escritas que não mudam nada não geram evento, e os eventos nunca levam nomes, horas nem o `sub` do staff.
+Os eventos nunca levam nomes, horas nem o `sub` do staff.
 
 ### 2.5.2 O evento `BilheteEmitido`
 
@@ -494,9 +400,9 @@ As escritas que não mudam nada não geram evento, e os eventos nunca levam nome
 | Envelope | O da 2.5.1, com `tipo` `BilheteEmitido`, `origem` `bilhetes` e `ocorrido_em` = `comprado_em` do bilhete; fonte: `services/bilhetes/app/eventos.py` |
 | `dados` | `bilhete_id`, `tipo_bilhete_id`, `preco_pago_centimos` |
 
-Os dados são os mínimos (RNF-11, A-19): nunca o código do bilhete, que é a credencial lida no QR (RF-26), nem a chave de idempotência, nem o `passageiro_id`. Com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Se um consumidor vier a precisar dele, acrescenta-se o campo sem mudar a versão. Nenhum consumidor atual o consome.
+Os dados são os mínimos (RNF-11, A-19): nunca o código do bilhete (a credencial do QR, RF-26), a chave de idempotência nem o `passageiro_id` (2.6.12).
 
-**`BilheteValidado`** (RF-34, `repositorio._depois_de_validar`): routing key `bilhetes.bilhete.validado`, `origem` `bilhetes`, escrito no outbox na transação de cada validação aceite nova (a revalidação e as recusadas não geram evento). O `ocorrido_em` é o instante da validação. `dados`: `validacao_id`, `tipo_bilhete_id`, `linha_id`, `viagem_id`, `data_servico`, `paragem_id` e `validado_em`. Também sem o `validador_id` e sem o `bilhete_id`: juntá-lo às viagens seguia as deslocações de uma pessoa (A-19). É consumido pelo Core para a lotação.
+**`BilheteValidado`** (RF-34): routing key `bilhetes.bilhete.validado`, escrito na transação de cada validação aceite nova (revalidação e recusadas não geram evento), com `ocorrido_em` no instante da validação. `dados`: `validacao_id`, `tipo_bilhete_id`, `linha_id`, `viagem_id`, `data_servico`, `paragem_id` e `validado_em`. Sem `validador_id` e sem `bilhete_id`, que juntado às viagens seguia as deslocações de uma pessoa (A-19). O Core consome-o para a lotação.
 
 ### 2.5.3 Outbox e relay
 
@@ -520,81 +426,78 @@ sequenceDiagram
     end
 ```
 
-- **Escrita** (`repositorio._depois_de_escrever`): o evento entra no outbox na mesma transação da perturbação. Se a transação falhar, não fica nem a perturbação nem o evento. Em memória, vai para `dados.OUTBOX`.
-- **Relay** (`app/relay.py`, o mesmo ficheiro no Core e no Bilhetes, verificado pelo `scripts/verificar-copias.sh`): uma thread de cada serviço que arranca no `lifespan`. No Bilhetes, a escrita é a da compra (2.5.2), e o diagrama é igual, com a compra no lugar da perturbação. Publica com publisher confirms e marca só as linhas confirmadas. Não declara filas (cada consumidor declara a sua) e publica sem `mandatory` (2.6.8).
-- **Falhas (RNF-01, RNF-04).** Sem `DATABASE_URL` o relay não arranca; sem `RABBITMQ_URL` avisa e não arranca. Com o broker ou a base em baixo, o Core continua a responder e a aceitar escritas, e os eventos esperam no outbox. O relay tenta de novo com uma espera crescente (1, 2, 4… até 60 s, mais até 20% ao acaso) e volta a 1 s depois de um sucesso. O `/health` não depende do broker.
-- **Registos.** Só a classe do erro, a tentativa e a espera; nunca o URL nem o texto do erro. O logger do `pika` fica em CRITICAL, porque regista os parâmetros da ligação.
+- **Escrita** (`repositorio._depois_de_escrever`): se a transação falhar, não fica nem a perturbação nem o evento.
+- **Relay** (`app/relay.py`, cópia igual no Core e no Bilhetes): thread de cada serviço, arrancada no `lifespan` (2.6.8). No Bilhetes, o diagrama é igual, com a compra no lugar da perturbação.
+- **Falhas (RNF-01, RNF-04).** Sem `DATABASE_URL` ou `RABBITMQ_URL` o relay não arranca. Com o broker ou a base em baixo, os eventos esperam no outbox, com espera crescente (1, 2, 4… até 60 s, mais até 20% ao acaso), que volta a 1 s depois de um sucesso. O `/health` não depende do broker.
+- **Registos.** Nunca o URL nem o texto do erro; o logger do `pika` fica em CRITICAL, porque regista os parâmetros da ligação.
 
 ### 2.5.4 Garantias para os consumidores
 
-- **Pelo menos uma vez.** Se o commit que marca a linha falhar depois da confirmação do broker, a linha volta a ser publicada (`relay.py`). Os consumidores têm de ser idempotentes pelo `id_evento`: o Core com a tabela de eventos já processados, as Notificações com o `UNIQUE` das notificações (ver as filas abaixo).
-- **Ordem.** Não é garantida entre perturbações diferentes. Para a mesma perturbação, o consumidor usa o `ocorrido_em` para descartar versões antigas.
-- **Filas.** Cada consumidor declara a sua fila durável e liga-a às routing keys que lhe interessam, com prefetch 10 e confirmação (ack) só depois do commit. Não há dead-letter queue: uma mensagem malformada ou de versão desconhecida regista um aviso (sem o corpo) e é confirmada.
-  - `core.lotacao` (Core, `app/lotacao.py`): ligada a `bilhetes.bilhete.validado`. A deduplicação é a tabela `eventos_processados`: o `id_evento` regista-se na mesma transação que soma 1 a `ocupacao_viagens`, e um evento repetido não muda nada. Uma viagem desconhecida regista um aviso, não muda a ocupação e o evento fica processado.
-  - `notificacoes.eventos` (Notificações, `app/consumidor.py`): ligada a `core.perturbacao.alterada`, `core.horario.alterado` e `core.rede.alterada`. A deduplicação é o `UNIQUE (passageiro_id, id_evento, canal)` de `notificacoes`, com `ON CONFLICT DO NOTHING`: o canal só é chamado nas notificações novas. Se o Core não responder ao pedir os afetados, a mensagem não é confirmada e volta.
-  - Os eventos de antes de a fila existir não lhe chegam (2.6.8).
+- **Pelo menos uma vez.** Se o commit que marca a linha falhar depois da confirmação do broker, ela volta a ser publicada. Os consumidores têm de ser idempotentes pelo `id_evento`.
+- **Ordem.** Não é garantida entre perturbações diferentes; para a mesma, o `ocorrido_em` permite descartar versões antigas.
+- **Filas.** Cada consumidor declara a sua fila durável, com prefetch 10 e ack só depois do commit. Não há dead-letter queue: uma mensagem malformada ou de versão desconhecida regista um aviso (sem o corpo) e é confirmada.
+  - `core.lotacao` (`app/lotacao.py`): `bilhetes.bilhete.validado`. Regista o `id_evento` em `eventos_processados` na transação que soma 1 a `ocupacao_viagens`. Uma viagem desconhecida regista um aviso, não muda a ocupação e fica processada.
+  - `notificacoes.eventos` (`app/consumidor.py`): os três eventos do Core. Deduplica com `UNIQUE (passageiro_id, id_evento, canal)` e `ON CONFLICT DO NOTHING`; o canal só é chamado nas novas. Se o Core não responder, a mensagem não é confirmada e volta.
 
 ## 2.6 Decisões de arquitetura e compromissos
 
-As decisões e os pressupostos tomados durante a implementação, cada um com a razão e a fonte. As issues e os pull requests citados não têm comentários: as razões vêm das suas descrições, dos docstrings e do `CLAUDE.md`. Onde há uma limitação que resulta da própria decisão, fica no fim.
+Decisões e pressupostos da implementação. As razões vêm das descrições das issues e pull requests (sem comentários), dos docstrings e do `CLAUDE.md`.
 
 ### 2.6.1 Dia de serviço e viagens depois da meia-noite (A-17)
 
-**Decisão.** As horas dos horários são minutos desde o início do dia de serviço, e as viagens depois da meia-noite pertencem ao dia de serviço anterior, com horas acima de 24:00 (24:30 = 1470; até 48:00). A viagem das 24:30 de sexta consulta-se com a data de sexta, e com a de sábado dá 404. As horas são de Lisboa.
+**Decisão.** As horas são minutos desde o início do dia de serviço, em hora de Lisboa, até 48:00 (24:30 = 1470). A viagem das 24:30 de sexta consulta-se com a data de sexta; com a de sábado dá 404.
 
-**Porquê.** Para "aceitar viagens depois da meia-noite no mesmo dia de serviço, por exemplo 24:30 (A-17): minutos desde o início do dia de serviço ou `INTERVAL`, não `TIME`" (issue #8). As viagens da noite aparecem "no dia de serviço anterior […] e não no dia civil seguinte" (PR #46), e as próximas passagens juntam "o fim do dia de serviço anterior com o dia atual" (issue #11).
+**Porquê.** Para aceitar viagens depois da meia-noite no mesmo dia de serviço, sem `TIME` (issue #8); aparecem no dia de serviço anterior (PR #46), e as próximas passagens juntam o fim desse dia com o atual (issue #11).
 
-**Consequências.** Cada consulta converte as horas do dia de serviço em instantes de Lisboa (`repositorio.py`), as passagens trazem a `data_servico` (2.6.10) e a Web App mostra as horas depois da meia-noite como "00:30 (+1)" (`services/web/src/componentes/Hora.jsx`).
+**Consequências.** Cada consulta converte as horas em instantes de Lisboa, as passagens trazem `data_servico` (2.6.10) e a Web App mostra "00:30 (+1)".
 
 ### 2.6.2 O âmbito `periodo` é a rede inteira (A-23)
 
 **Decisão.** Uma perturbação de âmbito `periodo` não tem `elemento_id` e afeta todas as linhas, paragens e viagens durante a sua vigência. Qualquer âmbito afeta a viagem inteira.
 
-**Porquê.** O âmbito `periodo` foi "interpretado como "toda a rede durante esse período" (a greve de exemplo). A confirmar no grupo, e a registar como pressuposto novo na parte 1 do relatório" (PR #18). O PR #49 chama-lhe A-23.
+**Porquê.** O PR #18 interpretou-o como "toda a rede durante esse período" (a greve de exemplo), a confirmar no grupo; o PR #49 chama-lhe A-23.
 
-**Estado.** O pressuposto foi seguido em toda a implementação (RF-08 e RF-12). Ainda só aparece no PR #49: a especificação da M1 e a parte 1 têm 22 pressupostos (A-01 a A-22), por isso foi registado como A-23 na secção 1.6 (tabela de pressupostos novos).
+**Estado.** Foi seguido em toda a implementação (RF-08 e RF-12) e está na tabela de pressupostos novos (1.6); a especificação da M1 só tem A-01 a A-22.
 
 ### 2.6.3 A perturbação conta no instante de partida da viagem
 
-**Decisão.** Uma perturbação afeta uma viagem se a partida planeada da viagem, em hora de Lisboa, estiver dentro da vigência: início ≤ partida < fim efetivo, em que o fim efetivo é o menor entre o fim previsto e o encerramento. A regra está num só sítio (`repositorio._termina_depois` e, em SQL, `_SQL_TERMINA_DEPOIS`) e é a mesma no RF-04, RF-05, RF-06 e RF-12.
+**Decisão.** Uma perturbação afeta uma viagem se início ≤ partida planeada < fim efetivo (o menor entre o fim previsto e o encerramento). A regra está num só sítio (`repositorio._termina_depois` e, em SQL, `_SQL_TERMINA_DEPOIS`) e é a mesma no RF-04, RF-05, RF-06 e RF-12.
 
-**Porquê.** O PR #49 fixa a regra: "se a partida planeada da viagem, em hora de Lisboa, estiver entre o início e o fim efetivo da perturbação. O início conta e o fim não. […] A viagem das 24:30 de sexta é avaliada no sábado às 00:30 (A-17)." A issue #13 dizia só "se estiver ativa à hora da viagem". Escolheu-se a partida, e não cada passagem, para que cada viagem tenha um só estado em todas as consultas (RF-04, RF-05 e RF-06): se cada passagem fosse avaliada à sua hora, a mesma viagem podia aparecer com estados diferentes conforme a página. As viagens da rede duram cerca de 25 minutos, por isso a diferença só aparece quando uma perturbação começa ou acaba a meio de uma viagem. É também a regra mais simples de testar e de explicar.
-**Compromisso.** Uma perturbação que começa depois da partida não afeta essa viagem, mesmo que ela ainda esteja a circular.
+**Porquê.** Fixada no PR #49 (a issue #13 dizia só "se estiver ativa à hora da viagem"). Com a partida, e não cada passagem, cada viagem tem um só estado em todas as consultas; as viagens duram cerca de 25 minutos. É também a regra mais simples de testar.
+
+**Compromisso.** Uma perturbação que começa depois da partida não afeta essa viagem, mesmo que ainda esteja a circular.
 
 ### 2.6.4 Várias perturbações na mesma viagem
 
 **Decisão.** O estado é o mais grave: cancelada > desviada > atrasada. Os efeitos combinam-se: conta o maior atraso, e as paragens não servidas são a união das dos desvios (A-08).
 
-**Porquê.** A prioridade vem da issue #13 ("a prioridade é cancelada > desviada > atrasada"); a combinação dos efeitos, do PR #49 ("conta o maior atraso e a união das paragens não servidas"). Os atrasos não se somam: dois atrasos registados para a mesma viagem descrevem, quase sempre, o mesmo problema visto de âmbitos diferentes (por exemplo, um na linha e outro na paragem). Somá-los exageraria o atraso; o maior é a estimativa mais segura.
+**Porquê.** A prioridade vem da issue #13 e a combinação do PR #49. Os atrasos não se somam porque dois atrasos na mesma viagem descrevem quase sempre o mesmo problema visto de âmbitos diferentes; o maior é a estimativa mais segura.
 
 **Compromisso.** Se houver mesmo dois problemas independentes na mesma viagem, o atraso mostrado fica abaixo do real.
 
 ### 2.6.5 Viagem cancelada sem atraso nem paragens não servidas
 
-**Decisão.** Uma viagem cancelada continua a aparecer no horário e nas próximas passagens, com o estado `cancelada`, mas com as horas planeadas, sem atraso e sem nenhuma passagem com `servida: false`, mesmo que haja também um atraso ou um desvio.
+**Decisão.** Uma viagem cancelada continua a aparecer no horário e nas próximas passagens, com o estado `cancelada` e as horas planeadas, sem atraso nem `servida: false`, mesmo que haja também um atraso ou um desvio.
 
-**Porquê.** "Uma viagem cancelada não se realiza: não tem atraso nem paragens não servidas" (`repositorio._efeito`, `repositorio.py:511`). O PR #49 diz o mesmo do atraso: "cancelamento → `cancelada`, e a viagem continua a aparecer, sem atraso nem horas ajustadas".
+**Porquê.** Uma viagem cancelada não se realiza (`repositorio._efeito`, `repositorio.py:511`; PR #49).
 
 ### 2.6.6 Os filtros do RF-12 incluem os outros âmbitos
 
 **Decisão.** Em `GET /perturbacoes`, o filtro `linha` devolve as perturbações da linha, das suas paragens e das suas viagens; `paragem` devolve as da paragem, das linhas que a servem e das viagens que lá passam. As de âmbito `periodo` aparecem com qualquer filtro. Os dois filtros juntos têm de se cumprir ambos.
 
-**Porquê.** As de âmbito `periodo` aparecem "com qualquer filtro, porque afetam todas as linhas e paragens" (PR #51). A issue #15 já pedia que o filtro por linha devolvesse "as perturbações das paragens e viagens dessa linha".
+**Porquê.** As de âmbito `periodo` afetam todas as linhas e paragens (PR #51), e a issue #15 já pedia as das paragens e viagens no filtro por linha.
 
 ### 2.6.7 ID inexistente num filtro dá lista vazia
 
 **Decisão.** No RF-12, um ID de linha ou paragem que não existe dá `[]`, sem as perturbações de âmbito `periodo`; um ID mal formado dá 422. É diferente do RF-05, em que uma paragem inexistente dá 404.
 
-**Porquê.** "Sem resultados devolve uma lista vazia, não 404" (issue #15); "um ID que não existe dá `[]` (sem mostrar as perturbações da rede); um ID mal formado dá 422" (PR #51). No RF-05, a paragem inexistente dá 404 e a paragem sem mais passagens nesse dia dá `[]` (issue #11, PR #47). A diferença vem do tipo de pedido. O RF-05 consulta um recurso concreto (uma paragem): se esse recurso não existe, a resposta é 404. O RF-12 é uma coleção com filtros: um filtro sem correspondências dá uma lista vazia. Mostrar as perturbações de âmbito `periodo` para uma linha que não existe daria a entender que essa linha existe e está afetada.
+**Porquê.** O RF-05 consulta um recurso concreto, que se não existe dá 404 (sem mais passagens nesse dia, `[]`; issue #11, PR #47). O RF-12 é uma coleção com filtros, que sem correspondências fica vazia (issue #15, PR #51); mostrar as perturbações de `periodo` para uma linha inexistente daria a entender que existe e está afetada.
 
 ### 2.6.8 Relay dentro do Core, com `SKIP LOCKED` e sem `mandatory`
 
 **Decisão.** O relay do outbox é uma thread do próprio serviço que publica (o Core e, com a mesma cópia do código, o Bilhetes), que arranca no `lifespan`, e não um processo à parte. Reserva as linhas com `FOR UPDATE SKIP LOCKED`, não declara filas e publica sem `mandatory`.
 
-**Porquê.**
-- Sem processo à parte, "a promoção e o rollback do Core levam o relay junto" (`CLAUDE.md`): a versão do relay é sempre a do Core que escreveu os eventos.
-- Com `SKIP LOCKED`, "duas instâncias do Core (o blue-green) não publicam a mesma linha" (PR #54).
-- As filas são dos consumidores (`docs/convencao-eventos.md`), por isso o relay "não declara filas […] e publica sem `mandatory`" (PR #54).
+**Porquê.** Sem processo à parte, a promoção e o rollback levam o relay junto (`CLAUDE.md`). Com `SKIP LOCKED`, duas instâncias (o blue-green) não publicam a mesma linha. As filas são dos consumidores (PR #54).
 
 **Limitações.**
 - Sem nenhuma fila ligada, o broker confirma e descarta a mensagem, e a linha fica marcada como publicada: os eventos de antes de as Notificações declararem a sua fila não lhes chegam (PR #54).
@@ -606,28 +509,28 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Decisão.** A Web App só chama caminhos relativos `/api/<serviço>/...`, no mesmo endereço do site. Encaminham-nos o nginx da frente em produção, o nginx do contentor da Web App na metro-dev e o proxy do Vite no portátil.
 
-**Porquê.** "A Web App chama o Core sempre pelo mesmo endereço do site (/api/core), sem CORS" (issue #55; PR #56; `services/web/README.md`, "Como os pedidos chegam aos serviços (sem CORS)"). Sem pedidos de outra origem, os serviços não precisam de configuração CORS. Além disso, o código da Web App é igual nos três ambientes (portátil, metro-dev e produção), não há uma configuração de CORS que possa ficar demasiado permissiva, e o cabeçalho `Authorization` do login vai sempre para a mesma origem, sem pedidos *preflight*.
+**Porquê** (issue #55, PR #56). Os serviços não precisam de CORS (nem de uma configuração que possa ficar demasiado permissiva), o código é igual nos três ambientes e o `Authorization` vai sempre para a mesma origem, sem *preflight*.
 
-**Compromisso.** Cada ambiente precisa de um proxy: o Vite no portátil, o nginx do contentor da Web App na metro-dev e o nginx da frente na produção.
+**Compromisso.** Cada ambiente precisa do seu proxy.
 
 ### 2.6.10 `data_servico` nas próximas passagens
 
 **Decisão.** Cada próxima passagem (RF-05) traz `data_servico`, a data com que se consulta a viagem no RF-06.
 
-**Porquê.** Depois da meia-noite, a data da `hora_prevista` não é a da viagem: a passagem das 00:40 de sábado é da viagem das 24:40 de sexta (A-17). O campo serve "para ligar ao detalhe da viagem também depois da meia-noite" (PR #56). É um campo novo, e nada foi removido.
+**Porquê.** A passagem das 00:40 de sábado é da viagem das 24:40 de sexta (A-17), e é preciso ligá-la ao detalhe da viagem (PR #56).
 
 ### 2.6.11 O `aud` do token não é validado
 
 **Decisão.** O Core valida `iss`, `typ` e `azp`, mas não o `aud`.
 
-**Porquê.** "O realm não tem mapper de audiência" (`CLAUDE.md`; PR #50). O `azp` garante que o token foi pedido pelo cliente `web`.
+**Porquê.** "O realm não tem mapper de audiência" (`CLAUDE.md`; PR #50). O `azp` garante que o token foi pedido pelo cliente `web` ou pelo cliente `validador`, e cada um só traz os seus papéis (#86).
 
-**Limitação.** Se o realm passar a ter outros clientes a pedir tokens para o Core, será preciso acrescentar um mapper de audiência e validar o `aud`.
+**Limitação.** Se o realm passar a ter mais clientes a pedir tokens para o Core, será preciso acrescentar um mapper de audiência e validar o `aud`.
 
 ### 2.6.12 O `BilheteEmitido` sem o identificador do passageiro
 
-**Decisão.** O `BilheteEmitido` (issue #59) leva só `bilhete_id`, `tipo_bilhete_id` e `preco_pago_centimos` (2.5.2), sem o `passageiro_id`. A especificação atribui o evento ao Bilhetes ("Publica BilheteEmitido e BilheteValidado"), e a #59 publicou-o pelo outbox, com o mesmo envelope e o mesmo relay do Core.
+**Decisão.** O `BilheteEmitido` (issue #59) leva só `bilhete_id`, `tipo_bilhete_id` e `preco_pago_centimos` (2.5.2).
 
-**Porquê.** Dados pessoais mínimos (RNF-11, A-19): com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Os consumidores atuais (a lotação do Core e as Notificações) não precisam dele: a lotação conta validações e as Notificações resolvem os afetados pelas subscrições. Se vier a haver um que precise, acrescenta-se o campo sem mudar a `versao` (acrescentar campos não muda a versão, 2.5.1 e `docs/convencao-eventos.md`).
+**Porquê.** Dados pessoais mínimos (RNF-11, A-19): com o `passageiro_id`, cada consumidor guardaria um identificador pessoal e teria de o apagar no RF-55. Os consumidores atuais não precisam dele; se um vier a precisar, acrescenta-se o campo sem mudar a `versao`.
 
 **Limitação.** Os eventos de antes de um consumidor declarar a sua fila não lhe chegam (2.6.8).

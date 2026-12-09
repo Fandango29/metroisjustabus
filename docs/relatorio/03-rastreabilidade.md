@@ -4,7 +4,7 @@
 
 ## 3.1 Como a rastreabilidade é mantida
 
-A ligação entre um requisito e o código que o cumpre não depende de um documento à parte: está nos próprios artefactos, em quatro pontos, cada um com o identificador do anterior.
+A ligação entre requisito e código está nos próprios artefactos, cada um com o identificador do anterior.
 
 | Elo | Regra | Onde se vê |
 | --- | --- | --- |
@@ -14,15 +14,15 @@ A ligação entre um requisito e o código que o cumpre não depende de um docum
 | Requisito → teste | Cada teste tem o ID do requisito no nome, quando há um: `test_rf22_compra_devolve_201_com_o_bilhete_emitido`. Na Web App, o ID está no `describe` do Vitest (`describe('RF-22: comprar um bilhete', …)`) | `services/*/tests/`, `services/web/src/**/*.test.js(x)`, `tests-sistema/` |
 | Requisito → código | Cada endpoint tem um docstring que começa pelo ID do requisito (`"""RF-22, RF-23: o passageiro compra um bilhete…"""`), e os módulos citam os requisitos que implementam | `services/*/app/`, `services/web/src/` |
 
-**Proteção da `main`.** O elo ramo → pull request é garantido no GitHub por um ruleset ("Proteger main", ativo) com três regras: (1) o merge na `main` só se faz por pull request, com 1 aprovação de outro membro (o autor nunca aprova o próprio pull request); (2) não há force push (`non_fast_forward`); (3) a `main` não pode ser apagada. O ruleset não exige a verificação da pipeline: o merge só se faz com a pipeline verde por regra da equipa, não por configuração. A pipeline de cada serviço só corre quando esse serviço muda, por isso a verificação obrigatória não foi ativada: os pull requests só de documentação ficariam bloqueados à espera de uma verificação que nunca corre.
+**Proteção da `main`.** O ruleset "Proteger main" (ativo) tem três regras: (1) merge só por pull request, com 1 aprovação de outro membro; (2) sem force push (`non_fast_forward`); (3) a `main` não pode ser apagada. Não exige a verificação da pipeline: o merge com a pipeline verde é regra da equipa, porque a pipeline de cada serviço só corre quando ele muda e os PRs só de documentação ficariam bloqueados.
 
-Como os merges na `main` são feitos por squash, cada pull request aparece na `main` como um só commit, com o número do pull request e o da issue no título (por exemplo `2316907 RF-22, RF-23: compra de bilhete com chave de idempotência (#26) (#64)`). Os requisitos não-funcionais de operação (deploy, rollback, portabilidade) não têm testes unitários: a ligação faz-se pelos scripts e workflows, que citam o requisito no cabeçalho (`deploy/prod/bluegreen.sh`, `.github/workflows/promover-prod.yml`).
+Os merges são por squash: cada pull request é um commit na `main`, com os números do PR e da issue no título (por exemplo `2316907 RF-22, RF-23: compra de bilhete com chave de idempotência (#26) (#64)`). Os RNF de operação não têm testes unitários: a ligação faz-se pelos scripts e workflows, que citam o requisito no cabeçalho.
 
-**Como a matriz foi construída.** A matriz da secção 3.2 foi montada com pesquisas no repositório, sem ler os ficheiros inteiros: a lista de issues (número, estado, título) e a de pull requests (número, título, `Closes`/`Refs`) foram exportadas do GitHub; os testes saem de `grep -E "def test_rn?f[0-9]+"` nos serviços Python e em `tests-sistema/`, e de `grep "RF-"` nos testes da Web App; o código sai de `grep "RN?F-[0-9]+"` em `services/*/app/`, `services/web/src/`, `deploy/` e `.github/workflows/`. Uma issue só aparece ligada a um requisito se o título da issue, o docstring do código ou o cabeçalho de um script a ligar a esse requisito; a ligação issue → pull request vem só do `Closes`/`Refs`. Onde nenhuma destas fontes liga um requisito, a célula tem "—" e o caso está explicado na secção 3.3.
+**Como a matriz foi construída.** Com pesquisas no repositório: issues e pull requests (com `Closes`/`Refs`) exportados do GitHub; testes por `grep -E "def test_rn?f[0-9]+"` (Python e `tests-sistema/`) e `grep "RF-"` (Web App); código por `grep "RN?F-[0-9]+"`. Uma issue só aparece ligada a um requisito se o título, o docstring ou o cabeçalho de um script o disser; "—" está explicado na 3.3.
 
 ## 3.2 Matriz requisito → issue → pull request → testes → código
 
-Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`, **N** = `services/notificacoes/`, **W** = `services/web/src/`, **S** = `tests-sistema/`, `int/` = `tests/integracao/`. Na coluna dos testes, o número entre parênteses é a quantidade de funções `test_rfNN_*` (ou `test_rnfNN_*`) nos serviços Python e nos testes de sistema; os ficheiros da Web App são os que têm o ID num `describe`. "Implementado" quer dizer que há código e testes com o ID; o estado não foi confirmado a correr os testes para este relatório (os resultados da pipeline estão na parte 5).
+**C** = `services/core/`, **B** = `services/bilhetes/`, **N** = `services/notificacoes/`, **W** = `services/web/src/`, **S** = `tests-sistema/`, `int/` = `tests/integracao/`. O número entre parênteses é o de funções `test_rfNN_*` (ou `test_rnfNN_*`) em Python e nos testes de sistema; os ficheiros da Web App são os que têm o ID num `describe`. "Implementado" quer dizer que há código e testes com o ID; não se confirmou a correr os testes para este relatório (resultados na parte 5).
 
 ### Consulta da rede e dos horários (Core)
 
@@ -88,7 +88,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RF-40 Capacidade de cada viagem | #93, #94 | #100, #104 | (10) C `tests/test_rf40_capacidade.py`, `int/test_integracao_lotacao.py` | C `app/rede.py`, `app/repositorio.py`; W `componentes/gestao/Viagens.jsx` | Implementado |
 | RF-41 Cada validação aceite aumenta a ocupação | #93 | #100 | (13) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py` | C `app/lotacao.py`, `app/repositorio.py` | Implementado |
 | RF-42 O staff consulta a ocupação | #93, #94 | #100, #104 | (10) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py`; W `componentes/Ocupacao.test.jsx` | C `app/main.py`, `app/repositorio.py`; W `componentes/Ocupacao.jsx` | Implementado |
-| RF-43 Nível de lotação para o passageiro (S) | #155 | (por abrir) | (28) C `tests/test_rf43_lotacao_passageiro.py`, `int/test_integracao_lotacao.py`; W `componentes/NivelLotacao.test.jsx` | C `app/main.py`, `app/lotacao.py`; W `componentes/NivelLotacao.jsx` | Implementado |
+| RF-43 Nível de lotação para o passageiro (S) | #155 | #156 | (28) C `tests/test_rf43_lotacao_passageiro.py`, `int/test_integracao_lotacao.py`; W `componentes/NivelLotacao.test.jsx` | C `app/main.py`, `app/lotacao.py`; W `componentes/NivelLotacao.jsx` | Implementado |
 | RF-44 Validações duplicadas não contam | #93 | #100 | (5) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py` | C `app/lotacao.py`, `app/repositorio.py` (`contar_validacao`) | Implementado |
 
 ### Contas e subscrições (Keycloak, Notificações e Web App)
@@ -154,15 +154,15 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 
 **Lacunas assumidas na verificação** (o requisito está cumprido, mas sem teste automático com o seu ID):
 
-- RNF-15 e RNF-20: só scripts e documentação (`deploy/`, `.github/workflows/`); a prova é a própria pipeline e o `testar-ativacao.sh`, não um teste com o ID.
-- RNF-10: os testes cobrem só os logs (nunca o token nem os cabeçalhos); que não há segredos no repositório verifica-se à mão e pelo `.gitignore`.
-- RF-50: a conta e o login são do Keycloak (realm em `deploy/dev/keycloak/`); em Python só há os testes da validação do token, com o ID `rnf09`.
-- RNF-03 e RNF-11 não têm issue própria: são propriedades transversais, feitas dentro de #26, #59 e #86.
-- RF-01, RF-02 e RF-20 (Core e Bilhetes) vêm do código inicial dos serviços, anterior às issues, por isso não têm issue nem pull request.
+- RNF-15 e RNF-20: só scripts e documentação; a prova é a pipeline e o `testar-ativacao.sh`, não um teste com o ID.
+- RNF-10: os testes cobrem só os logs; que não há segredos no repositório verifica-se à mão e pelo `.gitignore`.
+- RF-50: conta e login são do Keycloak; em Python só há os testes da validação do token, com o ID `rnf09`.
+- RNF-03 e RNF-11 não têm issue própria: são transversais, feitas dentro de #26, #59 e #86.
+- RF-01, RF-02 e RF-20 vêm do código inicial, anterior às issues, por isso não têm issue nem pull request.
 
 ## 3.4 Como se verifica
 
-**De um requisito ao teste e ao código.** Para qualquer RF ou RNF, três pesquisas no repositório chegam a todos os artefactos:
+Para qualquer RF ou RNF, três pesquisas chegam a todos os artefactos:
 
 ```bash
 gh issue list --state all --search "RF-22 in:title"      # a issue e os critérios de aceitação
@@ -170,13 +170,13 @@ grep -rn "def test_rf22_" services tests-sistema          # os testes Python
 grep -rln "RF-22" services/*/app services/web/src         # o código (docstrings) e os testes da Web App
 ```
 
-A partir da issue, o pull request é o que tem `Closes #NN` no corpo; a partir do pull request, o commit na `main` é o que tem `(#PR)` no título.
+O pull request é o que tem `Closes #NN`; o commit na `main`, o que tem `(#PR)` no título.
 
 **Exemplo completo: RF-22 e RF-23, compra com `Idempotency-Key`.**
 
-1. **Requisito.** RF-22 (o passageiro autenticado compra um bilhete, com pagamento simulado) e RF-23 (um pedido de compra repetido com a mesma chave não cria outro bilhete), na especificação da M1 e na parte 1.
-2. **Issue.** #26, "RF-22 e RF-23: compra de bilhete com chave de idempotência", com os critérios de aceitação (201 na compra nova, 200 com o mesmo bilhete na repetição, 409 com a mesma chave e outro tipo, 400 sem chave).
-3. **Pull request e commit.** #64, "RF-22, RF-23: compra de bilhete com chave de idempotência (#26)", com `Closes #26`; na `main`, o commit `2316907`. O evento `BilheteEmitido` da compra veio depois, na #59 (pull request #67), e a página da Web App na #61 (pull request #69).
+1. **Requisito.** RF-22 (compra com pagamento simulado) e RF-23 (repetir o pedido com a mesma chave não cria outro bilhete).
+2. **Issue.** #26, com os critérios (201 na compra nova, 200 na repetição, 409 com a mesma chave e outro tipo, 400 sem chave).
+3. **Pull request e commit.** #64 (`Closes #26`), commit `2316907`. O evento `BilheteEmitido` veio na #59 (PR #67) e a página da Web App na #61 (PR #69).
 4. **Código.**
    - `services/bilhetes/app/main.py:226`, `comprar_bilhete`, com o docstring `"""RF-22, RF-23: o passageiro compra um bilhete…"""`.
    - `services/bilhetes/app/compra.py:32`, `ler_chave`: formato do cabeçalho `Idempotency-Key`.
@@ -188,4 +188,4 @@ A partir da issue, o pull request é o que tem `Closes #NN` no corpo; a partir d
    - Integração com o PostgreSQL real em `tests/integracao/test_integracao_rf22.py`: `test_rf22_compra_pela_api_escreve_o_bilhete` e `test_rf23_dois_passageiros_com_a_mesma_chave_dois_bilhetes`.
    - O evento em `tests/test_rf22_bilhete_emitido.py`: `test_rf22_compra_nova_escreve_exatamente_um_bilhete_emitido`.
    - Na Web App, `services/web/src/paginas/Comprar.test.jsx`: `describe('RF-22: comprar um bilhete')` e `describe('RF-23: chave de idempotência por tentativa de compra')`.
-6. **Verificação contínua.** Estes testes correm no job "Lint e testes" do `ci-cd-bilhetes.yml` em cada push; um teste partido impede o merge do pull request.
+6. **Verificação contínua.** Correm no job "Lint e testes" do `ci-cd-bilhetes.yml` em cada push; um teste partido impede o merge do pull request.

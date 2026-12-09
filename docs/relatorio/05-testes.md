@@ -4,7 +4,7 @@
 
 ## 5.1 Estratégia de testes por nível
 
-Os testes estão organizados por níveis, do mais barato e rápido (muitos testes, sem dependências) ao mais caro (poucos testes, com o sistema inteiro). Cada nível prova uma coisa que o anterior não consegue provar. Cada teste tem o ID do requisito no nome (por exemplo `test_rnf03_pedidos_iguais_em_paralelo_criam_um_bilhete`), o que liga os testes à rastreabilidade da parte 3.
+Os níveis vão do mais barato (muitos testes, sem dependências) ao mais caro (poucos, com o sistema inteiro). Cada teste tem o ID do requisito no nome, o que os liga à parte 3.
 
 | Nível | Ferramenta | Onde corre | Quantos testes | O que prova |
 | --- | --- | --- | --- | --- |
@@ -18,46 +18,40 @@ Os testes estão organizados por níveis, do mais barato e rápido (muitos teste
 
 ### Unitários
 
-Nos serviços Python, os testes unitários correm sem base de dados: sem `DATABASE_URL`, o repositório usa o módulo `app/dados.py` em memória. A fixture `dois_modos` (Core) permite correr a mesma função em memória e na base e comparar os resultados, o que mantém as duas implementações coerentes. Os tokens JWT são emitidos nos próprios testes (`tests/tokens.py`, par RSA gerado no arranque), por isso a validação de `alg`, `iss`, `typ`, `azp`, expiração e papéis é testada sem Keycloak. O relógio é uma fixture (`relogio`), o que permite testar a validade dos bilhetes e a mudança de hora.
-
-Na Web App, o Vitest corre todo o `src/` em jsdom. Há testes que verificam regras de segurança do próprio código (por exemplo, o `estilos.test.js` falha se o `app.css` tiver uma cor literal fora do tema).
+Em Python, sem `DATABASE_URL` o repositório usa os dados em memória (`app/dados.py`); a fixture `dois_modos` (Core) compara memória e base. Os tokens JWT são emitidos nos testes (`tests/tokens.py`), por isso `alg`, `iss`, `typ`, `azp`, expiração e papéis testam-se sem Keycloak, e a fixture `relogio` permite testar a validade dos bilhetes e a mudança de hora. Na Web App, há testes de regras do próprio código (o `estilos.test.js` falha com uma cor literal fora do tema).
 
 ### Integração
 
-Os testes de integração correm contra um PostgreSQL e um RabbitMQ reais, descartáveis, numa rede própria sem portas publicadas, com passwords geradas no job e removidos no fim, também quando falham. Antes de cada teste, o esquema é recriado com os scripts reais de `deploy/dev/init-db*`, os mesmos que o `migrar.sh` aplica em dev e em produção. A fixture recusa apagar o esquema noutra base que não a de testes.
-
-Sem `TESTES_DATABASE_URL`, estes testes são saltados (para que o pytest corra no portátil sem Docker). Com a base mas sem o broker, os testes do relay **falham** em vez de serem saltados, para que um RabbitMQ em falta não passe despercebido na pipeline. Para simular a queda do broker, o teste liga o relay por um proxy TCP seu e fecha-o; o contentor do broker nunca é tocado.
+PostgreSQL e RabbitMQ reais e descartáveis, em rede própria sem portas publicadas, com passwords geradas no job e removidos no fim. O esquema é recriado antes de cada teste com os scripts de `deploy/dev/init-db*`; a fixture recusa apagar o esquema noutra base. Sem `TESTES_DATABASE_URL` são saltados; com a base mas sem o broker, os testes do relay **falham** em vez de serem saltados. A queda do broker simula-se com um proxy TCP do teste.
 
 ### Sistema
 
-Os testes de sistema correm numa imagem própria (`python:3.13.18-slim`), com `--network host --read-only --cap-drop ALL` e sem segredos, depois do deploy na metro-dev. São só leituras e sem login, para não deixarem dados no ambiente de dev. Confirmam, em particular, que o `/version` devolve o SHA do run que acabou de fazer o deploy, ou seja, que o que está a correr é o que foi testado.
+Correm numa imagem própria (`python:3.13.18-slim`), com `--network host --read-only --cap-drop ALL` e sem segredos. São só leituras e sem login, para não deixarem dados em dev, e confirmam que o `/version` devolve o SHA do run que fez o deploy.
 
 ### Ponta a ponta
 
-O Playwright corre cada teste nos dois tamanhos de ecrã pedidos pela RNF-19. A verificação comum (`e2e/apoio.js`) confere o `h1`, a ausência de deslocamento horizontal e o menu. O conjunto `publico` corre no CI; os conjuntos `sessao-passageiro` e `sessao-staff` só correm no portátil, porque o login com `keycloak-js` exige um contexto seguro (HTTPS ou `localhost`) e a metro-dev serve por HTTP. As credenciais vêm de variáveis de ambiente (`E2E_PASSAGEIRO_*`, `E2E_STAFF_*`) e esses conjuntos correm sem trace nem vídeo, para não guardarem a sessão.
+Os conjuntos `sessao-passageiro` e `sessao-staff` só correm no portátil, porque o login exige um contexto seguro e a metro-dev serve por HTTP; as credenciais vêm de variáveis (`E2E_PASSAGEIRO_*`, `E2E_STAFF_*`), sem trace nem vídeo.
 
 ### Provas de operação
 
-São scripts que provam os mecanismos de deploy e de recuperação, sempre num projeto compose próprio, com `--env-file` falso, passwords geradas, bases em tmpfs e uma label `metro.testes=<etiqueta>` que permite apagar restos de execuções interrompidas. Nunca usam o projeto de dev nem a produção.
+Correm sempre num projeto compose próprio, com `--env-file` falso, bases em tmpfs e label `metro.testes=<etiqueta>`; nunca no dev nem na produção.
 
-- **Migrações** (`deploy/dev/testes-migracoes/testar.sh`, 12 casos): o `migrar.sh` contra bases vazias do Core, do Bilhetes e das Notificações, com cópias dos scripts reais. Corre no job de testes dos serviços com `init_db_testes` (Core, Bilhetes e Notificações).
-- **Blue-green** (`deploy/prod/testes-bluegreen/testar.sh`): com tráfego contínuo pelo nginx, (a) troca A → B com linhas novas no outbox durante a troca; (b1) troca para uma imagem que nunca fica saudável, em que a troca falha e o nginx não muda; (b2) troca com `--simular-falha` e rollback automático; (c) rollback manual.
-- **Ativação de produção** (`deploy/prod/testes-bluegreen/testar-ativacao.sh`): parte do estado da produção antes da ativação (commit `56eae29`) e prova (a) a ativação, (b) uma troca como o workflow a faz, (c) um novo arranque com os SHAs em produção, (d) a falha na ativação, (e) a recusa de um SHA anterior à #76 e (f) o HTTPS (#106). Os dados são semeados por `psql` e guarda-se um hash por tabela antes da ativação.
-- **Falha** (`deploy/dev/testes-falha/testar.sh`): ver 5.2.
+- **Migrações** (`deploy/dev/testes-migracoes/testar.sh`, 12 casos): o `migrar.sh` contra bases vazias dos três serviços. Corre no job de testes.
+- **Blue-green** (`deploy/prod/testes-bluegreen/testar.sh`), com tráfego contínuo: (a) troca A → B com linhas novas no outbox; (b1) imagem que nunca fica saudável, o nginx não muda; (b2) `--simular-falha` e rollback automático; (c) rollback manual.
+- **Ativação de produção** (`testar-ativacao.sh`), a partir do estado anterior (commit `56eae29`), com dados semeados e um hash por tabela: (a) ativação, (b) troca como o workflow, (c) novo arranque, (d) falha na ativação, (e) recusa de um SHA anterior à #76 e (f) HTTPS (#106).
+- **Falha** (`deploy/dev/testes-falha/testar.sh`): 5.2.
 
 ### Onde corre e o que bloqueia o deploy
 
-A pipeline está descrita na parte 6 (6.1 e 6.2); aqui fica só o que cada nível bloqueia:
+(Pipeline em 6.1 e 6.2.)
 
-- O job "Lint e testes" (cópias partilhadas iguais, `promtool`, migrações, lint, testes unitários e de integração com cobertura mínima) bloqueia o build da imagem e, portanto, o deploy em dev: o job "Build e publicação da imagem" tem `needs: testes`.
-- Os testes de sistema e os ponta a ponta correm **depois** do deploy em dev (`needs: deploy-dev`): não impedem esse deploy, mas um run com eles a falhar não é verde, e a promoção para produção exige um run com sucesso do `ci-cd-<serviço>.yml` para o SHA (parte 6, 6.3 e 6.5).
-- As provas de blue-green, ativação e falha correm à mão: não bloqueiam nada automaticamente.
+- O job "Lint e testes" bloqueia o build da imagem (`needs: testes`) e, portanto, o deploy em dev.
+- Os testes de sistema e ponta a ponta correm **depois** do deploy em dev: não o impedem, mas um run a falhar não é verde, e a promoção exige um run com sucesso para o SHA (6.3 e 6.5).
+- As provas de blue-green, ativação e falha correm à mão: não bloqueiam nada.
 
 ## 5.2 Interações entre componentes e cenários de falha
 
-As interações entre serviços são de dois tipos (parte 2): REST síncrono (Notificações → Core, para resolver os alvos indiretos) e eventos pelo RabbitMQ (Core e Bilhetes publicam; Core e Notificações consomem). A garantia pretendida é a de `docs/convencao-eventos.md`: outbox na mesma transação da escrita, entrega pelo menos uma vez e consumidores idempotentes.
-
-O que testa cada parte desta cadeia:
+Há REST síncrono (Notificações → Core) e eventos pelo RabbitMQ (parte 2). A garantia é a de `docs/convencao-eventos.md`: outbox na transação da escrita, entrega pelo menos uma vez e consumidores idempotentes.
 
 | Parte | Teste | O que prova |
 | --- | --- | --- |
@@ -69,7 +63,7 @@ O que testa cada parte desta cadeia:
 
 ### Testes de falha (#109)
 
-Os testes de integração provam cada peça; os testes de falha provam a cadeia inteira (produtor → outbox → relay → RabbitMQ → consumidor) com as imagens publicadas no GHCR, quando um componente para ou morre a meio. Correm só na metro-dev, num projeto compose próprio, sem portas publicadas e com as bases em tmpfs.
+Provam a cadeia inteira (produtor → outbox → relay → RabbitMQ → consumidor) com as imagens do GHCR, quando um componente para ou morre a meio. Correm só na metro-dev.
 
 | Caso | O que faz | O que prova |
 | --- | --- | --- |
@@ -78,7 +72,7 @@ Os testes de integração provam cada peça; os testes de falha provam a cadeia 
 | c | Cria `S` subscrições, metade com os canais `app` e `email`; mata as Notificações a meio da transação de uma perturbação | Exatamente `S + S/2` notificações, uma por passageiro e canal (`UNIQUE (passageiro_id, id_evento, canal)`) |
 | d | Volta a publicar o mesmo evento (`publicado_em = NULL` no outbox) | Uma entrega duplicada não muda o efeito: ocupação 1 e 5 notificações |
 
-**Porquê escrever os eventos diretamente no outbox.** Gerar 2000 validações pela API exigia o Keycloak, o cliente `validador` e passageiros com bilhetes comprados. Os eventos são escritos no `outbox` do produtor com o envelope de `app/envelope.py` (o mesmo código que a aplicação usa), o que isola o que o teste quer provar: relay → broker → consumidor. A escrita do outbox na transação da compra ou da validação está coberta pelos testes de integração da tabela anterior.
+**Eventos escritos diretamente no outbox.** Gerar 2000 validações pela API exigia o Keycloak, o cliente `validador` e bilhetes comprados. Usa-se o envelope de `app/envelope.py`, o que isola relay → broker → consumidor; a escrita na transação está coberta pela integração.
 
 **Resultado** (metro-dev, com `N = 2000` e `S = 3000`):
 
@@ -87,8 +81,8 @@ OK 4/4
 Resumo: N=2000 S=3000 M=36 notif_no_kill_c=0 | a=46s b=42s c=16s d=11s
 ```
 
-- `M=36` é a ocupação contada no instante do SIGKILL do caso b: o Core morreu depois de contar 36 das 2000 validações, ou seja, de facto a meio. Depois de reiniciar, a ocupação chegou às 2000 (sem perdas nem duplicados).
-- `notif_no_kill_c=0` é o número de notificações confirmadas no instante do SIGKILL do caso c: a transação da perturbação estava aberta e não deixou nada a meio. Depois de reiniciar, o total foi exatamente `S + S/2 = 4500`.
+- `M=36`: o Core morreu depois de contar 36 das 2000 validações, de facto a meio; depois de reiniciar, a ocupação chegou às 2000 (sem perdas nem duplicados).
+- `notif_no_kill_c=0`: a transação da perturbação estava aberta e não deixou nada a meio; depois de reiniciar, o total foi exatamente `S + S/2 = 4500`.
 - Os tempos (`a=46s` … `d=11s`) são a duração de cada caso.
 
 Execução de 05/12/2026 na metro-dev, com as imagens `dev-latest` desse dia (`FALHA_TAG`), com os digests:
@@ -114,7 +108,7 @@ A verificação das cópias evita que uma alteração (feita à mão ou pelo age
 
 ### Cobertura (RNF-18)
 
-O mínimo é 70% por serviço, medido pelo pytest-cov (pasta `app/`, com `--cov-fail-under=70`) e pelo Vitest (`@vitest/coverage-v8`, todo o `src/`, limites em `vite.config.js`). A pipeline falha abaixo do limite e escreve a percentagem no resumo do job. A regra do projeto é acrescentar testes quando a cobertura desce, nunca baixar o limite nem excluir ficheiros. No Core, no Bilhetes e nas Notificações a cobertura inclui os testes de integração.
+Mínimo de 70% por serviço (pytest-cov sobre `app/`; Vitest sobre todo o `src/`); a pipeline falha abaixo, e a regra é acrescentar testes, nunca baixar o limite nem excluir ficheiros. Nos serviços Python inclui a integração.
 
 | Serviço | Run | Instruções | Não cobertas | Cobertura |
 | --- | --- | --- | --- | --- |
@@ -126,13 +120,13 @@ O mínimo é 70% por serviço, medido pelo pytest-cov (pasta `app/`, com `--cov-
 | --- | --- | --- | --- | --- |
 | Todos os ficheiros | 94,27% | 88,29% | 96,68% | 94,64% |
 
-Uma cobertura alta mostra que o código foi executado, não que está certo. Por isso a regra do projeto ("Quando uma tarefa está feita", no `CLAUDE.md`) pede também testes dos casos de erro. Não se fizeram testes de mutação (ver as limitações, 5.5).
+Cobertura alta mostra código executado, não código certo; por isso o `CLAUDE.md` pede também testes dos casos de erro. Não se fizeram testes de mutação (5.5).
 
 ## 5.4 Desempenho e outras técnicas
 
 ### Idempotência e concorrência
 
-Como a entrega é pelo menos uma vez e os clientes podem repetir pedidos, a idempotência é testada em todos os pontos de escrita, sempre com a base real e, quando importa, com pedidos em paralelo:
+A idempotência testa-se em todos os pontos de escrita, com a base real e, quando importa, em paralelo:
 
 | Situação | Mecanismo | Testes (exemplos) |
 | --- | --- | --- |
@@ -165,7 +159,7 @@ Limitações destes números:
 
 ### Validação de artefactos gerados por IA
 
-A estratégia de testes foi também o principal controlo sobre o código gerado pelo agente (parte 4): os testes com o ID do requisito no nome permitem confirmar que cada critério de aceitação tem um teste; a regra "nunca apagar ou desativar testes para a pipeline passar" e a de "não baixar o limite de cobertura" impedem que a pipeline fique verde por omissão; e as provas de operação correm sempre em projetos isolados, para que um erro do agente num script destrutivo não toque no ambiente de dev nem na produção.
+Os testes foram o principal controlo sobre o código do agente (parte 4): o ID no nome confirma que cada critério tem teste; as regras de não apagar testes nem baixar o limite de cobertura impedem um verde por omissão; e as provas isoladas impedem que um erro num script destrutivo toque no dev ou na produção.
 
 ## 5.5 Resultados
 
@@ -178,7 +172,7 @@ Resultados dos runs de referência da pipeline na `main` (números retirados dos
 | Notificações | 47513371549 | `ruff`: sem problemas | 248 passed (12,45 s) | 99% | 47 passed | — |
 | Web App | 47513371655 | ESLint: passou | 460 passed (Vitest) | 94,27% (instruções) | 47 passed | 14 passed (19,6 s) |
 
-Os 14 testes ponta a ponta deste run (05/12, antes da #113) são os 7 que o conjunto `publico` tinha nessa altura, em cada um dos dois projetos (`telemovel` e `computador`). Com o teste do RF-07 (#113, integrada a 05/12 às 13:19 UTC) o conjunto tem **8 testes, 16 execuções**: é o valor final (`services/web/e2e/publico.spec.js`). Os testes de sistema correm em cada run e verificam o ambiente de dev inteiro, por isso o total é o mesmo nos quatro.
+Os 14 ponta a ponta deste run (05/12, antes da #113) são os 7 do conjunto `publico` nos dois projetos. Com o teste do RF-07 (#113, integrada a 05/12 às 13:19 UTC) o conjunto tem **8 testes, 16 execuções**, o valor final. Os de sistema verificam o dev inteiro, por isso o total é igual nos quatro.
 
 Provas de operação:
 
@@ -192,11 +186,11 @@ Provas de operação:
 
 ### Limitações
 
-- **Testes de falha sem a API.** Os eventos são escritos diretamente no outbox; a escrita pela API (compra e validação) está provada pelos testes de integração, mas não numa só execução com a cadeia inteira a partir do pedido HTTP.
-- **Ponta a ponta com sessão fora do CI.** Os fluxos do passageiro e do staff com login (compra, os meus bilhetes, gestão) só correm no portátil e dependem de alguém os correr; uma regressão nessas páginas não faz falhar a pipeline. A causa é a metro-dev não ter HTTPS.
-- **Provas de operação manuais.** O blue-green, a ativação e os testes de falha não correm na pipeline; só provam o estado do código na altura em que foram corridos.
-- **Sistema só com leituras.** Os testes de sistema não fazem login nem escrevem; as escritas em dev só são verificadas pelos testes de integração e pelos ponta a ponta com sessão.
-- **Sem testes de mutação.** Não se fizeram; não há prova sistemática de que os testes falham quando o comportamento é removido (ver 5.3).
-- **Validação pelo Keycloak real.** A autenticação nos testes Python usa tokens gerados nos testes; o Keycloak real só entra nos ponta a ponta com sessão e nas verificações manuais.
-- **Cobertura da Web App.** A cobertura de ramos (88,29%) é a mais baixa; acima do limite, mas com caminhos de erro não exercitados.
-- Sem testes de segurança automáticos (por exemplo, análise de dependências com pip-audit/npm audit ou das imagens); fica como melhoria futura.
+- **Testes de falha sem a API:** a cadeia nunca é provada numa só execução a partir do pedido HTTP.
+- **Ponta a ponta com sessão fora do CI** (a metro-dev não tem HTTPS): compra, os meus bilhetes e gestão dependem de alguém os correr no portátil; uma regressão não faz falhar a pipeline.
+- **Provas de operação manuais:** blue-green, ativação e falha só provam o código na altura em que foram corridos.
+- **Sistema só com leituras:** as escritas em dev só são verificadas pela integração e pelos ponta a ponta com sessão.
+- **Sem testes de mutação:** não há prova sistemática de que os testes falham quando o comportamento é removido (5.3).
+- **Keycloak real** só nos ponta a ponta com sessão e à mão; em Python os tokens são gerados nos testes.
+- **Cobertura da Web App:** a de ramos (88,29%) é a mais baixa, com caminhos de erro não exercitados.
+- Sem testes de segurança automáticos (por exemplo, pip-audit/npm audit ou análise das imagens); melhoria futura.
