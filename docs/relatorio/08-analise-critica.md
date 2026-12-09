@@ -104,7 +104,7 @@ A taxa de falha de 3,6% é baixa, mas **não mede a qualidade do código do agen
 ## 8.4 Onde o agente foi eficaz
 
 - **#109 (testes de falha)** passou à primeira (4/4 na metro-dev) e a **#113** também (o erro local era a base do portátil desatualizada).
-- **#115:** o agente **parou sozinho** ao detetar que o RF-19 estava só parcial, em vez de escrever testes por cima da lacuna ("testes honestos", `CLAUDE.md`).
+- **#115 (testes do RF-63 e do RF-64):** o agente **parou sozinho** ao detetar que o RF-19 estava só parcial, em vez de escrever testes por cima da lacuna ("testes honestos", `CLAUDE.md`).
 - **#2:** confirmou as versões das imagens, não imprimiu segredos e avisou que o Keycloak em `start-dev` não guarda dados.
 - **Provas reprodutíveis** (migrações, blue-green, falhas, carga), que qualquer membro pode voltar a correr; as tarefas de código em série (PRs 45 a 49 do Core, 64 a 67 do Bilhetes) tiveram autonomia alta.
 - **#139 (monitorização em produção)** passou à primeira (prova 8/8; runs 47815544241 e 47816786172).
