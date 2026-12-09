@@ -88,7 +88,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RF-40 Capacidade de cada viagem | #93, #94 | #100, #104 | (10) C `tests/test_rf40_capacidade.py`, `int/test_integracao_lotacao.py` | C `app/rede.py`, `app/repositorio.py`; W `componentes/gestao/Viagens.jsx` | Implementado |
 | RF-41 Cada validação aceite aumenta a ocupação | #93 | #100 | (13) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py` | C `app/lotacao.py`, `app/repositorio.py` | Implementado |
 | RF-42 O staff consulta a ocupação | #93, #94 | #100, #104 | (10) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py`; W `componentes/Ocupacao.test.jsx` | C `app/main.py`, `app/repositorio.py`; W `componentes/Ocupacao.jsx` | Implementado |
-| RF-43 Nível de lotação para o passageiro (S) | — | — | — | — | Fora do âmbito |
+| RF-43 Nível de lotação para o passageiro (S) | #155 | (por abrir) | (28) C `tests/test_rf43_lotacao_passageiro.py`, `int/test_integracao_lotacao.py`; W `componentes/NivelLotacao.test.jsx` | C `app/main.py`, `app/lotacao.py`; W `componentes/NivelLotacao.jsx` | Implementado |
 | RF-44 Validações duplicadas não contam | #93 | #100 | (5) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py` | C `app/lotacao.py`, `app/repositorio.py` (`contar_validacao`) | Implementado |
 
 ### Contas e subscrições (Keycloak, Notificações e Web App)
@@ -137,14 +137,13 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RNF-19 A Web App funciona a 360 px | #89 | #105, #108 | `services/web/e2e/publico.spec.js`, `sessao-passageiro.spec.js`, `sessao-staff.spec.js` | `services/web/e2e/apoio.js`, W `estilos/app.css` | Implementado |
 | RNF-20 Ambientes recriados só a partir do repositório | #22, #36, #76, #77 | #31, #40, #80, #81, #84, #85 | sem teste automático; `deploy/prod/testes-bluegreen/testar-ativacao.sh` recria o ambiente a partir do repositório (ver 3.3) | `deploy/dev/`, `deploy/prod/`, `deploy/dev/keycloak/` | Implementado |
 
-**Totais.** Dos 48 requisitos funcionais, 45 estão implementados, 1 parcial (RF-19), 1 não implementado (RF-55) e 1 fora do âmbito (RF-43). Dos 20 não-funcionais, 14 estão implementados, 6 parciais (RNF-02, RNF-05, RNF-06, RNF-07, RNF-13, RNF-14) e nenhum não implementado.
+**Totais.** Dos 48 requisitos funcionais, 46 estão implementados, 1 parcial (RF-19) e 1 não implementado (RF-55); nenhum ficou fora do âmbito. Dos 20 não-funcionais, 14 estão implementados, 6 parciais (RNF-02, RNF-05, RNF-06, RNF-07, RNF-13, RNF-14) e nenhum não implementado.
 
 ## 3.3 Requisitos que ficaram por fazer e lacunas assumidas
 
 | Requisito | Estado | Motivo |
 | --- | --- | --- |
 | RF-19 | Parcial | Desativar não apaga, mas os PATCH de nome e horas e o PUT de exceções substituem o valor anterior e não há consulta do histórico de alterações. |
-| RF-43 | Fora do âmbito (não implementado; "Should") | A #93 cobre só RF-40 a RF-42 e RF-44: o nível de lotação para o passageiro ficou de fora. A decisão está no pressuposto A-29 da parte 1. |
 | RF-55 | Não implementado | "Could" (o único); nenhuma issue foi aberta, por falta de tempo e por ter a prioridade mais baixa. |
 | RNF-02 | Parcial | O Core não chama o Bilhetes, mas não há um teste de falha automático com o Bilhetes parado (a prova da #109 para o RabbitMQ, o Core e as Notificações). |
 | RNF-05 | Parcial | A única chamada síncrona (Notificações → Core) tem 5 s de tempo limite, acima dos 2 s do critério; a repetição é a reentrega da mensagem, sem um teste com o serviço lento. |

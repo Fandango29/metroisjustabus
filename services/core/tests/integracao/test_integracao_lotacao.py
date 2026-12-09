@@ -277,3 +277,17 @@ def test_rf42_consulta_da_ocupacao_na_base_e_em_memoria_da_o_mesmo(dois_modos, b
 def test_rf42_viagem_inexistente_na_base_da_recurso_nao_encontrado(base):
     with pytest.raises(repositorio.RecursoNaoEncontrado):
         repositorio.obter_ocupacao("NAO-EXISTE", DIA)
+
+
+def test_rf43_o_nivel_na_base_e_em_memoria_e_o_mesmo(dois_modos, base):
+    from app import lotacao
+
+    for _ in range(3):
+        repositorio.contar_validacao(str(uuid.uuid4()), VIAGEM, DIA)
+    dados.OCUPACAO = {(VIAGEM, DIA): 3}
+    # capacidade 4: 75 % (media); capacidade 3: 100 % (alta); capacidade 10: 30 % (baixa)
+    for capacidade, nivel in [(4, "media"), (3, "alta"), (10, "baixa")]:
+        dois_modos(repositorio.alterar_viagem, VIAGEM, {"capacidade": capacidade})
+        memoria, bd = dois_modos(repositorio.obter_ocupacao, VIAGEM, DIA)
+        assert memoria == bd
+        assert lotacao.nivel_de_lotacao(bd["ocupacao"], bd["capacidade"]) == nivel

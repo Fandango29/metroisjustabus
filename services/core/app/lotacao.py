@@ -41,8 +41,23 @@ VERSAO_SUPORTADA = 1
 PREFETCH = 10
 ESPERA_INICIAL_S = 1.0
 ESPERA_MAXIMA_S = 60.0
+LIMIAR_MEDIA_PERCENTAGEM = 50  # RF-43 (A-35): a partir daqui, "media"
+LIMIAR_ALTA_PERCENTAGEM = 85  # RF-43 (A-35): a partir daqui, "alta" (também acima de 100 %)
 INATIVIDADE_S = 1.0  # de quanto em quanto tempo o ciclo vê se tem de parar
 TEMPO_PARAR_S = 5.0
+
+def nivel_de_lotacao(ocupacao: int, capacidade: int) -> str:
+    """RF-43 (A-35): o nível que o passageiro vê, `baixa`, `media` ou `alta`.
+
+    Contas só com inteiros, sobre a ocupação e a capacidade: a `percentagem` do RF-42 vem
+    arredondada a 1 casa (84,96 % seria 85,0) e não serve para os limites.
+    """
+    if ocupacao * 100 >= LIMIAR_ALTA_PERCENTAGEM * capacidade:
+        return "alta"
+    if ocupacao * 100 >= LIMIAR_MEDIA_PERCENTAGEM * capacidade:
+        return "media"
+    return "baixa"
+
 
 _FORMATO_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 

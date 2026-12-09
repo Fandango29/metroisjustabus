@@ -43,7 +43,7 @@ classDiagram
 - **Dia de serviço** (A-17): as viagens depois da meia-noite pertencem ao dia de serviço anterior (a viagem das 24:30 de sexta parte no sábado às 00:30).
 - **Perturbação** (RF-08, RF-10): tem um tipo, que define o efeito nas viagens (atrasada, cancelada, desviada), e um âmbito, que define as viagens afetadas. Um desvio pode deixar paragens por servir (A-08).
 - **Tipo de bilhete, bilhete e validação** (A-01, A-03): do serviço Bilhetes (2.2.2). Uma validação regista um bilhete numa viagem e num dia de serviço; um bilhete só gasta uma viagem por viagem (a revalidação é aceite sem gastar).
-- **Lotação** (RF-40 a RF-42, RF-44): a capacidade é da viagem; a ocupação de uma viagem num dia de serviço é uma estimativa, contada pelas validações (A-29). O nível de lotação para o passageiro (RF-43) está fora do âmbito.
+- **Lotação** (RF-40 a RF-44): a capacidade é da viagem; a ocupação de uma viagem num dia de serviço é uma estimativa, contada pelas validações (A-29). O passageiro vê só um nível (baixa, média ou alta), calculado a partir da mesma leitura que o staff usa no RF-42 (A-35).
 - **Subscrição, preferências e notificação** (RF-52 a RF-54, RF-60 a RF-62): do serviço Notificações (2.2.3). Um passageiro subscreve uma linha, uma paragem ou uma viagem, escolhe os canais e os tipos de evento, e recebe no máximo uma notificação por evento e canal.
 
 ## 2.2 Modelo de dados (uma base de dados por serviço)
@@ -177,7 +177,7 @@ A `outbox` não tem relações: guarda uma cópia do evento, e não uma referên
 | `linha_id` | `VARCHAR(10)` | FK → `linhas` | Linha da viagem |
 | `tipo_dia_id` | `VARCHAR(20)` | FK → `tipos_dia` | Tipo de dia em que circula |
 | `partida_min` | `INTEGER` | `>= 0` | Partida em minutos desde o início do dia de serviço (24:30 = 1470, A-17) |
-| `capacidade` | `INTEGER` | `> 0`, 80 por omissão | Lugares, para a lotação (RF-40; a ocupação é a de `ocupacao_viagens`, RF-41 a RF-44; o RF-43 está fora do âmbito, A-29) |
+| `capacidade` | `INTEGER` | `> 0`, 80 por omissão | Lugares, para a lotação (RF-40; a ocupação é a de `ocupacao_viagens`, RF-41 a RF-44; o nível do RF-43 sai desta capacidade e da ocupação, A-35) |
 | `ativa` | `BOOLEAN` | `TRUE` por omissão | `FALSE` desativa a viagem sem a apagar (A-15) |
 
 **`viagem_horas`** — a hora prevista de cada viagem em cada paragem do percurso.
@@ -406,6 +406,7 @@ Fonte: `services/core/app/main.py`.
 | POST | `/viagens/{id}/desativar` | staff | RF-17 | 200; desativar de novo não dá erro | 401, 403, 503; 404 |
 | GET | `/gestao/viagens?linha_id=` | staff | RF-17, RF-40 | 200, todas as viagens da linha, ativas e inativas | 401, 403, 503; 404 linha inexistente; 422 sem `linha_id` |
 | GET | `/viagens/{id}/ocupacao?data=` | staff | RF-42 | 200, `capacidade`, `ocupacao`, `disponivel` e `percentagem` (estimativa, pode passar de 100) | 401, 403, 503; 404 viagem inexistente; 422 data inválida |
+| GET | `/viagens/{id}/lotacao?data=` | público | RF-43 | 200, `{viagem, data, nivel}` com `nivel` `baixa`, `media` ou `alta` (A-35); nunca a ocupação nem a capacidade | 404 viagem inexistente; 422 data inválida; 503 base indisponível |
 
 Os 401, 403 e 503 vêm da dependência do papel `staff` (2.4.2). Os 404, 409 e 422 são os das exceções que o `main.py` mapeia (`RecursoNaoEncontrado`, `Conflito` e `DadosInvalidos`) e que o repositório levanta em cada rota; um ID fora do formato no caminho também dá 404. Cada escrita que muda alguma coisa gera o evento da 2.5. Sem `data`, as consultas usam o dia de hoje em Lisboa (A-17). Os estados das viagens são `normal`, `atrasada`, `cancelada` e `desviada` (RF-08); as passagens trazem `servida: false` nas paragens não servidas de um desvio.
 

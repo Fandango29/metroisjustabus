@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Annotated
 
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -765,3 +766,23 @@ async def consultar_ocupacao(viagem_id: str, utilizador: Staff, data: str | None
         "ocupação consultada", extra={"dados": {"sub": utilizador.sub, "viagem_id": viagem_id}}
     )
     return ocupacao
+
+
+@app.get("/viagens/{viagem_id}/lotacao")
+async def consultar_lotacao(viagem_id: str, data: str | None = None):
+    """RF-43: o passageiro vê o nível de lotação estimado de uma viagem (baixa, media ou alta).
+
+    Público, sem login. `data` é o dia de serviço AAAA-MM-DD (A-17); sem ela, o dia de hoje em
+    Europe/Lisbon, como no RF-06. Usa a mesma leitura do RF-42 e devolve só o nível (A-35): nunca
+    a ocupação, a capacidade nem a percentagem. Viagem inexistente, ou com o ID fora do formato,
+    dá 404; data inválida 422; com a base em baixo 503.
+    """
+    viagem_id = _ler_id_viagem(viagem_id)
+    dia = _hoje() if data is None else _ler_data(data)
+    try:
+        ocupacao = await run_in_threadpool(repositorio.obter_ocupacao, viagem_id, dia)
+    except psycopg.Error as erro:
+        logger.warning("lotação indisponível", extra={"dados": {"erro": type(erro).__name__}})
+        raise HTTPException(status_code=503, detail="Lotação indisponível") from None
+    nivel = lotacao.nivel_de_lotacao(ocupacao["ocupacao"], ocupacao["capacidade"])
+    return {"viagem": viagem_id, "data": ocupacao["data"], "nivel": nivel}

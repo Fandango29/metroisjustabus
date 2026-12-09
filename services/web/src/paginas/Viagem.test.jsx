@@ -7,6 +7,11 @@ import { HORARIO_L1 } from '../testes/dados.js'
 const GENERICA = 'Não foi possível obter a informação. Tente de novo dentro de instantes.'
 let api
 
+/** RF-43: a página da viagem também pede o nível de lotação (resposta simulada, sempre a mesma). */
+const lotacao = (id) => ({
+  [`/api/core/viagens/${id}/lotacao`]: ok({ viagem: id, data: '2026-12-04', nivel: 'baixa' }),
+})
+
 /** Detalhe da viagem como o Core o devolve (RF-06), a partir de uma viagem do horário. */
 function detalhe(indice, extra = {}) {
   const { id, partida, estado, atraso_minutos, passagens } = HORARIO_L1.viagens[indice]
@@ -24,7 +29,7 @@ function detalhe(indice, extra = {}) {
 
 describe('RF-06: detalhe de uma viagem', () => {
   it('mostra a linha, o dia de serviço, a partida, o estado e as passagens pela ordem', async () => {
-    api = simularApi({ '/api/core/viagens/L1-U-0700': ok(detalhe(0)) })
+    api = simularApi({ '/api/core/viagens/L1-U-0700': ok(detalhe(0)), ...lotacao('L1-U-0700') })
     renderNaRota('/viagens/L1-U-0700?data=2026-12-04')
 
     expect(screen.getByRole('heading', { level: 1, name: 'Viagem L1-U-0700' })).toBeVisible()
@@ -45,20 +50,24 @@ describe('RF-06: detalhe de uma viagem', () => {
       'href',
       '/paragens/P02',
     )
-    expect(api.urls()).toEqual(['/api/core/viagens/L1-U-0700?data=2026-12-04'])
+    expect(api.urls().filter((u) => !u.includes('/lotacao'))).toEqual([
+      '/api/core/viagens/L1-U-0700?data=2026-12-04',
+    ])
   })
 
   it('por omissão pede a viagem de hoje em Lisboa', async () => {
     fixarAgora('2026-12-04T10:00:00Z')
-    api = simularApi({ '/api/core/viagens/L1-U-0700': ok(detalhe(0)) })
+    api = simularApi({ '/api/core/viagens/L1-U-0700': ok(detalhe(0)), ...lotacao('L1-U-0700') })
     renderNaRota('/viagens/L1-U-0700')
 
     await screen.findByText('Normal')
-    expect(api.urls()).toEqual(['/api/core/viagens/L1-U-0700?data=2026-12-04'])
+    expect(api.urls().filter((u) => !u.includes('/lotacao'))).toEqual([
+      '/api/core/viagens/L1-U-0700?data=2026-12-04',
+    ])
   })
 
   it('RF-08: atrasada mostra os minutos e avisa que as horas já os incluem', async () => {
-    api = simularApi({ '/api/core/viagens/L1-U-1230': ok(detalhe(1)) })
+    api = simularApi({ '/api/core/viagens/L1-U-1230': ok(detalhe(1)), ...lotacao('L1-U-1230') })
     renderNaRota('/viagens/L1-U-1230?data=2026-12-04')
 
     expect(await screen.findByText('Atrasada, 10 min de atraso')).toBeVisible()
@@ -66,7 +75,7 @@ describe('RF-06: detalhe de uma viagem', () => {
   })
 
   it('RF-08: cancelada está escrita e as horas ficam riscadas', async () => {
-    api = simularApi({ '/api/core/viagens/L1-U-1800': ok(detalhe(2)) })
+    api = simularApi({ '/api/core/viagens/L1-U-1800': ok(detalhe(2)), ...lotacao('L1-U-1800') })
     renderNaRota('/viagens/L1-U-1800?data=2026-12-04')
 
     expect(await screen.findByText('Cancelada')).toBeVisible()
@@ -76,7 +85,7 @@ describe('RF-06: detalhe de uma viagem', () => {
   })
 
   it('RF-08: desviada marca a paragem não servida', async () => {
-    api = simularApi({ '/api/core/viagens/L1-U-2000': ok(detalhe(3)) })
+    api = simularApi({ '/api/core/viagens/L1-U-2000': ok(detalhe(3)), ...lotacao('L1-U-2000') })
     renderNaRota('/viagens/L1-U-2000?data=2026-12-04')
 
     expect(await screen.findByText('Desviada')).toBeVisible()
@@ -85,7 +94,7 @@ describe('RF-06: detalhe de uma viagem', () => {
   })
 
   it('A-17: a viagem das 24:30 mostra 00:30 (+1) e as passagens depois da meia-noite', async () => {
-    api = simularApi({ '/api/core/viagens/L1-U-2430': ok(detalhe(4)) })
+    api = simularApi({ '/api/core/viagens/L1-U-2430': ok(detalhe(4)), ...lotacao('L1-U-2430') })
     renderNaRota('/viagens/L1-U-2430?data=2026-12-04')
 
     await screen.findByText('Normal')
@@ -102,6 +111,7 @@ describe('RF-06: detalhe de uma viagem', () => {
   it('um estado desconhecido não esconde a viagem', async () => {
     api = simularApi({
       '/api/core/viagens/L1-U-0700': ok(detalhe(0, { estado: 'suspensa' })),
+      ...lotacao('L1-U-0700'),
     })
     renderNaRota('/viagens/L1-U-0700?data=2026-12-04')
 
@@ -157,6 +167,7 @@ describe('RF-06: erros', () => {
   it('falha de rede: mensagem genérica e "Tentar de novo"', async () => {
     api = simularApi({
       '/api/core/viagens/L1-U-0700': emSequencia(semRede(), ok(detalhe(0))),
+      ...lotacao('L1-U-0700'),
     })
     const { utilizador } = renderNaRota('/viagens/L1-U-0700?data=2026-12-04')
 

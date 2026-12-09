@@ -2,7 +2,7 @@
 
 > Responsável: Diogo.
 
-O MetroIsJustABus foi especificado com 48 requisitos funcionais, 20 não-funcionais e 34 pressupostos (22 da M1, para as ambiguidades do enunciado, e 12 novos, A-23 a A-34, acrescentados na implementação; 1.6). Cada requisito está ligado ao excerto do enunciado (E-01 a E-18) ou ao pressuposto (A-xx) que o justifica, e todos os 18 excertos relevantes do enunciado estão cobertos por pelo menos um requisito.
+O MetroIsJustABus foi especificado com 48 requisitos funcionais, 20 não-funcionais e 35 pressupostos (22 da M1, para as ambiguidades do enunciado, e 13 novos, A-23 a A-35, acrescentados na implementação; 1.6). Cada requisito está ligado ao excerto do enunciado (E-01 a E-18) ou ao pressuposto (A-xx) que o justifica, e todos os 18 excertos relevantes do enunciado estão cobertos por pelo menos um requisito.
 
 ## 1.1 O problema
 
@@ -91,12 +91,13 @@ Foram identificadas 22 ambiguidades ou lacunas, cada uma com um pressuposto prop
 | A-26 | Uma perturbação numa linha chega às subscrições da linha e às das viagens dessa linha que circulam hoje | #96 |
 | A-27 | Uma perturbação de âmbito `periodo` notifica todos os passageiros com pelo menos uma subscrição ativa, uma vez cada um, segundo as preferências | #96 |
 | A-28 | Os eventos publicados antes de a fila das notificações existir não chegam (o relay não declara filas) | #96 |
-| A-29 | A ocupação de uma viagem é uma estimativa a partir das validações (só há validação à entrada, A-04): a percentagem pode passar de 100. O nível de lotação para o passageiro (RF-43) está fora do âmbito | #93 |
+| A-29 | A ocupação de uma viagem é uma estimativa a partir das validações (só há validação à entrada, A-04): a percentagem pode passar de 100. O passageiro vê só um nível (RF-43, A-35) | #93 |
 | A-30 | Validade dos bilhetes: nos bilhetes com viagens começa na compra; nos passes, na primeira validação (diário 24 h reais, mensal até às 00:00 do dia 1 do mês seguinte, em Lisboa); um passe nunca validado não expira | #27 |
 | A-31 | Janela do instante de uma validação: entre 24 h antes e 5 min depois da receção (limites incluídos); fora dela, 422 | #86 |
 | A-32 | Precedência da revalidação (precisa A-03): se o bilhete já foi validado com sucesso na mesma viagem e data, a nova validação é aceite como revalidação, sem consumir viagem. Vem antes do esgotado e do expirado | #86 |
 | A-33 | O histórico de perturbações (RF-14) mostra as "passadas" como o complemento do RF-12: as encerradas e também as que passaram o fim previsto sem serem encerradas | #113, PR #114 |
 | A-34 | A pesquisa pública de paragens só mostra as ativas (A-15); a de linhas, como o RF-01, mostra todas | #113, PR #114 |
+| A-35 | O nível de lotação para o passageiro (RF-43) sai da ocupação sobre a capacidade da viagem no dia de serviço: abaixo de 50 % é baixa, de 50 % a 84 % é média e a partir de 85 % é alta (também acima de 100 %). A conta é feita com inteiros, sem usar a percentagem arredondada. O passageiro vê só o nível, nunca a ocupação nem a capacidade, e sem login | #155 |
 | A-21 (nota) | Os limites do RNF-07 (p95 500 ms, 50 utilizadores) e do RNF-08 (p95 300 ms) são propostas da especificação, não confirmadas pelo docente. | #117, PR #118 |
 
 Os pressupostos da especificação que o código aplica (A-03, A-07, A-08, A-10, A-11, A-15, A-17, A-18, A-19, A-20) estão na secção 5 da especificação da M1. Em resumo:
@@ -118,14 +119,14 @@ Os pressupostos da especificação que o código aplica (A-03, A-07, A-08, A-10,
 
 **Conflitos identificados.** O enunciado pede que só as validações aceites sejam registadas, mas o staff quer consultar a "atividade de validação". O pressuposto A-20 resolve-o: as recusas ficam num registo separado, só para métricas e auditoria, e não contam como validações.
 
-**Alterações depois da M1.** Só há alterações ao âmbito e aos valores dos requisitos; os pressupostos novos (A-23 a A-34) estão na tabela da 1.6, e a rastreabilidade final na parte 3 (3.3).
+**Alterações depois da M1.** Só há alterações ao âmbito e aos valores dos requisitos; os pressupostos novos (A-23 a A-35) estão na tabela da 1.6, e a rastreabilidade final na parte 3 (3.3).
 
 | Requisito ou pressuposto | Alteração | Porquê | Origem |
 | --- | --- | --- | --- |
 | A-01 | A 26/11 o serviço Bilhetes tinha 3 dos 4 tipos previstos (faltava o passe mensal). **Resolvido:** o passe mensal (40,00 €) entrou com os restantes na base de dados do Bilhetes, e os 4 tipos existem | Decisão do grupo no plano da #21 | #21, PR #30 (27/11) |
-| RF-43 (nível de lotação para o passageiro) | **Fora do âmbito**, não implementado ("Should"). Só ficam o RF-40 a RF-42 e o RF-44 | A #93 cobriu a capacidade, a ocupação e a consulta do staff; faltou tempo para a parte do passageiro | A-29; #93; 3.3 |
+| RF-43 (nível de lotação para o passageiro) | Tinha ficado **fora do âmbito** ("Should"; a #93 cobriu só o RF-40 a RF-42 e o RF-44). **Passou a implementado** na #155, com um nível (baixa, média ou alta) e os limiares do A-35 | Havia tempo para a parte do passageiro, que reaproveita a leitura do RF-42 | A-35; #93; #155 |
 | RF-55 (apagar a conta e os dados) | **Não implementado** ("Could", o único) | Prioridade mais baixa e falta de tempo; nenhuma issue foi aberta | 3.3 |
 | RF-19 (uma alteração não apaga o histórico) | **Parcial:** desativar não apaga, mas os PATCH de nome e horas e o PUT de exceções substituem o valor anterior, e não há consulta do histórico de alterações | O histórico de alterações não foi desenhado | 3.3 |
 | RNF-07 (p95 dos horários) | **Parcial:** no pior caso (50 utilizadores sem pausa) o p95 foi 519,3 ms, 19 ms acima do limite; com pausa de 1 s cumpre (87,5 ms) | Resultado da prova de carga, registado como tal | #117, PR #118; 5.4 |
 | RNF-07 e RNF-08 (limites) | Os limites (p95 de 500 ms com 50 utilizadores, e de 300 ms por validação) são **propostas** da especificação, não confirmadas pelo docente | Não vêm do enunciado (A-21) | A-21 (nota); #117 |
-| A-23 a A-34 | 12 pressupostos novos (perturbação de âmbito `periodo`, sequência de paragens, notificações, ocupação, validade dos bilhetes, janela das validações, revalidação, histórico e pesquisa) | Regras que a especificação não dizia e que a implementação teve de fixar | 1.6 |
+| A-23 a A-35 | 13 pressupostos novos (perturbação de âmbito `periodo`, sequência de paragens, notificações, ocupação, validade dos bilhetes, janela das validações, revalidação, histórico, pesquisa e níveis de lotação) | Regras que a especificação não dizia e que a implementação teve de fixar | 1.6 |

@@ -67,6 +67,24 @@ export function EstadoBilhete({ estado }) {
   )
 }
 
+// RF-43: o nível de lotação estimado, sempre em texto (o símbolo é só reforço)
+const NIVEIS_LOTACAO = {
+  baixa: { simbolo: '○', texto: 'Baixa' },
+  media: { simbolo: '◐', texto: 'Média' },
+  alta: { simbolo: '●', texto: 'Alta' },
+}
+
+/** Nível de lotação de uma viagem (RF-43); um valor desconhecido não mostra nada. */
+export function NivelDeLotacao({ nivel }) {
+  if (!Object.hasOwn(NIVEIS_LOTACAO, nivel)) return null
+  const { simbolo, texto } = NIVEIS_LOTACAO[nivel]
+  return (
+    <Etiqueta classe={`lotacao-${nivel}`} simbolo={simbolo}>
+      {texto}
+    </Etiqueta>
+  )
+}
+
 /** Perturbação ativa ou planeada (RF-12). */
 export function EstadoPerturbacao({ estado }) {
   const conhecido = Object.hasOwn(ESTADOS_PERTURBACAO, estado)

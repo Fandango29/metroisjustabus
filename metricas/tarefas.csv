@@ -65,3 +65,4 @@ tarefa,semana,descricao,requisitos,responsavel,agente,pr,iteracoes,autonomia,def
 141,S4,Figuras no relatório e evidência da monitorização,relatório,Diogo,Claude Code,142,1,media,0,1,0
 143,S4,Esforço estimado na parte 9,relatório,Diogo,Claude Code,144,1,alta,0,0,0
 145,S4,Métricas finais (até 07/12),métricas,Diogo,Claude Code,,0,—,,0,0
+155,S4,"Nível de lotação para o passageiro (RF-43)",RF-43,Diogo,Claude Code,,0,—,,0,0
