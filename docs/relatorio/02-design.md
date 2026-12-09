@@ -74,6 +74,7 @@ erDiagram
     paragens {
         varchar id PK
         varchar nome
+        boolean ativa
     }
     linha_paragens {
         varchar linha_id PK, FK
@@ -145,6 +146,7 @@ A `outbox` não tem relações: guarda uma cópia do evento, e não uma referên
 | --- | --- | --- | --- |
 | `id` | `VARCHAR(10)` | PK | Ex.: `P02` |
 | `nome` | `VARCHAR(100)` | obrigatório | Ex.: "Praça da República" |
+| `ativa` | `BOOLEAN` | obrigatório, `TRUE` por omissão | `FALSE` desativa a paragem sem a apagar (A-15). Acrescentada pelo `04-paragens-ativas.sql` (#91) |
 
 **`linha_paragens`** — o percurso de cada linha, pela ordem (RF-02). Uma paragem pode estar em várias linhas (a `P02` está na L1 e na L2).
 
