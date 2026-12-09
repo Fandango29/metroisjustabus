@@ -418,10 +418,10 @@ Fonte: `services/core/app/autenticacao.py`.
 
 - **Token.** JWT emitido pelo Keycloak, no cabeçalho `Authorization: Bearer`. Cada rota protegida declara o papel numa dependência (`exigir_papel("staff")`). As rotas públicas não dependem do Keycloak.
 - **Assinatura.** Só RS256, com a chave do JWKS do realm escolhida pelo `kid`. `alg: none` e HS* são recusados antes de se irem buscar chaves. As chaves ficam em cache 10 minutos; um `kid` desconhecido renova o JWKS, no máximo uma vez a cada 30 s.
-- **Claims.** `exp`, `iat` e `nbf` (30 s de tolerância), `iss` (o URL público do realm), `typ: "Bearer"` (recusa ID tokens) e `azp` (o cliente `web`). Os papéis vêm de `realm_access.roles`. O `aud` não é validado (2.6.11).
+- **Claims.** `exp`, `iat` e `nbf` (30 s de tolerância), `iss` (o URL público do realm), `typ: "Bearer"` (recusa ID tokens) e `azp` (o cliente `web` ou o cliente `validador`). Os papéis vêm de `realm_access.roles`, e cada cliente só traz os seus: no `validador` só conta o papel `validador`; no `web` conta tudo menos esse. O `aud` não é validado (2.6.11).
 - **Respostas.** Sem token ou com token inválido: 401, sempre com a mesma mensagem, sem dizer o motivo. Sem o papel: 403. Sem configuração ou sem chaves: 503, ou seja, falha fechada.
 - **Registos.** Nunca se regista o token nem os cabeçalhos; uma recusa regista só a classe do erro. Cada escrita do staff deixa uma linha de auditoria com o `sub`, a ação e o ID da perturbação (com o `correlation_id` do pedido).
-- **Configuração.** `KEYCLOAK_ISSUER` (URL público do realm), `KEYCLOAK_JWKS_URL` (URL interno das chaves) e `KEYCLOAK_CLIENTE` (`web` por omissão). Só URLs e nomes, nenhum segredo.
+- **Configuração.** `KEYCLOAK_ISSUER` (URL público do realm), `KEYCLOAK_JWKS_URL` (URL interno das chaves) `KEYCLOAK_CLIENTE` (`web` por omissão) e `KEYCLOAK_CLIENTE_VALIDADOR` (`validador` por omissão). Só URLs e nomes, nenhum segredo.
 
 ### 2.4.3 Bilhetes e Notificações
 
@@ -620,9 +620,9 @@ As decisões e os pressupostos tomados durante a implementação, cada um com a 
 
 **Decisão.** O Core valida `iss`, `typ` e `azp`, mas não o `aud`.
 
-**Porquê.** "O realm não tem mapper de audiência" (`CLAUDE.md`; PR #50). O `azp` garante que o token foi pedido pelo cliente `web`.
+**Porquê.** "O realm não tem mapper de audiência" (`CLAUDE.md`; PR #50). O `azp` garante que o token foi pedido pelo cliente `web` ou pelo cliente `validador`, e cada um só traz os seus papéis (#86).
 
-**Limitação.** Se o realm passar a ter outros clientes a pedir tokens para o Core, será preciso acrescentar um mapper de audiência e validar o `aud`.
+**Limitação.** Se o realm passar a ter mais clientes a pedir tokens para o Core, será preciso acrescentar um mapper de audiência e validar o `aud`.
 
 ### 2.6.12 O `BilheteEmitido` sem o identificador do passageiro
 
