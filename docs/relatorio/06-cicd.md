@@ -30,15 +30,15 @@ Um gate falhado faz falhar o job, e os seguintes (`needs`) não correm. Fonte: `
 
 | # | Gate | Job | O que bloqueia |
 | --- | --- | --- | --- |
-| 1 | Cópias partilhadas iguais (`verificar-copias.sh`) | `testes` | Um ficheiro partilhado alterado só num serviço |
-| 2 | Prometheus (`promtool check config`, `check rules`, `test rules`) | `testes` | Configuração ou regra de alerta inválida, ou que não passa nos 4 casos de teste |
-| 3 | Migrações do esquema (`testar.sh`, 12 casos; eram 10 na #76, mais 2 com as Notificações, #99) | `testes` (Core, Bilhetes, Notificações) | Um `migrar.sh` que reaplica scripts, aceita um script editado ou deixa uma migração a meio |
+| 1 | Cópias partilhadas iguais (`verificar-copias.sh`) | `testes` | Um ficheiro partilhado alterado só num serviço (PR #62) |
+| 2 | Prometheus (`promtool check config`, `check rules`, `test rules`) | `testes` | Configuração ou regra de alerta inválida, ou que não passa nos 4 casos de teste (PR #78) |
+| 3 | Migrações do esquema (`testar.sh`, 12 casos; eram 10 na #76, mais 2 com as Notificações, #99) | `testes` (Core, Bilhetes, Notificações) | Um `migrar.sh` que reaplica scripts, aceita um script editado ou deixa uma migração a meio (PR #80) |
 | 4 | Lint (`ruff check .` ou `npm run lint`) | `testes` | Erros de lint |
 | 5 | Testes, com cobertura mínima de 70% (RNF-18) | `testes` | Um teste falhado ou cobertura abaixo de 70%. No Core e no Bilhetes inclui a integração com PostgreSQL e RabbitMQ descartáveis |
 | 6 | Build da imagem final | `imagem` | Uma imagem que não se constrói (também nos branches) |
 | 7 | Migração no deploy (Core, Bilhetes, Notificações) | `deploy-dev` | Uma migração que falha: o deploy para antes de recriar o serviço |
 | 8 | Smoke test em dev (`/health` e `/version` com o SHA) | `deploy-dev` | Uma versão que não arranca: rollback e job falhado |
-| 9 | Testes de sistema (47 testes, só leitura, sem login) | `testes-sistema` | O ambiente de dev inteiro: `/health`, `/version` com o SHA do run, consultas públicas, SPA, `/config.json`, 401 nas rotas protegidas |
+| 9 | Testes de sistema (47 testes, só leitura, sem login) | `testes-sistema` | O ambiente de dev inteiro: `/health`, `/version` com o SHA do run, consultas públicas, SPA, `/config.json`, 401 nas rotas protegidas (PR #79) |
 | 10 | Quem lançou é um dos três membros do grupo | `autorizar` (produção) | Uma conta de fora do grupo, antes de qualquer segredo |
 | 11 | O SHA tem um run com sucesso de `ci-cd-<serviço>.yml` na `main` | `verificar` (promoção) | Um SHA que não passou pelos gates 1 a 9 (um run com smoke test simulado falha e não conta) |
 
@@ -62,14 +62,14 @@ Fonte: `.github/workflows/servico.yml` e os Dockerfiles.
 
 ### Desenvolvimento
 
-O job `deploy-dev` corre o `deploy/dev/deploy.sh` na metro-dev: guarda a imagem atual (para o rollback), escreve o `.env`, garante o RabbitMQ (sai sem tocar no serviço se falhar) e o Prometheus e o Grafana (só avisa), migra o esquema (se falhar, para), recria só esse contentor (RNF-15) e faz o smoke test, com rollback. O `deploy.ps1` (Windows) não faz o RabbitMQ, o Prometheus nem as migrações e não é usado na metro-dev. Passos em `deploy/dev/README.md`.
+O job `deploy-dev` corre o `deploy/dev/deploy.sh` na metro-dev: guarda a imagem atual (para o rollback), escreve o `.env`, garante o RabbitMQ (sai sem tocar no serviço se falhar) e o Prometheus e o Grafana (só avisa), migra o esquema (se falhar, para), recria só esse contentor (RNF-15) e faz o smoke test, com rollback. O `deploy.ps1` (Windows) não faz o RabbitMQ, o Prometheus, o Grafana nem as migrações e não é usado na metro-dev. Passos em `deploy/dev/README.md`.
 
 ### Produção
 
 Três workflows, todos só com `workflow_dispatch` e para os três membros do grupo (detalhes em `deploy/prod/README.md` e `BLUEGREEN.md`):
 
 - **Arranque** (`arranque-prod.yml`, `arrancar.sh`): o ambiente completo com os 4 SHAs. Copia a configuração para a VM, escreve o `.env`, sobe a infraestrutura, migra, sobe as cores ativas e verifica pelo nginx. Na ativação do blue-green faz antes as cópias de segurança (7.4). Não faz rollback de versões.
-- **Promoção** (`promover-prod.yml` e `bluegreen.sh`, desde 02/12): um serviço, por troca blue-green (RNF-16, RNF-17); a aprovação manual é o próprio ato de lançar o workflow. Verifica quem lançou e o run verde do SHA, extrai as migrações desse SHA (recusa um SHA anterior à #76), migra, sobe a cor inativa, verifica-a pela rede interna (se falhar, `falhou_antes_da_troca`), troca no nginx e observa 30 s, com rollback automático (7.2).
+- **Promoção** (`promover-prod.yml` e `bluegreen.sh`, desde 02/12): um serviço, por troca blue-green (RNF-16, RNF-17); a aprovação manual é o próprio ato de lançar o workflow. Verifica quem lançou e o run verde do SHA, extrai as migrações desse SHA (recusa um SHA anterior à #76), fecha o trinco, confirma a imagem no GHCR, migra, sobe a cor inativa, verifica-a pela rede interna (se falhar, `falhou_antes_da_troca`), troca no nginx e observa 30 s, com rollback automático; só então para a cor anterior (7.2).
 - **Rollback manual** (`rollback-prod.yml`, só o input `servico`): volta à outra cor, sem SHA nem migrações.
 
 Até 02/12, a promoção era o `promover.sh` (recriava o contentor, com smoke test e rollback), que fica na etiqueta `prod-antes-ativacao` para a reversão.
