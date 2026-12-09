@@ -2,14 +2,12 @@
 
 > Anexo da secção 4.3. Uma linha por pull request fundido na `main` entre 26/11 e 01/12 (PR #1 a PR #71). **Cobre até 01/12**: os PRs seguintes (até 05/12) só entram na parte 8.
 
-Os dados vêm só do GitHub: o corpo de cada PR, os seus commits e as reviews. Nada é deduzido. Quando o PR não diz uma coisa, a célula diz "não registado no PR".
+Os dados vêm só do GitHub (corpo, commits e reviews de cada PR); nada é deduzido. **n.r.** = não registado no PR.
 
-- **Autor e revisor:** o login no GitHub. `Fandango29` é o Diogo, `bernardoesperanca` o Bernardo e `tomascn24-hue` o Tomás (são os autores dos commits dos respetivos branches).
-- **Trailer:** commits do PR com `Co-Authored-By: Claude Opus 5.5` / total de commits do PR (`gh pr view <n> --json commits`).
-- **Como foi feito:** as caixas "Feito com o agente" e "Feito à mão" do modelo de PR (`.github/pull_request_template.md`), e o texto que as acompanha. Os PRs que não usam o modelo não têm esta informação.
-- **Plano e correções:** o que o PR diz sobre o plano do agente e sobre o que foi corrigido ou recusado antes ou durante a execução.
-- **Verificação fora dos testes automáticos:** o que o PR diz que foi verificado à mão, localmente ou depois do merge. Quando o PR não diz quem a fez, fica como está escrito.
-- **Revisão:** todos os PRs têm uma aprovação (`APPROVED`) de outro membro. Nenhum tem comentários de revisão nem texto na aprovação. Só o PR #41 tem um comentário, do autor (a prova na metro-prod).
+- **Autor e revisor:** `Fandango29` é o Diogo, `bernardoesperanca` o Bernardo e `tomascn24-hue` o Tomás.
+- **Trailer:** commits com `Co-Authored-By: Claude Opus 5.5` / total de commits do PR.
+- **Como foi feito:** caixas do modelo de PR (`.github/pull_request_template.md`) e o seu texto; **Plano e correções** e **Verificação fora dos testes automáticos:** o que o PR diz.
+- **Revisão:** todos têm uma aprovação de outro membro, sem comentários nem texto; só o #41 tem um comentário do autor (a prova na metro-prod).
 
 | PR | Issue | Autor | Revisor | Fundido | Trailer | Como foi feito | Plano e correções | Verificação fora dos testes automáticos |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
