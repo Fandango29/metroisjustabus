@@ -60,6 +60,14 @@ export function obterHistoricoPerturbacoes({ linha_id, limite, pagina } = {}, { 
   })
 }
 
+/** RF-43 (público): {viagem, data, nivel}, com nivel baixa, media ou alta */
+export function obterLotacao(viagemId, data, { sinal } = {}) {
+  return pedirJson(`${BASE}/viagens/${segmento(viagemId)}/lotacao`, {
+    parametros: { data },
+    sinal,
+  })
+}
+
 /** RF-42 (só staff): {viagem_id, data, capacidade, ocupacao, disponivel, percentagem} */
 export function obterOcupacao(viagemId, data, { sinal } = {}) {
   return pedirJson(`${BASE}/viagens/${segmento(viagemId)}/ocupacao`, {

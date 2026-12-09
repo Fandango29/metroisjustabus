@@ -348,7 +348,8 @@ details summary {
 /* Sucesso */
 .etiqueta-normal,
 .etiqueta-prevista,
-.etiqueta-bilhete-ativo {
+.etiqueta-bilhete-ativo,
+.etiqueta-lotacao-baixa {
   color: var(--sucesso-texto);
   background: var(--cor-primaria-clara);
 }
@@ -363,14 +364,16 @@ details summary {
 
 /* Aviso */
 .etiqueta-atrasada,
-.etiqueta-planeada {
+.etiqueta-planeada,
+.etiqueta-lotacao-media {
   color: var(--aviso-texto);
   background: var(--aviso-fundo);
 }
 
 /* Erro */
 .etiqueta-cancelada,
-.etiqueta-ativa {
+.etiqueta-ativa,
+.etiqueta-lotacao-alta {
   color: var(--erro-texto);
   background: var(--erro-fundo);
 }

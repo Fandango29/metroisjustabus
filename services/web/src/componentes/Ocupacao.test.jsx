@@ -8,6 +8,7 @@ import { passageiro, sessaoFalsa, staff } from '../testes/sessao.js'
 const { id, partida, estado, passagens } = HORARIO_L1.viagens[0]
 const VIAGEM = { id, linha_id: 'L1', partida, estado, passagens, data: '2026-12-04' }
 const OCUPACAO = '/api/core/viagens/L1-U-0700/ocupacao'
+const LOTACAO = '/api/core/viagens/L1-U-0700/lotacao'
 const SUBS = '/api/notificacoes/subscricoes'
 
 describe('RF-42: ocupação na página da viagem', () => {
@@ -16,6 +17,7 @@ describe('RF-42: ocupação na página da viagem', () => {
     const api = simularApi({
       '/api/core/viagens/L1-U-0700': ok(VIAGEM),
       [SUBS]: ok([]),
+      [LOTACAO]: ok({ viagem: id, data: '2026-12-04', nivel: 'baixa' }),
       [OCUPACAO]: ok({ viagem_id: id, data: '2026-12-04', capacidade: 80, ocupacao: 20, disponivel: 60, percentagem: 25 }),
     })
     renderNaRota('/viagens/L1-U-0700?data=2026-12-04', { sessao: staff() })
@@ -28,7 +30,11 @@ describe('RF-42: ocupação na página da viagem', () => {
 
   it('o passageiro e o visitante não veem a secção nem fazem o pedido', async () => {
     for (const sessao of [passageiro(), sessaoFalsa()]) {
-      const api = simularApi({ '/api/core/viagens/L1-U-0700': ok(VIAGEM), [SUBS]: ok([]) })
+      const api = simularApi({
+        '/api/core/viagens/L1-U-0700': ok(VIAGEM),
+        [SUBS]: ok([]),
+        [LOTACAO]: ok({ viagem: id, data: '2026-12-04', nivel: 'baixa' }),
+      })
       const { unmount } = renderNaRota('/viagens/L1-U-0700?data=2026-12-04', { sessao })
       await screen.findByText('Normal')
       expect(screen.queryByRole('heading', { name: 'Ocupação' })).toBeNull()

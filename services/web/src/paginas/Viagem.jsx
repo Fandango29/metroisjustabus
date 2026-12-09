@@ -7,6 +7,7 @@ import { ResultadoPedido } from '../componentes/Estados.jsx'
 import BotaoSubscrever from '../componentes/BotaoSubscrever.jsx'
 import { EstadoViagem } from '../componentes/Etiquetas.jsx'
 import { HoraDeServico } from '../componentes/Hora.jsx'
+import NivelLotacao from '../componentes/NivelLotacao.jsx'
 import Ocupacao from '../componentes/Ocupacao.jsx'
 import Passagens from '../componentes/Passagens.jsx'
 import { usePedido } from '../hooks/usePedido.js'
@@ -51,6 +52,7 @@ export default function Viagem() {
                 <EstadoViagem estado={viagem.estado} atrasoMinutos={viagem.atraso_minutos} />
               </dd>
             </dl>
+            <NivelLotacao viagemId={viagemId} data={viagem.data} />
             <BotaoSubscrever tipo="viagem" alvoId={viagemId} />
             <section aria-labelledby="titulo-passagens" className={`viagem-${viagem.estado}`}>
               <h2 id="titulo-passagens">Passagens nas paragens</h2>
