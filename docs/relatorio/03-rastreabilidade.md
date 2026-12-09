@@ -88,7 +88,7 @@ Abreviaturas das pastas: **C** = `services/core/`, **B** = `services/bilhetes/`,
 | RF-40 Capacidade de cada viagem | #93, #94 | #100, #104 | (10) C `tests/test_rf40_capacidade.py`, `int/test_integracao_lotacao.py` | C `app/rede.py`, `app/repositorio.py`; W `componentes/gestao/Viagens.jsx` | Implementado |
 | RF-41 Cada validação aceite aumenta a ocupação | #93 | #100 | (13) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py` | C `app/lotacao.py`, `app/repositorio.py` | Implementado |
 | RF-42 O staff consulta a ocupação | #93, #94 | #100, #104 | (10) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py`; W `componentes/Ocupacao.test.jsx` | C `app/main.py`, `app/repositorio.py`; W `componentes/Ocupacao.jsx` | Implementado |
-| RF-43 Nível de lotação para o passageiro (S) | #155 | (por abrir) | (28) C `tests/test_rf43_lotacao_passageiro.py`, `int/test_integracao_lotacao.py`; W `componentes/NivelLotacao.test.jsx` | C `app/main.py`, `app/lotacao.py`; W `componentes/NivelLotacao.jsx` | Implementado |
+| RF-43 Nível de lotação para o passageiro (S) | #155 | #156 | (28) C `tests/test_rf43_lotacao_passageiro.py`, `int/test_integracao_lotacao.py`; W `componentes/NivelLotacao.test.jsx` | C `app/main.py`, `app/lotacao.py`; W `componentes/NivelLotacao.jsx` | Implementado |
 | RF-44 Validações duplicadas não contam | #93 | #100 | (5) C `tests/test_rf41_rf42_rf44_lotacao.py`, `int/test_integracao_lotacao.py` | C `app/lotacao.py`, `app/repositorio.py` (`contar_validacao`) | Implementado |
 
 ### Contas e subscrições (Keycloak, Notificações e Web App)
