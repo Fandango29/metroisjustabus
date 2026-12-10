@@ -11,7 +11,7 @@ const resumo = (s) =>
   Object.fromEntries(gruposVisiveis(s).map(({ titulo, entradas }) => [titulo, entradas.map(({ texto }) => texto)]))
 
 const VIAJAR = ['Início', 'Linhas, paragens e horários', 'Pesquisar paragens','Perturbações']
-const GESTAO = ['Gestão da rede', 'Atividade de validação', 'Histórico de perturbações']
+const GESTAO = ['Gestão da rede', 'Atividade de validação', 'Gerir perturbações', 'Histórico de perturbações']
 
 describe('#70: grupos e entradas do menu por sessão', () => {
   it('visitante: Viajar, Bilhetes sem "Os meus bilhetes", e Conta com Entrar e Criar conta', () => {

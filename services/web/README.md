@@ -262,6 +262,14 @@ Bilhetes locais em memória e do `npm run dev`. Tudo em `127.0.0.1`/`localhost`.
 - Os filtros ficam no URL (os `datetime-local` como escritos, em hora de Lisboa) e o "Procurar" aplica-os; o pedido leva-os em ISO com o offset de Lisboa (`instanteDeLisboa`). O `ate` é exclusivo.
 - Uma só tabela, que a 360 px passa a cartões (CSS). Nunca mostra o código do bilhete: a API não o devolve.
 
+## Gerir perturbações (#161, RF-10, RF-11)
+
+- `/gestao/perturbacoes` (`RotaProtegida papel="staff"`, grupo Gestão do menu): registar, alterar e encerrar. Escritas em `api/gestao.js` (`POST /perturbacoes`, `PATCH /perturbacoes/{id}`, `POST /perturbacoes/{id}/encerrar`); o 409 mostra a frase do Core.
+- O elemento do âmbito escolhe-se numa lista: linhas, paragens ativas ou viagens ativas agrupadas por linha (um `GET /gestao/viagens` por linha, só com o âmbito viagem). As paragens não servidas são só as do âmbito.
+- Alterar envia só os campos que mudaram (`utils/perturbacaoFormulario.js`); `null` limpa o fim previsto, o atraso (ao deixar de ser atraso) e o elemento (âmbito período). Datas em hora de Lisboa.
+- Encerrar pede confirmação na própria página.
+- Duas listas: "Ativas e planeadas" (RF-12) e "Por encerrar (fim previsto já passou)". A segunda tira as não encerradas do histórico (RF-14), percorrendo todas as páginas (100 por pedido), porque o Core não tem um filtro para elas: com um histórico grande, são vários pedidos. As desta lista só se encerram (não há "Alterar").
+
 ## Testes ponta a ponta (#89, RNF-19)
 
 Playwright (`@playwright/test`, versão exata) em `e2e/`, com dois projetos: **telemovel**

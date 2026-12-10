@@ -1,4 +1,4 @@
-// Escritas do staff no Core (#94, sessão 2: RF-15 a RF-17). Os IDs entram no caminho só por
+// Escritas do staff no Core (#94, sessão 2: RF-15 a RF-17; RF-10 e RF-11). Os IDs entram no caminho só por
 // segmento(). Com sessão, o Authorization vai sozinho (cliente.js); o Core valida o papel staff.
 import { alterarJson, enviarJson, pedirJson, segmento, substituirJson } from './cliente.js'
 
@@ -59,3 +59,16 @@ export const alterarViagem = (id, alteracoes) =>
   alterarJson(`${BASE}/viagens/${segmento(id)}`, alteracoes, FRASE)
 
 export const desativarViagem = (id) => enviarJson(`${BASE}/viagens/${segmento(id)}/desativar`, undefined, FRASE)
+
+/** RF-10: {tipo, ambito, elemento_id?, descricao, inicio, fim_previsto?, atraso_minutos?,
+ * paragens_nao_servidas?} */
+export const criarPerturbacao = (perturbacao) =>
+  enviarJson(`${BASE}/perturbacoes`, perturbacao, FRASE)
+
+/** RF-11: só os campos a mudar; null limpa um campo opcional. 409 se já está encerrada */
+export const alterarPerturbacao = (id, alteracoes) =>
+  alterarJson(`${BASE}/perturbacoes/${segmento(id)}`, alteracoes, FRASE)
+
+/** RF-11: encerra agora; repetir não dá erro */
+export const encerrarPerturbacao = (id) =>
+  enviarJson(`${BASE}/perturbacoes/${segmento(id)}/encerrar`, undefined, FRASE)
