@@ -408,7 +408,8 @@ details summary {
 }
 
 .formulario input,
-.formulario select {
+.formulario select,
+.formulario textarea {
   min-height: 44px;
   max-width: 100%;
   padding: 0.4rem 0.5rem;

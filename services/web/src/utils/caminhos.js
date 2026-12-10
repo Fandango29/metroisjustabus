@@ -31,6 +31,8 @@ export const caminhos = {
   atividadeValidacao: () => '/gestao/validacoes',
   // #94, sessão 2 (só staff)
   gestaoRede: () => '/gestao/rede',
+  // #161 (só staff)
+  gestaoPerturbacoes: () => '/gestao/perturbacoes',
   // #113 (só staff)
   historicoPerturbacoes: () => '/gestao/perturbacoes/historico',
 }
